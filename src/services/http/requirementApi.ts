@@ -23,6 +23,8 @@ export interface Requirement {
   /** Has earlier versions. */
   edited: boolean;
   version_count: number;
+  /** The task made from it, if any ("Task created"). */
+  task: { id: string; title: string } | null;
   /** The author. */
   can_edit: boolean;
   /** Admins. */

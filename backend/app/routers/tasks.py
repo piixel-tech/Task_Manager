@@ -8,15 +8,17 @@ from app.core.deps import get_current_user, require_role
 from app.core.permissions import can, require
 from app.core.timeutil import today_local
 from app.integrations.runner import schedule_push
-from app.models import File, Requirement, Subfolder, Task, TimeLog, User
+from app.models import File, Project, Requirement, Subfolder, Task, TimeLog, User
 from app.models.chat import ChatMessage
 from app.models.task import Priority, TaskStatus
-from app.schemas.task import ProgressSet, ReminderRun, TaskCreate, TaskOut, TaskUpdate, TimeLogOut, TimerResult
+from app.schemas.task import FilterPerson, FilterProject, FilterSubfolder, MyTaskFilterOptions, ProgressSet, ReminderRun, TaskCreate, TaskOut, TaskUpdate, TimeLogOut, TimerResult
 from app.services import richtext
 from app.services.activity import log_task
 from app.services.chat import member_group, publish_message
 from app.services.projects import get_project_or_404, get_subfolder_or_404, subfolders_of, visible_subfolder_ids
 from app.services.reminders import run_reminders
+from app.services.task_access import require_task_access
+from app.services.task_scopes import SCOPES, Due, Scope, counts as scope_counts, due_query, scope_query, search_query
 from app.services.trash import trash_task
 from app.services.tasks import (
     check_assets,
@@ -62,17 +64,26 @@ async def list_tasks(
     subfolder_id: PydanticObjectId | None = None,
     assignee_id: PydanticObjectId | None = None,
     task_status: TaskStatus | None = Query(None, alias="status"),
+    priority: Priority | None = None,
     mine: bool = False,
+    scope: Scope | None = None,
+    q: str | None = None,
+    due: Due | None = None,
     limit: int = Query(200, ge=1, le=500),
     skip: int = Query(0, ge=0),
     user: User = Depends(get_current_user),
 ) -> list[TaskOut]:
-    """Admins see every task. Team members see tasks in the subfolders they can open plus tasks assigned to them."""
+    """Admins see every task. Team members see tasks in the subfolders they can open plus tasks assigned to them.
+
+    `scope` (the Tasks page views: created, assigned, by_me, review, all) replaces that rule with the page's own: only tasks the person
+    is on (an admin's "all" is every task). `q` searches titles and `due` filters by due date, both in the database."""
     if user.role == "client":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Insufficient permissions")
 
     conditions: list[dict] = []
-    if user.role != "admin":
+    if scope:
+        conditions.append(await scope_query(user, scope))
+    elif user.role != "admin":
         ids = await visible_subfolder_ids(user)  # only subfolders they can open, plus tasks handed to them
         conditions.append({"$or": [{"subfolder_id": {"$in": ids}}, {"assignee_id": user.id}]})
     if project_id:
@@ -83,12 +94,51 @@ async def list_tasks(
         conditions.append({"assignee_id": user.id})
     elif assignee_id:
         conditions.append({"assignee_id": assignee_id})
+    if q and q.strip():
+        conditions.append(search_query(q))
+    if due:
+        conditions.append(due_query(due))
     if task_status:
         conditions.append({"status": task_status})
+    if priority:
+        conditions.append({"priority": priority})
 
     query = Task.find({"$and": conditions} if conditions else {})
     tasks = await query.sort("-created_at").skip(skip).limit(limit).to_list()
     return await task_outs(tasks, user)
+
+
+@router.get("/counts")
+async def task_counts(user: User = Depends(get_current_user)) -> dict[str, dict[str, int]]:
+    """Per Tasks view: pending, upcoming, in_progress, overdue and their total. Completed tasks are not counted."""
+    if user.role == "client":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Insufficient permissions")
+    return await scope_counts(user)
+
+
+@router.get("/filter-options", response_model=MyTaskFilterOptions)
+async def my_filter_options(user: User = Depends(get_current_user)) -> MyTaskFilterOptions:
+    """The projects and subfolders the Tasks filters offer: only those holding a task I am on (the "all" view)."""
+    if user.role == "client":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Insufficient permissions")
+    pairs = await Task.aggregate(
+        [{"$match": await scope_query(user, "all")}, {"$group": {"_id": {"p": "$project_id", "s": "$subfolder_id"}}}]
+    ).to_list()
+    sub_ids = [r["_id"]["s"] for r in pairs]
+    subs = {s.id: s for s in await Subfolder.find({"_id": {"$in": sub_ids}}).to_list()}
+    projects = {p.id: p for p in await Project.find({"_id": {"$in": list({r["_id"]["p"] for r in pairs})}}).to_list()}
+    people: list[FilterPerson] = []
+    if user.role == "admin":
+        ids = await Task.get_motor_collection().distinct("assignee_id", await scope_query(user, "team"))
+        people = sorted((FilterPerson(id=u.id, name=u.name) for u in await User.find({"_id": {"$in": ids}}).to_list()), key=lambda p: p.name.lower())
+    return MyTaskFilterOptions(
+        people=people,
+        projects=sorted((FilterProject(id=p.id, name=p.name) for p in projects.values()), key=lambda p: p.name.lower()),
+        subfolders=sorted(
+            (FilterSubfolder(id=s.id, name=s.name, project_id=s.project_id) for s in subs.values() if s.project_id in projects),
+            key=lambda s: s.name.lower(),
+        ),
+    )
 
 
 @router.post("", response_model=TaskOut, status_code=status.HTTP_201_CREATED)
@@ -97,7 +147,15 @@ async def create_task(body: TaskCreate, user: User = Depends(get_current_user)) 
     sub = await get_subfolder_or_404(body.subfolder_id)
     require(user, "task.assign", sub, target_id=body.assignee_id)
     assignee = await check_assignee(body.assignee_id)
-    await check_assets(body.asset_ids, user)
+    req = None
+    if body.from_requirement_id:
+        req = await Requirement.get(body.from_requirement_id)
+        if req is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Requirement not found")
+        project = await get_project_or_404(req.project_id)
+        require(user, "requirement.view", siblings=await subfolders_of(project.id), project=project)
+    # The requirement's own files and links can be attached as they are: the task points at the same stored files.
+    await check_assets(body.asset_ids, user, shared=req.attachment_ids if req else ())
     description, is_html = _description(body.description, body.html)
 
     source = group = None
@@ -115,14 +173,6 @@ async def create_task(body: TaskCreate, user: User = Depends(get_current_user)) 
     if source and source.file_id and (original := await File.get(source.file_id)):
         asset_ids.append((await copy_file(original, user)).id)  # the message's file becomes the task's own attachment
 
-    if body.from_requirement_id:
-        req = await Requirement.get(body.from_requirement_id)
-        if req is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Requirement not found")
-        project = await get_project_or_404(req.project_id)
-        require(user, "requirement.view", siblings=await subfolders_of(project.id), project=project)
-        for original in await File.find({"_id": {"$in": req.attachment_ids}}).to_list():
-            asset_ids.append((await copy_file(original, user)).id)  # the task gets its own copies
 
     task = Task(
         subfolder_id=sub.id,
@@ -138,6 +188,7 @@ async def create_task(body: TaskCreate, user: User = Depends(get_current_user)) 
         asset_ids=asset_ids,
         source_group_id=group.id if group else None,
         source_message_id=source.id if source else None,
+        requirement_id=req.id if req else None,
         assignee_seen=body.assignee_id == user.id,
     )
     await task.insert()
@@ -149,7 +200,7 @@ async def create_task(body: TaskCreate, user: User = Depends(get_current_user)) 
             raise HTTPException(status.HTTP_409_CONFLICT, "A task was already created from this message")
         await publish_message(group, await ChatMessage.get(source.id), "chat:message_update")
 
-    await log_task(task, user, "created this task from a chat message" if source else "created this task")
+    await log_task(task, user, "created this task from a chat message" if source else f"created this task from the requirement “{req.title}”" if req else "created this task")
     if task.assignee_id != user.id:
         await log_task(task, user, f"assigned this task to {assignee.name}")
 
@@ -181,7 +232,7 @@ async def mark_seen(task_id: PydanticObjectId, user: User = Depends(get_current_
 @router.get("/{task_id}", response_model=TaskOut)
 async def get_task(task_id: PydanticObjectId, user: User = Depends(get_current_user)) -> TaskOut:
     task = await get_task_or_404(task_id)
-    await _viewable(task, user)
+    await require_task_access(task, user)  # the creator / assigner, the assignee, the reviewer and any admin
     return await _one(task, user)
 
 
@@ -323,6 +374,7 @@ async def stop_timer(task_id: PydanticObjectId, user: User = Depends(get_current
 async def time_logs(task_id: PydanticObjectId, user: User = Depends(get_current_user)) -> list[TimeLog]:
     task = await get_task_or_404(task_id)
     await _viewable(task, user)
+    await require_task_access(task, user)
     return await TimeLog.find(TimeLog.task_id == task.id).sort("-started_at").to_list()
 
 

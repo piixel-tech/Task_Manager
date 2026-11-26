@@ -20,6 +20,7 @@ class Task(Document):
     description_html: bool = False
     source_group_id: PydanticObjectId | None = None  # created from a chat message
     source_message_id: PydanticObjectId | None = None
+    requirement_id: PydanticObjectId | None = None  # made from this project requirement (its files are shared, not copied)
     assignee_id: PydanticObjectId
     created_by: PydanticObjectId
     start_date: str | None = None  # YYYY-MM-DD, optional
@@ -39,6 +40,13 @@ class Task(Document):
             IndexModel([("subfolder_id", 1)]),
             IndexModel([("project_id", 1)]),
             IndexModel([("assignee_id", 1)]),
+            # The task lists filter by one of these and sort newest first: the sort is then read straight off the index.
+            IndexModel([("assignee_id", 1), ("created_at", -1)]),
+            IndexModel([("subfolder_id", 1), ("created_at", -1)]),
+            IndexModel([("project_id", 1), ("created_at", -1)]),
+            IndexModel([("created_at", -1)]),  # the admin's unfiltered list
+            IndexModel([("assignee_id", 1), ("assignee_seen", 1)]),  # the nav badge
+            IndexModel([("status", 1), ("due_date", 1)]),  # reminders and overdue scans
         ]
 
 
@@ -60,4 +68,6 @@ class TimeLog(Document):
             IndexModel([("user_id", 1), ("ended_at", -1)]),  # the latest session of a person (what "resume" picks up)
             # A person can only have one running timer at a time.
             IndexModel([("user_id", 1)], unique=True, partialFilterExpression={"running": True}),
+            IndexModel([("subfolder_id", 1), ("running", 1)]),  # who is working in a subfolder
+            IndexModel([("running", 1)], partialFilterExpression={"running": True}),  # every running timer (live board, dashboard)
         ]

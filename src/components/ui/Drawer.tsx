@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
 import { backdropVariants, drawerVariants } from './motion';
 import { useMotionPrefs } from './useMotionPrefs';
+import { useScrollLock } from '../../hooks/useScrollLock';
 
 export interface DrawerProps {
   isOpen: boolean;
@@ -34,16 +35,14 @@ export const Drawer: React.FC<DrawerProps> = ({
 }) => {
   const { reduced } = useMotionPrefs();
 
+  useScrollLock(isOpen);
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', onKey);
     return () => {
-      document.body.style.overflow = prev;
       window.removeEventListener('keydown', onKey);
     };
   }, [isOpen, onClose]);
@@ -59,7 +58,7 @@ export const Drawer: React.FC<DrawerProps> = ({
             animate="show"
             exit="exit"
             onClick={onClose}
-            className="absolute inset-0 bg-[var(--tm-scrim)] backdrop-blur-[6px]"
+            className="absolute inset-0 bg-[var(--tm-scrim)] backdrop-blur-[4px]"
           />
 
           <motion.aside

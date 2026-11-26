@@ -5,30 +5,36 @@ from beanie import PydanticObjectId
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 
 from app.core.deps import get_current_user
-from app.core.permissions import require
+from app.core.permissions import can, require
 from app.core.timeutil import today_local
 from app.models import DeliverablePlan, Project, Subfolder, User
-from app.models.deliverable import StageDef
+from app.models.deliverable import DeliverableItem, StageDef, TypeStages
 from app.schemas.deliverable import MONTH_RE, CountsSet, DeliverablesOut, ItemsAdd, StageSet, StagesSet, StagesUsage
-from app.services.checklist import add_items, apply_counts, deliverables_out, get_or_create_plan, get_plan, stages_of, team_of
-from app.services.projects import get_subfolder_or_404, notify_people, subfolders_of
+from app.services.checklist import (
+    add_items,
+    apply_counts,
+    default_stages,
+    deliverables_out,
+    first_stage,
+    get_or_create_plan,
+    get_plan,
+    stages_for,
+    stages_of,
+    team_of,
+    type_key,
+    type_stages_of,
+)
+from app.services.live import refresh
+from app.services.projects import get_subfolder_or_404, subfolders_of
 
 router = APIRouter(prefix="/subfolders/{subfolder_id}/deliverables", tags=["deliverables"])
 
 Month = Path(pattern=MONTH_RE.pattern, description="YYYY-MM")
 
 
-async def _ping(sub: Subfolder, user: User, title: str, body: str) -> None:
-    await notify_people(
-        team_of(sub),
-        type="deliverables_updated",
-        title=title,
-        body=body,
-        project_id=sub.project_id,
-        subfolder_id=sub.id,
-        actor=user,
-        tab="deliverables",
-    )
+async def _live(sub: Subfolder, user: User) -> None:
+    """Open Deliverables screens refresh. No notification: these changes are not announced."""
+    await refresh("deliverables", team_of(sub), actor_id=user.id, subfolder_id=str(sub.id))
 
 
 @router.get("", response_model=DeliverablesOut)
@@ -45,21 +51,46 @@ async def get_deliverables(
     return await deliverables_out(sub, month, await get_plan(sub.id, month), user)
 
 
-async def _usage(sub_id: PydanticObjectId) -> dict[str, int]:
-    """How many items sit on each stage key, over every month of the subfolder."""
-    counts: dict[str, int] = {}
-    for plan in await DeliverablePlan.find(DeliverablePlan.subfolder_id == sub_id).to_list():
-        for item in plan.items:
-            counts[item.stage] = counts.get(item.stage, 0) + 1
-    return counts
+async def _scoped(sub: Subfolder, scope: str, item_id: str | None, type_name: str | None = None) -> list[tuple[DeliverablePlan, DeliverableItem]]:
+    """The items a stage list would apply to: one item, every item of a type (all months, whatever stages they hold), or those that
+    still follow the subfolder's own list (an item that holds its own copy of the stages keeps it)."""
+    pairs = [(p, i) for p in await DeliverablePlan.find(DeliverablePlan.subfolder_id == sub.id).to_list() for i in p.items]
+    if scope == "item":
+        pairs = [(p, i) for p, i in pairs if i.id == item_id]
+    elif scope == "type":
+        pairs = [(p, i) for p, i in pairs if type_key(i.type) == type_key(type_name or "")]
+    else:
+        pairs = [(p, i) for p, i in pairs if not i.stages and type_stages_of(sub, i.type) is None]
+    return pairs
 
 
 @router.get("/stages/usage", response_model=StagesUsage)
-async def stages_usage(subfolder_id: PydanticObjectId, user: User = Depends(get_current_user)) -> StagesUsage:
+async def stages_usage(
+    subfolder_id: PydanticObjectId,
+    type: str | None = Query(None, description="Only this type's items"),
+    item_id: str | None = Query(None, description="Only this item"),
+    user: User = Depends(get_current_user),
+) -> StagesUsage:
     """Heads and admins: how many deliverables are on each stage (all months), so deleting a busy stage can be warned about first."""
     sub = await get_subfolder_or_404(subfolder_id)
     require(user, "deliverable.edit", sub)
-    return StagesUsage(counts=await _usage(sub.id))
+    pairs = await _scoped(sub, "item" if item_id else "type", item_id, type) if (item_id or type) else [
+        (p, i) for p in await DeliverablePlan.find(DeliverablePlan.subfolder_id == sub.id).to_list() for i in p.items
+    ]
+    counts: dict[str, int] = {}
+    for _, item in pairs:
+        counts[item.stage] = counts.get(item.stage, 0) + 1
+    return StagesUsage(counts=counts, items=len(pairs))
+
+
+def _remap(item: DeliverableItem, old_keys: list[str], new_keys: list[str], user_id: PydanticObjectId, now: datetime) -> bool:
+    """An item on a stage that is gone moves to the nearest stage before it that still exists (or the first one)."""
+    if item.stage in new_keys:
+        return False
+    at = old_keys.index(item.stage) if item.stage in old_keys else 0
+    item.stage = next((old_keys[j] for j in range(at - 1, -1, -1) if old_keys[j] in new_keys), new_keys[0])
+    item.updated_by, item.updated_at = user_id, now
+    return True
 
 
 @router.put("/stages", response_model=DeliverablesOut)
@@ -69,7 +100,8 @@ async def set_stages(
     month: str | None = Query(None, pattern=MONTH_RE.pattern, description="YYYY-MM of the tracker to answer with, default this month"),
     user: User = Depends(get_current_user),
 ) -> DeliverablesOut:
-    """Heads and admins set this subfolder's stages: rename, add, delete and reorder in one go.
+    """Heads and admins set one item's own stages (nothing else changes), every item of a type (and the ones added to it later), or the
+    subfolder's default list.
 
     Stages with a `key` are kept (a changed label is a rename, a changed position a reorder); entries without one are new; stages left
     out are deleted. Items on a deleted stage move to the nearest stage before it that still exists (or the first one), but only once
@@ -77,46 +109,69 @@ async def set_stages(
     """
     sub = await get_subfolder_or_404(subfolder_id)
     require(user, "deliverable.edit", sub)
-    current = stages_of(sub)
-    current_keys = [s.key for s in current]
+    targets = await _scoped(sub, body.scope, body.item_id, body.type)
+    if body.scope in ("item", "type") and not targets:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Deliverable not found")
+    base = stages_of(sub)
+    if body.scope == "item":
+        current = stages_for(sub, targets[0][1])
+    elif body.scope == "type":
+        current = type_stages_of(sub, body.type or "") or base
+    else:
+        current = base
+    known = {s.key for s in current} | {s.key for _, i in targets for s in stages_for(sub, i)}
 
     new: list[StageDef] = []
     for s in body.stages:
-        if s.key is not None and (s.key not in current_keys or s.key in {n.key for n in new}):
+        if s.key is not None and (s.key not in known or s.key in {n.key for n in new}):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown or repeated stage")
         new.append(StageDef(key=s.key or f"s_{uuid.uuid4().hex[:8]}", label=s.label))
     new_keys = [s.key for s in new]
 
-    removed = [k for k in current_keys if k not in new_keys]
-    usage = await _usage(sub.id)
-    in_use = [(s, usage[s.key]) for s in current if s.key in removed and usage.get(s.key)]
-    if in_use and not body.move_items:
+    labels = {s.key: s.label for s in current}
+    for _, i in targets:
+        labels.update({s.key: s.label for s in stages_for(sub, i)})
+    moving: dict[str, int] = {}
+    for _, i in targets:
+        if i.stage not in new_keys:
+            moving[i.stage] = moving.get(i.stage, 0) + 1
+    if moving and not body.move_items:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             detail={
                 "code": "stage_in_use",
-                "message": "Deliverables are on a stage you are deleting: "
-                + ", ".join(f"{s.label} ({n})" for s, n in in_use),
-                "stages": [{"key": s.key, "label": s.label, "count": n} for s, n in in_use],
+                "message": "Deliverables are on a stage you are deleting: " + ", ".join(f"{labels.get(k, k)} ({n})" for k, n in moving.items()),
+                "stages": [{"key": k, "label": labels.get(k, k), "count": n} for k, n in moving.items()],
             },
         )
 
-    if in_use:
-        now = datetime.now(timezone.utc)
-        for plan in await DeliverablePlan.find(DeliverablePlan.subfolder_id == sub.id).to_list():
-            touched = False
-            for item in plan.items:
-                if item.stage in removed:
-                    at = current_keys.index(item.stage)
-                    item.stage = next((current_keys[j] for j in range(at - 1, -1, -1) if current_keys[j] in new_keys), new_keys[0])
-                    item.updated_by, item.updated_at = user.id, now
-                    touched = True
-            if touched:
-                await plan.save()
+    now = datetime.now(timezone.utc)
+    same_as = lambda lst: [s.model_dump() for s in lst] == [s.model_dump() for s in new]  # noqa: E731
+    touched: dict[PydanticObjectId, DeliverablePlan] = {}
+    for plan, item in targets:
+        old_keys = [s.key for s in stages_for(sub, item)]
+        if _remap(item, old_keys, new_keys, user.id, now):
+            touched[plan.id] = plan
+        if body.scope in ("item", "type"):
+            item.stages = [StageDef(**s.model_dump()) for s in new]  # always its own copy, even when it matches the default
+            touched[plan.id] = plan
+    for plan in touched.values():
+        await plan.save()
 
-    if [s.model_dump() for s in new] != [s.model_dump() for s in current]:
+    changed = bool(touched)
+    if body.scope == "type":  # items added to this type later start with the same list
+        key = type_key(body.type or "")
+        rest = [t for t in sub.deliverable_type_stages if t.type != key]
+        if not same_as(base):
+            rest.append(TypeStages(type=key, stages=list(new)))
+        if rest != list(sub.deliverable_type_stages):
+            await Subfolder.find_one(Subfolder.id == sub.id).update({"$set": {"deliverable_type_stages": [t.model_dump() for t in rest]}})
+            changed = True
+    elif body.scope == "subfolder" and not same_as(current):
         await Subfolder.find_one(Subfolder.id == sub.id).update({"$set": {"deliverable_stages": [s.model_dump() for s in new]}})
-        await _ping(sub, user, f"Deliverable stages changed: {sub.name}", f"{user.name} set the stages to {' → '.join(s.label for s in new)}.")
+        changed = True
+    if changed:
+        await _live(sub, user)
 
     sub = await get_subfolder_or_404(subfolder_id)
     month = month or today_local().strftime("%Y-%m")
@@ -127,13 +182,16 @@ async def set_stages(
 async def set_counts(
     subfolder_id: PydanticObjectId, body: CountsSet, month: str = Month, user: User = Depends(get_current_user)
 ) -> DeliverablesOut:
-    """Heads and admins set how many of each type this month; numbered items are created (or removed) to match."""
+    """Members, heads and admins set how many of each type this month; numbered items are created (or removed) to match. A member can only remove items they added."""
     sub = await get_subfolder_or_404(subfolder_id)
-    require(user, "deliverable.edit", sub)
+    require(user, "deliverable.add", sub)
     plan = await get_or_create_plan(sub.id, month)
-    changes = await apply_counts(plan, body.counts, user, stages_of(sub)[0])
+    changes = await apply_counts(
+        plan, body.counts, user, stages_of(sub)[0], lambda i: can(user, "deliverable.delete", sub, creator_id=i.created_by),
+        first_of=lambda t: first_stage(sub, t), stages_of_new=lambda t: default_stages(sub, t),
+    )
     if changes:
-        await _ping(sub, user, f"Deliverables updated: {sub.name}", f"{user.name} set {month}: {'; '.join(changes)}.")
+        await _live(sub, user)
     return await deliverables_out(sub, month, await get_plan(sub.id, month), user)
 
 
@@ -148,19 +206,14 @@ async def set_stage(
     item = next((i for i in plan.items if i.id == item_id), None) if plan else None
     if item is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Deliverable not found")
-    labels = {s.key: s.label for s in stages_of(sub)}
+    labels = {s.key: s.label for s in stages_for(sub, item)}
     if body.stage not in labels:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown stage")
     if item.stage != body.stage:
         await DeliverablePlan.find({"_id": plan.id, "items.id": item_id}).update(
             {"$set": {"items.$.stage": body.stage, "items.$.updated_by": user.id, "items.$.updated_at": datetime.now(timezone.utc)}}
         )
-        await _ping(
-            sub,
-            user,
-            f"Deliverable moved: {item.title}",
-            f"{user.name} moved {item.title} ({month}) from {labels.get(item.stage, item.stage).lower()} to {labels[body.stage].lower()}.",
-        )
+        await _live(sub, user)
     return await deliverables_out(sub, month, await get_plan(sub.id, month), user)
 
 
@@ -168,12 +221,12 @@ async def set_stage(
 async def add_more(
     subfolder_id: PydanticObjectId, body: ItemsAdd, month: str = Month, user: User = Depends(get_current_user)
 ) -> DeliverablesOut:
-    """Heads and admins add more items to a type (or start a new type) without restating every count."""
+    """Members, heads and admins add more items to a type (or start a new type) without restating every count."""
     sub = await get_subfolder_or_404(subfolder_id)
-    require(user, "deliverable.edit", sub)
+    require(user, "deliverable.add", sub)
     plan = await get_or_create_plan(sub.id, month)
-    label = await add_items(plan, body.type, body.count, user, stages_of(sub)[0])
-    await _ping(sub, user, f"Deliverables updated: {sub.name}", f"{user.name} added {body.count} {label} to {month}.")
+    label = await add_items(plan, body.type, body.count, user, first_stage(sub, body.type), default_stages(sub, body.type))
+    await _live(sub, user)
     return await deliverables_out(sub, month, await get_plan(sub.id, month), user)
 
 
@@ -181,15 +234,37 @@ async def add_more(
 async def delete_item(
     subfolder_id: PydanticObjectId, item_id: str, month: str = Month, user: User = Depends(get_current_user)
 ) -> DeliverablesOut:
-    """Heads and admins delete a single item, whatever stage it is in. Other items keep their numbers."""
+    """Heads and admins delete any item, a member the ones they added, whatever stage it is in. Other items keep their numbers."""
+    sub = await get_subfolder_or_404(subfolder_id)
+    require(user, "deliverable.add", sub)  # view-only readers are out before we look at the item
+    plan = await get_plan(sub.id, month)
+    item = next((i for i in plan.items if i.id == item_id), None) if plan else None
+    if item is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Deliverable not found")
+    require(user, "deliverable.delete", sub, creator_id=item.created_by)
+    await DeliverablePlan.find({"_id": plan.id}).update({"$pull": {"items": {"id": item_id}}})
+    await _live(sub, user)
+    return await deliverables_out(sub, month, await get_plan(sub.id, month), user)
+
+
+@router.delete("/{month}/items/{item_id}/stages", response_model=DeliverablesOut)
+async def reset_item_stages(
+    subfolder_id: PydanticObjectId, item_id: str, month: str = Month, user: User = Depends(get_current_user)
+) -> DeliverablesOut:
+    """Heads and admins: an item's stages go back to a fresh copy of the default. A stage it no longer has moves it to the one before."""
     sub = await get_subfolder_or_404(subfolder_id)
     require(user, "deliverable.edit", sub)
     plan = await get_plan(sub.id, month)
     item = next((i for i in plan.items if i.id == item_id), None) if plan else None
     if item is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Deliverable not found")
-    await DeliverablePlan.find({"_id": plan.id}).update({"$pull": {"items": {"id": item_id}}})
-    await _ping(sub, user, f"Deliverable deleted: {item.title}", f"{user.name} deleted {item.title} from {month}.")
+    default = default_stages(sub, item.type)
+    if [s.model_dump() for s in stages_for(sub, item)] != [s.model_dump() for s in default] or not item.stages:
+        old_keys = [s.key for s in stages_for(sub, item)]
+        item.stages = [StageDef(**s.model_dump()) for s in default]
+        _remap(item, old_keys, [s.key for s in default], user.id, datetime.now(timezone.utc))
+        await plan.save()
+        await _live(sub, user)
     return await deliverables_out(sub, month, await get_plan(sub.id, month), user)
 
 
@@ -200,15 +275,15 @@ async def delete_type(
     month: str = Month,
     user: User = Depends(get_current_user),
 ) -> DeliverablesOut:
-    """Heads and admins remove a whole type with all of its items, whatever stage they are in."""
+    """Remove a whole type with all of its items: heads and admins always, a member only when every item is theirs."""
     sub = await get_subfolder_or_404(subfolder_id)
-    require(user, "deliverable.edit", sub)
+    require(user, "deliverable.add", sub)
     plan = await get_plan(sub.id, month)
     doomed = [i for i in plan.items if i.type.lower() == " ".join(type.split()).lower()] if plan else []
     if not doomed:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Deliverable type not found")
+    for item in doomed:
+        require(user, "deliverable.delete", sub, creator_id=item.created_by)
     await DeliverablePlan.find({"_id": plan.id}).update({"$pull": {"items": {"id": {"$in": [i.id for i in doomed]}}}})
-    await _ping(
-        sub, user, f"Deliverables updated: {sub.name}", f"{user.name} removed {doomed[0].type} ({len(doomed)} items) from {month}."
-    )
+    await _live(sub, user)
     return await deliverables_out(sub, month, await get_plan(sub.id, month), user)

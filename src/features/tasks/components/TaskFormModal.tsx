@@ -28,9 +28,11 @@ export interface TaskPrefill {
   /** The chat message it comes from; its file is attached as a copy. */
   messageId?: string;
   fileName?: string;
-  /** The project requirement it comes from; its files are attached as copies. */
+  /** The project requirement it comes from. */
   requirementId?: string;
-  /** What to tell the person about the copied files. */
+  /** The requirement's files and links: shown in the form (removable) and attached as they are, not copied. */
+  attachments?: Asset[];
+  /** What to tell the person about those attachments. */
   filesNote?: string;
 }
 
@@ -100,7 +102,7 @@ export const TaskFormModal: React.FC<Props> = ({ isOpen, onClose, task, defaultP
     setStartDate(task?.start_date ?? '');
     setDueDate(task?.due_date ?? '');
     setPriority(task?.priority ?? 'medium');
-    setAssets(task?.assets ?? []);
+    setAssets(task?.assets ?? prefill?.attachments ?? []);
     setProjectId(task?.project_id ?? prefill?.projectId ?? defaultProjectId ?? '');
     setSubfolderId(task?.subfolder_id ?? prefill?.subfolderId ?? defaultSubfolderId ?? '');
 

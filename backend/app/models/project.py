@@ -5,7 +5,7 @@ from beanie import Document, PydanticObjectId
 from pydantic import Field
 from pymongo import IndexModel
 
-from app.models.deliverable import StageDef
+from app.models.deliverable import StageDef, TypeStages
 
 
 Visibility = Literal["hidden", "everyone", "selected"]
@@ -23,6 +23,11 @@ class Project(Document):
 
     class Settings:
         name = "projects"
+        indexes = [
+            IndexModel([("client_ids", 1)]),  # a client's projects
+            IndexModel([("company_id", 1)]),
+            IndexModel([("name", 1)]),  # the lists are sorted by name
+        ]
 
 
 class Subfolder(Document):
@@ -32,6 +37,7 @@ class Subfolder(Document):
     member_ids: list[PydanticObjectId] = Field(default_factory=list)  # always includes the heads
     file_ids: list[PydanticObjectId] = Field(default_factory=list)  # Google Docs / Sheets / Drive files linked to the subfolder
     deliverable_stages: list[StageDef] | None = None  # None = the legacy seven stages (see models/deliverable.py)
+    deliverable_type_stages: list[TypeStages] = Field(default_factory=list)  # per-type stages that replace the list above for that type
     # Who beyond its members can see it: hidden (nobody), everyone (the project's companies), selected (the people in viewer_ids).
     # Whoever is not a member can only ever read it.
     visibility: Visibility = "hidden"

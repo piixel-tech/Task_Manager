@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Bell, Calendar, Clock, Menu, Search, Shield } from 'lucide-react';
+import { Bell, Calendar, Clock, Menu, Shield } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 import { useAppStore } from '../../store/useAppStore';
 import { useNotificationStore } from '../../store/useNotificationStore';
@@ -32,8 +32,9 @@ const ICON_BTN =
 
 /** The top header every role shares: logo, centred nav pill, icon buttons and the avatar menu. */
 export const Topbar: React.FC = () => {
-  const { user } = useAuthStore();
-  const { toggleSidebar, toastMessage } = useAppStore();
+  const user = useAuthStore((s) => s.user);
+  const toggleSidebar = useAppStore((s) => s.toggleSidebar);
+  const toastMessage = useAppStore((s) => s.toastMessage);
   const navigate = useNavigate();
   const { reduced } = useMotionPrefs();
   const workspace = useWorkspaceStore((s) => s.workspace);
@@ -96,7 +97,7 @@ export const Topbar: React.FC = () => {
   return (
     <>
       <header
-        className="tm-topbar sticky top-0 z-30 bg-[color-mix(in_srgb,var(--tm-bg)_84%,transparent)] backdrop-blur-xl"
+        className="tm-topbar sticky top-0 z-30 bg-[color-mix(in_srgb,var(--tm-bg)_84%,transparent)] backdrop-blur-[12px]"
       >
         <div className="relative mx-auto flex min-h-[76px] w-full max-w-[1600px] flex-wrap items-center justify-end gap-x-3 gap-y-1.5 px-4 py-2 max-md:min-h-[60px] max-md:flex-nowrap max-md:pt-[calc(env(safe-area-inset-top)+0.5rem)] sm:px-6 lg:pl-[108px] lg:pr-8">
           {/* Left: menu toggle (phones) + logo */}
@@ -113,7 +114,7 @@ export const Topbar: React.FC = () => {
               {/* On desktop the logo is centred over the 96px nav rail (fixed left-4) */}
               <span className="grid shrink-0 place-items-center lg:fixed lg:left-4 lg:top-4 lg:z-30 lg:w-[72px]">
                 {workspace?.logo_url ? (
-                  <AuthImage url={workspace.logo_url} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover shadow-soft-sm" />
+                  <AuthImage url={workspace.logo_url} thumb={96} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover shadow-soft-sm" />
                 ) : (
                   <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[var(--tm-solid)] text-[17px] font-extrabold text-[var(--tm-solid-ink)] shadow-soft-sm">
                     {(workspace?.name ?? 'Task Manager')[0].toUpperCase()}
@@ -142,7 +143,7 @@ export const Topbar: React.FC = () => {
 
           {/* Right: status, search, calendar, notifications, settings, avatar */}
           <>
-            {user && !isClient && (
+            {user && !isClient && !isAdmin && (
               <button
                 type="button"
                 onClick={openStatusEditor}
@@ -176,10 +177,6 @@ export const Topbar: React.FC = () => {
                 <PhoneTimerChip />
               </span>
             )}
-
-            <button type="button" onClick={() => setPaletteOpen(true)} aria-label="Search" title="Search (Ctrl+K)" className={`${ICON_BTN} max-md:hidden`}>
-              <Search className="h-4 w-4" />
-            </button>
 
             {!isClient && (
               <Link to={`${prefix}/calendar`} aria-label="Calendar" title="Calendar" className={`${ICON_BTN} hidden sm:grid`}>

@@ -10,6 +10,8 @@ export interface User {
   loginId: string;
   password?: string;
   mustChangePassword?: boolean;
+  /** Joined by invitation with an address that is not a company email. */
+  externalEmail?: boolean;
   active: boolean;
   leftJobDate?: string; // YYYY-MM-DD
   avatarUrl?: string;

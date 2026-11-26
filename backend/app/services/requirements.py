@@ -5,12 +5,14 @@ from beanie import PydanticObjectId
 
 from app.core.permissions import can, is_head
 from app.core.timeutil import as_utc
-from app.models import File, Project, Subfolder, User
+from app.models import File, Project, Subfolder, Task, User
 from app.models.requirement import Requirement
 from app.schemas.file import FileOut
-from app.schemas.requirement import Badge, RequirementDetail, RequirementOut, SubfolderTag, VersionOut
+from app.schemas.requirement import Badge, RequirementDetail, RequirementOut, SubfolderTag, TaskRef, VersionOut
 from app.services.checklist import delete_files
-from app.services.projects import brief, load_users, notify_people, unique
+from app.services.live import refresh
+from app.services.projects import brief, load_users, unique
+from app.services.task_access import participants_of
 
 
 def badge_for(author: User | None, siblings: list[Subfolder]) -> Badge:
@@ -40,7 +42,7 @@ def _tag(sub_id: PydanticObjectId | None, names: dict[PydanticObjectId, str]) ->
     return SubfolderTag(id=sub_id, name=names[sub_id]) if sub_id in names else None
 
 
-def _out(r: Requirement, viewer: User, project: Project, siblings: list[Subfolder], files, people, names) -> RequirementOut:
+def _out(r: Requirement, viewer: User, project: Project, siblings: list[Subfolder], files, people, names, tasks=None) -> RequirementOut:
     author = people.get(r.created_by)
     return RequirementOut(
         id=r.id,
@@ -49,6 +51,7 @@ def _out(r: Requirement, viewer: User, project: Project, siblings: list[Subfolde
         title=r.title,
         details=r.details,
         attachments=_files(r.attachment_ids, files),
+        task=(tasks or {}).get(r.id),
         author=brief(author) if author else None,
         author_badge=badge_for(author, siblings),
         created_at=as_utc(r.created_at),
@@ -65,16 +68,33 @@ def _names(siblings: list[Subfolder], viewer: User) -> dict[PydanticObjectId, st
     return {s.id: s.name for s in siblings if viewer.role == "client" or can(viewer, "subfolder.view", s)}
 
 
+async def _made_tasks(reqs: list[Requirement], viewer: User, siblings: list[Subfolder]) -> dict[PydanticObjectId, TaskRef]:
+    """"Task created": the newest task made from each requirement, for the viewers who may open it (never clients)."""
+    if viewer.role == "client" or not reqs:
+        return {}
+    by_sub = {s.id: s for s in siblings}
+    out: dict[PydanticObjectId, TaskRef] = {}
+    made = await Task.find({"requirement_id": {"$in": [r.id for r in reqs]}}).sort("-created_at").to_list()
+    on_task = await participants_of(made)
+    for t in made:
+        if t.requirement_id in out:
+            continue
+        if viewer.id in on_task[t.id] and can(viewer, "task.view", by_sub.get(t.subfolder_id), siblings=siblings, target_id=t.assignee_id):
+            out[t.requirement_id] = TaskRef(id=t.id, title=t.title)
+    return out
+
+
 async def requirement_outs(reqs: list[Requirement], viewer: User, project: Project, siblings: list[Subfolder]) -> list[RequirementOut]:
     files, people = await _lookups(reqs, with_history=False)
     names = _names(siblings, viewer)
-    return [_out(r, viewer, project, siblings, files, people, names) for r in reqs]
+    tasks = await _made_tasks(reqs, viewer, siblings)
+    return [_out(r, viewer, project, siblings, files, people, names, tasks) for r in reqs]
 
 
 async def requirement_detail(r: Requirement, viewer: User, project: Project, siblings: list[Subfolder]) -> RequirementDetail:
     files, people = await _lookups([r], with_history=True)
     names = _names(siblings, viewer)
-    base = _out(r, viewer, project, siblings, files, people, names)
+    base = _out(r, viewer, project, siblings, files, people, names, await _made_tasks([r], viewer, siblings))
     versions = [
         VersionOut(
             number=i + 1,
@@ -109,12 +129,9 @@ async def watchers(siblings: list[Subfolder]) -> list[PydanticObjectId]:
     return unique([*(h for s in siblings for h in s.head_ids), *(a.id for a in admins)])
 
 
-async def tell_watchers(
-    project: Project, siblings: list[Subfolder], actor: User, *, type: str, title: str, body: str, extra: Iterable[PydanticObjectId] = ()
-) -> None:
-    await notify_people(
-        [*await watchers(siblings), *extra], type=type, title=title, body=body, project_id=project.id, actor=actor, tab="requirements"
-    )
+async def tell_watchers(project: Project, siblings: list[Subfolder], actor: User, *, extra: Iterable[PydanticObjectId] = ()) -> None:
+    """Open Requirements screens of the project's heads and admins refresh. No notification: these changes are not announced."""
+    await refresh("requirements", [*await watchers(siblings), *extra], actor_id=actor.id, project_id=str(project.id))
 
 
 async def delete_project_requirements(project_ids: list[PydanticObjectId]) -> None:

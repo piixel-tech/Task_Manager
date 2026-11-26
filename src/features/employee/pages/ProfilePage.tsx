@@ -1,3 +1,4 @@
+import { PasswordInput } from '../../../components/ui/PasswordInput';
 import React, { useEffect, useState } from 'react';
 import { Lock, Copy, Edit2, User as UserIcon, Check, X, Camera } from 'lucide-react';
 import { useAuthStore } from '../../../store/authStore';
@@ -233,28 +234,25 @@ export const ProfilePage: React.FC = () => {
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <Input
+                  <PasswordInput
                     label="Current Password"
-                    type="password"
-                    placeholder="Current password"
+                                        placeholder="Current password"
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
                     leftIcon={<Lock className="w-4 h-4" />}
                   />
 
-                  <Input
+                  <PasswordInput
                     label="New Password"
-                    type="password"
-                    placeholder="Enter new password"
+                                        placeholder="Enter new password"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     leftIcon={<Lock className="w-4 h-4" />}
                   />
 
-                  <Input
+                  <PasswordInput
                     label="Confirm New Password"
-                    type="password"
-                    placeholder="Re-enter new password"
+                                        placeholder="Re-enter new password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     leftIcon={<Lock className="w-4 h-4" />}

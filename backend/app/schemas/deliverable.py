@@ -1,8 +1,9 @@
 from datetime import datetime
 import re
+from typing import Literal
 
 from beanie import PydanticObjectId
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.models.deliverable import MAX_STAGES, MIN_STAGES
 from app.schemas.project import UserBrief
@@ -71,10 +72,26 @@ class StageIn(BaseModel):
 
 
 class StagesSet(BaseModel):
-    """The whole list of stages, in order. Stages left out are deleted; items on them move to the stage before."""
+    """The whole list of stages, in order. Stages left out are deleted; items on them move to the stage before.
+
+    `scope` says who gets the list: one item (`item_id`; it keeps its own copy, other items and the defaults are never touched), every
+    item of a type in all months and the items added to it later (`type`), or, by default, the subfolder's default list (items that
+    already hold their own copy keep it).
+    """
 
     stages: list[StageIn]
     move_items: bool = False  # confirm that items sitting on deleted stages may be moved
+    scope: Literal["subfolder", "type", "item"] = "subfolder"
+    type: str | None = None
+    item_id: str | None = None
+
+    @model_validator(mode="after")
+    def _scope(self) -> "StagesSet":
+        if self.scope == "type" and not self.type:
+            raise ValueError("Say which type")
+        if self.scope == "item" and not self.item_id:
+            raise ValueError("Say which item")
+        return self
 
     @field_validator("stages")
     @classmethod
@@ -89,6 +106,12 @@ class StagesSet(BaseModel):
 
 class StagesUsage(BaseModel):
     counts: dict[str, int]  # items on each stage key, across every month
+    items: int = 0  # how many items the count covers
+
+
+class StageOut(BaseModel):
+    key: str
+    label: str
 
 
 class DeliverableItemOut(BaseModel):
@@ -97,8 +120,11 @@ class DeliverableItemOut(BaseModel):
     number: int
     title: str
     stage: str
+    stages: list[StageOut] = []  # this item's stages in order (its own, its type's or the subfolder's)
+    custom_stages: bool = False  # has stages of its own
     updated_by: UserBrief | None
     updated_at: datetime
+    can_delete: bool = False  # heads and admins, or the member who added it
 
 
 class TypeSummary(BaseModel):
@@ -108,6 +134,8 @@ class TypeSummary(BaseModel):
     done: int  # items that reached the last stage (posted)
     remaining: int  # total - done
     progress: int  # 0-100
+    stages: list[StageOut] = []  # this type's stages
+    custom_stages: bool = False  # the type has stages of its own
 
 
 class DeliverablesOut(BaseModel):
@@ -124,3 +152,4 @@ class DeliverablesOut(BaseModel):
     items: list[DeliverableItemOut]
     can_set_counts: bool  # heads and admins
     can_set_stage: bool  # any member
+    can_edit_stages: bool = False  # heads and admins: rename, add, delete and reorder the stages

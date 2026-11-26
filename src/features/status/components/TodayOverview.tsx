@@ -10,7 +10,7 @@ import { SkeletonRows } from '../../../components/ui/Skeleton';
 import { useAuthStore } from '../../../store/authStore';
 import { useAppStore } from '../../../store/useAppStore';
 import { useDailyStatusStore } from '../../../store/useDailyStatusStore';
-import { DAY_STATUSES, statusMeta } from '../statusMeta';
+import { DAY_STATUSES, lateText, statusMeta } from '../statusMeta';
 import { InfoTip } from '../../../components/ui/InfoTip';
 import { EmptyState } from '../../../components/ui/EmptyState';
 
@@ -30,9 +30,10 @@ export const TodayOverview: React.FC = () => {
     () =>
       overview.filter(
         (r) =>
-          companyFilter === 'all' ||
+          r.role !== 'admin' && // an admin has no daily status
+          (companyFilter === 'all' ||
           me?.role !== 'admin' ||
-          (r.company_id && companyNames[r.company_id] === companyFilter)
+          (r.company_id && companyNames[r.company_id] === companyFilter))
       ),
     [overview, companyFilter, companyNames, me?.role]
   );
@@ -96,9 +97,14 @@ export const TodayOverview: React.FC = () => {
                         </span>
                       </span>
                     </span>
-                    <StatusChip tone={meta?.tone ?? 'neutral'} size="sm">
-                      {meta?.label ?? 'Not set'}
-                    </StatusChip>
+                    <span className="text-right leading-tight">
+                      <StatusChip tone={meta?.tone ?? 'neutral'} size="sm">
+                        {meta?.label ?? 'Not set yet'}
+                      </StatusChip>
+                      {lateText(r.late_minutes) && (
+                        <span className={`mt-0.5 block text-[11px] font-semibold tabular-nums ${(r.late_minutes ?? 0) > 0 ? 'text-[var(--tm-danger)]' : 'text-[var(--tm-success)]'}`}>{lateText(r.late_minutes)}</span>
+                      )}
+                    </span>
                   </button>
                 </li>
               );

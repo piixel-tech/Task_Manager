@@ -95,7 +95,9 @@ describe('the calendar', () => {
 });
 
 describe('My requests', () => {
-  it('shows status badges and the reason when rejected, with Cancel on pending and not-yet-started approved requests only', async () => {
+  const openClosed = () => fireEvent.click(screen.getByRole('button', { name: /Cancelled \/ Rejected/ })); // folded until opened
+
+  it('groups by status, shows the reason when rejected, and offers the action that fits each status', async () => {
     const cancel = vi.spyOn(leaveApi, 'cancel').mockResolvedValue();
     const onChanged = vi.fn();
     render(
@@ -106,24 +108,25 @@ describe('My requests', () => {
           req({ id: 'p', status: 'pending' }),
           req({ id: 'a', status: 'approved', type: 'wfh', start_date: day(8), end_date: day(8) }),
           req({ id: 'started', status: 'approved', start_date: day(-1), end_date: day(1) }),
+          req({ id: 'over', status: 'approved', start_date: day(-9), end_date: day(-8) }),
           req({ id: 'c', status: 'cancelled', start_date: day(14), end_date: day(14) }),
           req({ id: 'x', status: 'rejected', start_date: day(12), end_date: day(12), reject_reason: 'Release week' })
         ]}
       />
     );
-    expect(screen.getByText('Pending')).toBeTruthy();
-    expect(screen.getAllByText('Approved')).toHaveLength(2);
-    expect(screen.getByText('Cancelled')).toBeTruthy();
-    expect(screen.getByText('Rejected')).toBeTruthy();
+    for (const label of ['Pending', 'Upcoming', 'Past', 'Cancelled / Rejected']) expect(screen.getByRole('button', { name: new RegExp(label) })).toBeTruthy();
+    expect(screen.queryByText('Release week')).toBeNull(); // rejected / cancelled start folded
+    openClosed();
     expect(screen.getByText('Release week')).toBeTruthy();
-    // pending and the approved one that starts in the future; not the one already running, nor cancelled or rejected
-    expect(screen.getAllByRole('button', { name: /^Cancel/ })).toHaveLength(2);
-    fireEvent.click(screen.getAllByRole('button', { name: /^Cancel/ })[0]);
+    // Pending: Cancel request. Approved and not started: Cancel leave. Running or over: nothing.
+    const cancels = screen.getAllByRole('button', { name: /^Cancel (Leave|Work)/ });
+    expect(cancels.map((b) => b.textContent).sort()).toEqual(['Cancel leave', 'Cancel request']);
+    fireEvent.click(cancels.find((b) => b.textContent === 'Cancel request')!);
     await waitFor(() => expect(cancel).toHaveBeenCalledWith('p'));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
   });
 
-  it('lets the employee delete pending, rejected and cancelled requests, but not an approved one', async () => {
+  it('lets the employee delete rejected and cancelled requests only', async () => {
     const remove = vi.spyOn(leaveApi, 'remove').mockResolvedValue();
     const onChanged = vi.fn();
     render(
@@ -138,28 +141,49 @@ describe('My requests', () => {
         ]}
       />
     );
-    expect(screen.getAllByRole('button', { name: /^Delete / })).toHaveLength(3); // not the approved one
+    openClosed();
+    expect(screen.getAllByRole('button', { name: /^Delete / })).toHaveLength(2); // not pending, not approved
     fireEvent.click(screen.getAllByRole('button', { name: /^Delete / })[0]);
-    await waitFor(() => expect(remove).toHaveBeenCalledWith('p'));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith(expect.stringMatching(/^[xc]$/)));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
   });
 
-  it('counts days from the first to the last day, both included (a Saturday is still 1 day), and always shows a status chip', () => {
+  it('shows the steps: Sent, then Approved / Rejected, then Cancelled when it was cancelled', () => {
     render(
       <MyLeaveRequests
         loading={false}
         onChanged={() => undefined}
         requests={[
-          req({ id: 'sat', start_date: '2026-11-28', end_date: '2026-11-28', status: 'approved' }),
-          req({ id: 'rng', start_date: '2026-11-16', end_date: '2026-11-18', status: 'pending' }),
-          req({ id: 'half', start_date: '2026-11-20', end_date: '2026-11-20', duration: 'first_half', status: 'rejected', reject_reason: 'No' })
+          req({ id: 'p', status: 'pending' }),
+          req({ id: 'c', status: 'cancelled', cancelled_from: 'approved', start_date: day(14), end_date: day(14) }),
+          req({ id: 'x', status: 'rejected', start_date: day(12), end_date: day(12), reject_reason: 'No' })
         ]}
       />
     );
+    openClosed();
+    const steps = screen.getAllByRole('list', { name: 'Request progress' }).map((l) => within(l).getAllByRole('listitem').map((i) => i.textContent));
+    expect(steps).toContainEqual(['Sent', 'Approved / Rejected']);
+    expect(steps).toContainEqual(['Sent', 'Approved', 'Cancelled']);
+    expect(steps).toContainEqual(['Sent', 'Rejected']);
+  });
+
+  it('counts days from the first to the last day, both included, and always shows a status chip', () => {
+    render(
+      <MyLeaveRequests
+        loading={false}
+        onChanged={() => undefined}
+        requests={[
+          req({ id: 'sat', start_date: day(4), end_date: day(4), status: 'approved' }),
+          req({ id: 'rng', start_date: day(1), end_date: day(3), status: 'pending' }),
+          req({ id: 'half', start_date: day(6), end_date: day(6), duration: 'first_half', status: 'rejected', reject_reason: 'No' })
+        ]}
+      />
+    );
+    openClosed();
     expect(screen.getByText(/· 1 day$/)).toBeTruthy();
     expect(screen.getByText(/· 3 days$/)).toBeTruthy();
     expect(screen.getByText(/· 0.5 days$/)).toBeTruthy();
-    for (const label of ['Approved', 'Pending', 'Rejected']) expect(screen.getAllByText(label)).toHaveLength(1);
+    for (const label of ['Approved', 'Pending', 'Rejected']) expect(screen.getAllByText(label).length).toBeGreaterThan(0);
   });
 
   it('has an empty state', () => {
@@ -197,7 +221,7 @@ describe('the request page', () => {
 
     // one day: duration is offered; the only admin is preselected
     const dialog = await screen.findByRole('dialog');
-    await within(dialog).findByRole('option', { name: 'Ada Admin' });
+    await within(dialog).findByRole('checkbox', { name: /Ada Admin/ });
     expect(within(dialog).getByLabelText('Duration')).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText('Type'), { target: { value: 'wfh' } });
     fireEvent.change(within(dialog).getByLabelText('Duration'), { target: { value: 'first_half' } });
@@ -205,10 +229,10 @@ describe('the request page', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Send for approval' }));
     expect(create).not.toHaveBeenCalled();
     fireEvent.change(within(dialog).getByLabelText('Reason'), { target: { value: 'Plumber visit' } });
-    await waitFor(() => expect((within(dialog).getByLabelText('Send to') as HTMLSelectElement).value).toBe('a1'));
+    await waitFor(() => expect((within(dialog).getByRole('checkbox', { name: /Ada Admin/ }) as HTMLInputElement).checked).toBe(true));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Send for approval' }));
     await waitFor(() =>
-      expect(create).toHaveBeenCalledWith({ type: 'wfh', start_date: first.dataset.day, end_date: first.dataset.day, duration: 'first_half', reason: 'Plumber visit', admin_id: 'a1' })
+      expect(create).toHaveBeenCalledWith({ type: 'wfh', start_date: first.dataset.day, end_date: first.dataset.day, duration: 'first_half', reason: 'Plumber visit', admin_ids: ['a1'] })
     );
   });
 
@@ -221,12 +245,12 @@ describe('the request page', () => {
     fireEvent.click(first); // same day twice = one day
     expect(screen.getByText(/Last day · /).textContent).not.toContain('pick one');
     const card = screen.getByLabelText('Your request');
-    await within(card).findByRole('option', { name: 'Ada Admin' });
+    await within(card).findByRole('checkbox', { name: /Ada Admin/ });
     fireEvent.change(within(card).getByLabelText('Reason'), { target: { value: 'Dentist' } });
-    await waitFor(() => expect((within(card).getByLabelText('Approver') as HTMLSelectElement).value).toBe('a1'));
+    await waitFor(() => expect((within(card).getByRole('checkbox', { name: /Ada Admin/ }) as HTMLInputElement).checked).toBe(true));
     fireEvent.click(within(card).getByRole('button', { name: 'Send request' }));
     await waitFor(() =>
-      expect(create).toHaveBeenCalledWith({ type: 'leave', start_date: first.dataset.day, end_date: first.dataset.day, duration: 'full', reason: 'Dentist', admin_id: 'a1' })
+      expect(create).toHaveBeenCalledWith({ type: 'leave', start_date: first.dataset.day, end_date: first.dataset.day, duration: 'full', reason: 'Dentist', admin_ids: ['a1'] })
     );
   });
 

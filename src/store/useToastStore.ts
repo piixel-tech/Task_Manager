@@ -10,6 +10,8 @@ export interface Toast {
   message?: string;
   /** In-app route opened when the toast is clicked. */
   link?: string;
+  /** "notification": someone's activity (top-right popup, also in the bell). "action": the result of what you just did (bottom-right). */
+  placement: 'notification' | 'action';
   /** Set for notification popups: shows that notification's icon instead of the generic bell. */
   notification?: Pick<AppNotification, 'type' | 'title' | 'actor'>;
 }
@@ -18,7 +20,7 @@ const MAX_VISIBLE = 3;
 
 interface ToastState {
   toasts: Toast[];
-  push: (toast: Omit<Toast, 'id'>, durationMs?: number) => number;
+  push: (toast: Omit<Toast, 'id' | 'placement'> & { placement?: Toast['placement'] }, durationMs?: number) => number;
   dismiss: (id: number) => void;
 }
 
@@ -28,7 +30,12 @@ export const useToastStore = create<ToastState>((set, get) => ({
   toasts: [],
   push: (toast, durationMs = 5000) => {
     const id = nextId++;
-    set((state) => ({ toasts: [...state.toasts, { ...toast, id }].slice(-MAX_VISIBLE) })); // newest 3 stay
+    const placement = toast.placement ?? (toast.notification ? 'notification' : 'action');
+    // The newest 3 of each kind stay.
+    set((state) => {
+      const same = [...state.toasts.filter((t) => t.placement === placement), { ...toast, id, placement }].slice(-MAX_VISIBLE);
+      return { toasts: [...state.toasts.filter((t) => t.placement !== placement), ...same] };
+    });
     setTimeout(() => get().dismiss(id), durationMs);
     return id;
   },
@@ -37,6 +44,9 @@ export const useToastStore = create<ToastState>((set, get) => ({
 
 /** Non-hook access for services and sockets. */
 export const toast = {
+  /** A notification popup (top-right): chat messages and anything that is not the result of your own action. */
+  notify: (title: string, message?: string, link?: string, notification?: Toast['notification']): number =>
+    useToastStore.getState().push({ tone: 'info', title, message, link, notification, placement: 'notification' }),
   info: (title: string, message?: string, link?: string, notification?: Toast['notification']): number =>
     useToastStore.getState().push({ tone: 'info', title, message, link, notification }),
   success: (title: string, message?: string) =>

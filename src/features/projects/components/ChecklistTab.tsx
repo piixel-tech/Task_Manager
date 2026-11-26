@@ -82,7 +82,7 @@ export const ChecklistTab: React.FC<{ subfolderId: string }> = ({ subfolderId })
 
   // Teammates' changes arrive live.
   useEffect(
-    () => socket.on('notification', (n: { type?: string; link?: string }) => n?.type === 'checklist_updated' && n.link?.includes(subfolderId) && load()),
+    () => socket.on('subfolder:changed', (n: { area?: string; subfolder_id?: string }) => n?.area === 'checklist' && n.subfolder_id === subfolderId && load()),
     [subfolderId, load]
   );
 

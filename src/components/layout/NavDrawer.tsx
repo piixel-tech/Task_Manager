@@ -6,24 +6,24 @@ import { useWorkspaceStore } from '../../store/useWorkspaceStore';
 import { useAppStore } from '../../store/useAppStore';
 import { AuthImage } from '../ui/AuthImage';
 import { WithNavItems, type NavItem } from './navItems';
+import { useScrollLock } from '../../hooks/useScrollLock';
 
 /** Phones only: the menu button in the header opens this drawer with every nav item (the header pill is desktop-only). */
 export const NavDrawer: React.FC = () => {
-  const { user } = useAuthStore();
-  const { sidebarOpen, closeSidebar } = useAppStore();
+  const user = useAuthStore((s) => s.user);
+  const sidebarOpen = useAppStore((s) => s.sidebarOpen);
+  const closeSidebar = useAppStore((s) => s.closeSidebar);
   const workspace = useWorkspaceStore((s) => s.workspace);
 
-  // Escape closes it, and the page behind it doesn't scroll.
+  // The page behind it doesn't scroll (tablet width only), and Escape closes it.
+  const narrow = typeof window !== 'undefined' && window.matchMedia('(min-width: 768px) and (max-width: 1023px)').matches;
+  useScrollLock(sidebarOpen && narrow);
   useEffect(() => {
     if (!sidebarOpen) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && closeSidebar();
     document.addEventListener('keydown', onKey);
-    const narrow = window.matchMedia('(min-width: 768px) and (max-width: 1023px)').matches;
-    const before = document.body.style.overflow;
-    if (narrow) document.body.style.overflow = 'hidden';
     return () => {
       document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = before;
     };
   }, [sidebarOpen, closeSidebar]);
 
@@ -71,7 +71,7 @@ export const NavDrawer: React.FC = () => {
         <div className="flex items-center justify-between px-5 pb-4 pt-6">
           <div className="flex items-center gap-3">
             {workspace?.logo_url ? (
-              <AuthImage url={workspace.logo_url} alt="" className="h-11 w-11 rounded-full object-cover shadow-soft-sm" />
+              <AuthImage url={workspace.logo_url} thumb={96} alt="" className="h-11 w-11 rounded-full object-cover shadow-soft-sm" />
             ) : (
               <div className="grid h-11 w-11 place-items-center rounded-full bg-[var(--tm-solid)] text-[17px] font-extrabold text-[var(--tm-solid-ink)] shadow-soft-sm">
                 {(workspace?.name ?? 'Task Manager')[0].toUpperCase()}

@@ -1,9 +1,10 @@
 import { formatDate } from '../../../utils/time';
 import { FadeIn } from '../../../components/ui/FadeIn';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Eye, Pencil, Plus, Trash2 } from 'lucide-react';
 import { FolderCard } from '../../../components/ui/FolderCard';
+import { HeadsRow } from '../components/HeadsRow';
 import { Button } from '../../../components/ui/Button';
 import { Badge } from '../../../components/ui/Badge';
 import { PageHeader } from '../../../components/ui/PageHeader';
@@ -11,6 +12,7 @@ import { EmptyState } from '../../../components/ui/EmptyState';
 import { SkeletonGrid } from '../../../components/ui/Skeleton';
 import { HeadBadge } from '../../../components/ui/HeadBadge';
 import { useAuthStore } from '../../../store/authStore';
+import { useApiQuery } from '../../../hooks/useApiQuery';
 import { useConfirm } from '../../../hooks/useConfirm';
 import { fetchCompanies } from '../../../services/http/mappers';
 import { projectApi, type ProjectDetail } from '../../../services/http/projectApi';
@@ -18,10 +20,11 @@ import { PillTabs } from '../../../components/ui/PillTabs';
 import { RequirementsPanel } from '../../requirements/components/RequirementsPanel';
 import { confirmDeleteProject } from '../deleteConfirm';
 import { requirementApi } from '../../../services/http/requirementApi';
-import { PersonChip } from '../components/PersonChip';
 import { ProjectFormModal } from '../components/ProjectFormModal';
 import { SubfolderFormModal } from '../components/SubfolderFormModal';
 import { ViewOnlyBadge, VisibilityIcon } from '../components/VisibilityIcon';
+
+const NO_NAMES: string[] = [];
 
 export const ProjectDetailPage: React.FC = () => {
   const { id = '' } = useParams<{ id: string }>();
@@ -32,31 +35,20 @@ export const ProjectDetailPage: React.FC = () => {
   const tab = params.get('tab') === 'requirements' ? 'requirements' : 'subfolders';
   const prefix = user?.role === 'admin' ? '/admin' : '/app';
 
-  const [project, setProject] = useState<ProjectDetail | null>(null);
-  const [companyNames, setCompanyNames] = useState<string[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [addingSubfolder, setAddingSubfolder] = useState(false);
   const [requirementCount, setRequirementCount] = useState<number | undefined>();
 
-  const load = useCallback(async () => {
-    try {
-      const [p, companies] = await Promise.all([projectApi.get(id), fetchCompanies()]);
-      setProject(p);
-      setCompanyNames(p.company_ids.map((cid) => companies.find((c) => c.id === cid)?.name.toLowerCase() ?? '').filter(Boolean));
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load the project');
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
-
-  useEffect(() => {
-    setLoading(true);
-    load();
-  }, [load]);
+  // Through the data cache: reopening a project shows it at once and refreshes it in the background.
+  const query = useApiQuery(['project', id], async () => {
+    const [p, companies] = await Promise.all([projectApi.get(id), fetchCompanies()]);
+    return { p, names: p.company_ids.map((cid) => companies.find((c) => c.id === cid)?.name.toLowerCase() ?? '').filter(Boolean) };
+  });
+  const project: ProjectDetail | null = query.data?.p ?? null;
+  const companyNames = query.data?.names ?? NO_NAMES;
+  const loading = query.loading;
+  const error = query.error;
+  const load = query.reload;
 
   // The count on the Requirements tab.
   useEffect(() => {
@@ -174,9 +166,7 @@ export const ProjectDetailPage: React.FC = () => {
                   )}
                 </span>
               }
-              footer={s.heads.map((h) => (
-                <PersonChip key={h.id} person={h} isHead size="xs" />
-              ))}
+              footer={<HeadsRow heads={s.heads} />}
               onClick={() => navigate(`${prefix}/projects/${project.id}/subfolders/${s.id}`)}
             />
           ))}

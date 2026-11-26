@@ -6,6 +6,8 @@ import { Button } from '../../../components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/Card';
 import { BirthdayFields } from '../../../components/ui/BirthdayFields';
 import { Input } from '../../../components/ui/Input';
+import { PhoneInput } from '../../../components/ui/PhoneInput';
+import { parsePhone, phoneError } from '../../../utils/countries';
 import { useConfirm } from '../../../hooks/useConfirm';
 import { useAuthStore } from '../../../store/authStore';
 import { saveAvatar, saveProfile } from '../saveProfile';
@@ -42,12 +44,17 @@ export const ProfileSection: React.FC = () => {
 
   const dirty = name.trim() !== user.name || title.trim() !== (user.jobTitle === user.role ? '' : user.jobTitle) || phone.trim() !== (user.phone ?? '') || bio.trim() !== (user.bio ?? '')
     || birthday !== (user.birthday ?? '') || birthYear !== (user.birthYear ? String(user.birthYear) : '') || joined !== (user.joiningDate ?? '');
+  // A number only has to be valid when it is being changed (an old, odd one never blocks saving the rest).
+  const parsedPhone = parsePhone(phone);
+  const phoneInvalid = phone.trim() !== (user.phone ?? '') && !!phoneError(parsedPhone.country, parsedPhone.national);
+  // Only an admin changes a job title (from Team); everyone else sees theirs.
+  const canEditTitle = user.role === 'admin';
   const yearInvalid = birthYear !== '' && birthYear.length !== 4;
   const joinedInFuture = joined !== '' && joined > new Date().toISOString().slice(0, 10);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !dirty || yearInvalid || joinedInFuture) return;
+    if (!name.trim() || !dirty || yearInvalid || joinedInFuture || phoneInvalid) return;
     await confirm({
       title: 'Save your profile?',
       message: 'Colleagues will see the new details.',
@@ -55,7 +62,7 @@ export const ProfileSection: React.FC = () => {
       action: () =>
         saveProfile({
           name: name.trim(),
-          title: title.trim(),
+          ...(canEditTitle ? { title: title.trim() } : {}),
           phone: phone.trim(),
           bio: bio.trim(),
           birthday,
@@ -104,8 +111,12 @@ export const ProfileSection: React.FC = () => {
 
         <form noValidate onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
           <Input label="Name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} required />
-          <Input label="Job title" value={title} maxLength={100} placeholder="e.g. Designer" onChange={(e) => setTitle(e.target.value)} />
-          <Input label="Phone" type="tel" value={phone} maxLength={40} onChange={(e) => setPhone(e.target.value)} />
+          {canEditTitle ? (
+            <Input label="Job title" value={title} maxLength={100} placeholder="e.g. Designer" onChange={(e) => setTitle(e.target.value)} />
+          ) : (
+            <Input label="Job title" value={title} readOnly disabled placeholder="Not set yet" helperText="An admin changes this from Team." />
+          )}
+          <PhoneInput value={phone} onChange={setPhone} />
           <Input label="Email" value={user.loginId} disabled helperText="An admin changes this." />
           <div>
             <BirthdayFields value={birthday} year={birthYear} onChange={(b, y) => { setBirthday(b); setBirthYear(y); }} />

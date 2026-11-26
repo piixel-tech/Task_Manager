@@ -1,13 +1,14 @@
 import type { MonthlyReport, ReportTaskRow } from '../../services/http/reportApi';
 import type { DayStatus } from '../status/statusMeta';
 import { clock12Exact, niceTime } from './reportFormat';
+import { lateText } from '../status/statusMeta';
 
 /**
  * Everything the report sheet shows that is worked out from the report (not stored in it).
  * `backend/app/services/report_pdf.py` (`build_sheet`) does the same sums for the PDF; keep the two in step.
  */
 
-export const STATUS_WORD: Record<DayStatus, string> = { present: 'Present', wfh: 'WFH', half_day: 'Half day', leave: 'Leave' };
+export const STATUS_WORD: Record<DayStatus, string> = { present: 'Present', wfh: 'WFH', half_day: 'Half day', leave: 'Leave', absent: 'Absent' };
 /** A login within this many minutes of the usual one counts as on time. */
 export const ON_TIME_MINUTES = 5;
 
@@ -25,6 +26,11 @@ export interface DayRow {
   login: string | null;
   vs: { text: string; tone: VsTone } | null;
   seconds: number;
+  /** A half day: the morning (first) or after lunch (second). */
+  half?: 'first' | 'second' | null;
+  /** An admin changed this day. */
+  edited?: boolean;
+  editedBy?: string | null;
 }
 
 export interface AttendanceSummary {
@@ -33,6 +39,7 @@ export interface AttendanceSummary {
   wfh: number;
   halfDay: number;
   leave: number;
+  absent: number;
   noStatus: number;
   remaining: number;
 }
@@ -100,11 +107,27 @@ export function buildSheet(report: MonthlyReport, today: Date = new Date()): She
     const rec = byDate.get(date);
     const base = { date, dateLabel: `${n} ${MONTHS[m - 1]}`, weekday: WEEKDAYS[wd], seconds: tracked.get(date) ?? 0 };
     if (rec) {
-      const hasLogin = rec.status !== 'leave' && !!rec.login_time;
-      const vs = hasLogin && a.avg_login ? versusUsual(rec.login_time!, a.avg_login) : null;
+      const hasLogin = rec.status !== 'leave' && rec.status !== 'absent' && !!rec.login_time;
+      // Against the workspace start time (present and half days); a snapshot from before it was recorded falls back to the usual login.
+      const vs: DayRow['vs'] = a.work_start
+        ? hasLogin && rec.late_minutes !== null && rec.late_minutes !== undefined
+          ? { text: lateText(rec.late_minutes)!, tone: rec.late_minutes > 0 ? 'late' : rec.late_minutes < 0 ? 'early' : 'ontime' }
+          : null
+        : hasLogin && a.avg_login
+          ? versusUsual(rec.login_time!, a.avg_login)
+          : null;
       if (vs?.tone === 'late') late++;
       if (vs?.tone === 'early') early++;
-      days.push({ ...base, status: rec.status, off: null, login: hasLogin ? clock12Exact(rec.login_time) : null, vs });
+      days.push({
+        ...base,
+        status: rec.status,
+        off: null,
+        login: hasLogin ? clock12Exact(rec.login_time) : null,
+        vs,
+        half: rec.status === 'half_day' ? (rec.half ?? null) : null,
+        edited: !!rec.edited,
+        editedBy: rec.edited_by ?? null
+      });
     } else if (dayOff) {
       days.push({ ...base, status: null, off: wd === 0 ? 'Weekly off' : 'Day off', login: null, vs: null });
     } else {
@@ -118,7 +141,7 @@ export function buildSheet(report: MonthlyReport, today: Date = new Date()): She
   for (const r of [...report.rows].sort((p, q) => key(p).localeCompare(key(q)))) tasks[GROUP_OF[r.result]].push(r);
 
   return {
-    summary: { working, present: a.present, wfh: a.wfh, halfDay: a.half_day, leave: a.leave, noStatus, remaining: working - sofar },
+    summary: { working, present: a.present, wfh: a.wfh, halfDay: a.half_day, leave: a.leave, absent: a.absent ?? 0, noStatus, remaining: working - sofar },
     days,
     upcoming: firstFuture ? { from: firstFuture, to: `${report.month}-${pad(last)}`, working: working - sofar } : null,
     totals: { worked: a.present + a.wfh + a.half_day, present: a.present, late, early, seconds: report.time.total_seconds },

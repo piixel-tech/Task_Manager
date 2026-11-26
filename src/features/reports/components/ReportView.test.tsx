@@ -97,8 +97,31 @@ describe('Monthly report sheet', () => {
     expect(screen.queryAllByRole('img')).toHaveLength(0);
   });
 
+  const openLogin = () => fireEvent.click(screen.getByRole('button', { name: 'Expand Daily login record' })); // starts closed
+  const openDone = () => fireEvent.click(within(document.getElementById('report-tasks')!).getByRole('button', { name: /^Done/ })); // starts closed
+
+  it('keeps the daily login record closed until it is opened', () => {
+    render(<ReportView report={report} />);
+    expect(screen.queryByLabelText('Login by day')).toBeNull();
+    openLogin();
+    expect(screen.getByLabelText('Login by day')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse Daily login record' }));
+    expect(screen.queryByLabelText('Login by day')).toBeNull();
+  });
+
+  it('shows a half day with its half, and "Edited by admin" on a day an admin changed', () => {
+    const days = report.attendance.days.map((d, i) => (i === 0 ? { ...d, status: 'half_day' as const, half: 'second' as const, login_time: '14:05', edited: true, edited_by: 'Ada Admin' } : d));
+    render(<ReportView report={{ ...report, attendance: { ...report.attendance, days } }} />);
+    openLogin();
+    const row = within(within(screen.getByLabelText('Login by day')).getAllByRole('row')[1]);
+    expect(row.getByText(/Half day · second half/)).toBeTruthy();
+    expect(row.getByText(/2:05 PM/)).toBeTruthy();
+    expect(row.getByText('Edited by admin').getAttribute('title')).toBe('Edited by Ada Admin');
+  });
+
   it('lists each day with its status, login, vs usual (late in red) and a month total row', () => {
     render(<ReportView report={report} />);
+    openLogin();
     const table = within(screen.getByLabelText('Login by day'));
     const rows = table.getAllByRole('row');
     expect(rows[1].textContent).toBe('1 OctThuPresent9:11 AM49m early');
@@ -115,6 +138,7 @@ describe('Monthly report sheet', () => {
   it('says it is in progress, and how many working days are still to come', () => {
     vi.setSystemTime(new Date(2026, 9, 8)); // Thu 8 Oct
     render(<ReportView report={{ ...report, state: 'in_progress' }} />);
+    openLogin();
     expect(screen.getByText('1 November 2026 · in progress')).toBeTruthy();
     expect(screen.getByText('9 – 31 Oct · 20 working days remaining')).toBeTruthy();
   });
@@ -133,7 +157,7 @@ describe('Monthly report sheet', () => {
   it('has the task counts and three tables with a short description and a status pill', () => {
     const open = vi.fn();
     render(<ReportView report={report} onOpenTask={open} />);
-    fireEvent.click(within(document.getElementById('report-tasks')!).getByRole('button', { name: /^Remaining/ })); // starts folded
+    openDone();
     for (const label of ['Total', 'Done', 'Overdue', 'Remaining']) expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     expect(screen.getByText('Early by 1d')).toBeTruthy();
     expect(screen.getByText('Late by 3d')).toBeTruthy();
@@ -147,6 +171,7 @@ describe('Monthly report sheet', () => {
 
   it('shows changes and files as count chips that expand, and nothing when they are zero', () => {
     render(<ReportView report={report} />);
+    openDone();
     const row = (t: string) => within(screen.getAllByText(t).map((e) => e.closest('tr')).find(Boolean)!);
     expect(row('Launch reel').queryAllByRole('button')).toHaveLength(0);
     fireEvent.click(row('Homepage redesign').getByRole('button', { name: '2 changes' }));
@@ -175,30 +200,33 @@ describe('Monthly report sheet', () => {
     expect(card('report-tasks').getByText('2 / 4 done')).toBeTruthy();
   });
 
-  it('folds the task report and each group; Done and Overdue start open, Remaining closed', () => {
+  it('folds the task report and each group; Done starts closed, Overdue and Remaining open', () => {
     render(<ReportView report={report} />);
-    expect(screen.getByText('Homepage redesign')).toBeTruthy(); // Done: open
+    expect(screen.queryByText('Homepage redesign')).toBeNull(); // Done: closed
     expect(screen.getByText('Old brief')).toBeTruthy(); // Overdue: open
-    expect(screen.queryByText('Newsletter')).toBeNull(); // Remaining: closed
+    expect(screen.getByText('Newsletter')).toBeTruthy(); // Remaining: open
     const tasks = within(document.getElementById('report-tasks')!);
-    fireEvent.click(tasks.getByRole('button', { name: /^Remaining/ }));
-    expect(screen.getByText('Newsletter')).toBeTruthy();
     fireEvent.click(tasks.getByRole('button', { name: /^Done/ }));
-    expect(screen.queryByText('Homepage redesign')).toBeNull();
+    expect(screen.getByText('Homepage redesign')).toBeTruthy();
+    fireEvent.click(tasks.getByRole('button', { name: /^Remaining/ }));
+    expect(screen.queryByText('Newsletter')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Collapse Task report' }));
     expect(screen.queryByText('Old brief')).toBeNull();
-    expect(screen.queryByText('Newsletter')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Expand Task report' }));
     expect(screen.getByText('Old brief')).toBeTruthy();
   });
 
-  it('opens a folded group when its link in "In this report" is used', () => {
+  it('opens a folded group or the login record when its link in "In this report" is used', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout'] });
     vi.setSystemTime(new Date(2026, 10, 5));
     render(<ReportView report={report} />);
-    expect(screen.queryByText('Newsletter')).toBeNull();
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'In this report' })).getByRole('button', { name: /Remaining/ }));
-    expect(screen.getByText('Newsletter')).toBeTruthy();
+    const nav = within(screen.getByRole('navigation', { name: 'In this report' }));
+    expect(screen.queryByText('Homepage redesign')).toBeNull();
+    fireEvent.click(nav.getByRole('button', { name: /Done/ }));
+    expect(screen.getByText('Homepage redesign')).toBeTruthy();
+    expect(screen.queryByLabelText('Login by day')).toBeNull();
+    fireEvent.click(nav.getByRole('button', { name: /Daily login record/ }));
+    expect(screen.getByLabelText('Login by day')).toBeTruthy();
   });
 
   it('says so when there are no tasks', () => {

@@ -82,9 +82,7 @@ async def add_requirement(project_id: PydanticObjectId, body: RequirementCreate,
         attachment_ids=unique(body.attachment_ids),
         created_by=user.id,
     ).insert()
-    await tell_watchers(
-        project, siblings, user, type="requirement_added", title=f"New requirement: {req.title}", body=f"{user.name} added it to {project.name}."
-    )
+    await tell_watchers(project, siblings, user)
     return await requirement_detail(req, user, project, siblings)
 
 
@@ -130,9 +128,7 @@ async def edit_requirement(requirement_id: PydanticObjectId, body: RequirementUp
                 "$set": {"title": title, "details": details, "attachment_ids": attachments, "subfolder_id": tag, "updated_at": now},
             }
         )
-        await tell_watchers(
-            project, siblings, user, type="requirement_updated", title=f"Requirement updated: {title}", body=f"{user.name} edited it in {project.name}."
-        )
+        await tell_watchers(project, siblings, user)
         req = await _get_or_404(req.id)
     return await requirement_detail(req, user, project, siblings)
 
@@ -143,7 +139,4 @@ async def delete_requirement(requirement_id: PydanticObjectId, user: User = Depe
     req = await _get_or_404(requirement_id)
     project, siblings = await _project_ctx(req.project_id, user, "requirement.delete", creator_id=req.created_by)
     await trash_requirement(req, user)
-    await tell_watchers(
-        project, siblings, user, type="requirement_deleted", title=f"Requirement deleted: {req.title}",
-        body=f"{user.name} deleted it from {project.name}.", extra=[req.created_by],
-    )
+    await tell_watchers(project, siblings, user, extra=[req.created_by])

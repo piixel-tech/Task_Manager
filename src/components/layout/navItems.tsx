@@ -2,9 +2,8 @@ import React from 'react';
 import {
   Briefcase,
   Calendar,
-  CalendarCheck,
   CalendarClock,
-  TreePalm,
+  PlaneTakeoff,
   CheckSquare,
   ClipboardCheck,
   ClipboardList,
@@ -17,6 +16,7 @@ import {
   MessagesSquare,
   Settings,
   ShieldQuestion,
+  TableProperties,
   Users
 } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
@@ -61,7 +61,7 @@ const ClientSource: React.FC<{ children: Render }> = ({ children }) => {
 };
 
 const TeamSource: React.FC<{ children: Render }> = ({ children }) => {
-  const { user } = useAuthStore();
+  const user = useAuthStore((s) => s.user);
   const counts = useNavCounts();
   const unreadNotifications = useNotificationStore((s) => s.unreadCount);
   const isAdmin = user?.role === 'admin';
@@ -81,9 +81,10 @@ const TeamSource: React.FC<{ children: Render }> = ({ children }) => {
     { label: 'Inbox', icon: Activity, path: `${prefix}/activity`, count: unreadNotifications },
     { label: 'Calendar', icon: Calendar, path: `${prefix}/calendar` },
     isAdmin
-      ? { label: 'Leave requests', icon: CalendarCheck, path: `${prefix}/leave-requests`, count: leaveInbox.pending.length }
-      : { label: 'Leave', icon: TreePalm, path: `${prefix}/leave-requests` },
+      ? { label: 'Leave requests', icon: PlaneTakeoff, path: `${prefix}/leave-requests`, count: leaveInbox.pending.length }
+      : { label: 'Leave', icon: PlaneTakeoff, path: `${prefix}/leave-requests` },
     { label: 'Reviews', icon: ClipboardCheck, path: `${prefix}/reviews`, count: counts.pendingSubmissions },
+    { label: 'Daily tasks', icon: TableProperties, path: `${prefix}/daily-tasks` },
     { label: 'Monthly Report', icon: FileText, path: `${prefix}/reports` },
     ...(isAdmin
       ? [

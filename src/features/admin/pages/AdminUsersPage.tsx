@@ -35,6 +35,7 @@ import { Input } from '../../../components/ui/Input';
 import { PasswordInput } from '../../../components/ui/PasswordInput';
 import { PasswordRules } from '../../../components/ui/PasswordRules';
 import { passwordApi } from '../../../services/http/passwordApi';
+import { teamInviteApi, type TeamInvite } from '../../../services/http/teamInviteApi';
 import { generatePassword, passwordIsValid } from '../../../utils/passwordRules';
 import { Select } from '../../../components/ui/Select';
 import { FilterBar, FilterSearch } from '../../../components/ui/FilterBar';
@@ -64,9 +65,11 @@ const emptyForm: UserForm = { name: '', email: '', password: '', role: 'employee
 
 type PendingAction =
   | { kind: 'create' }
-  | { kind: 'edit' | 'reset' | 'sendlink' | 'deactivate' | 'rehire'; user: User };
+  | { kind: 'invite' }
+  | { kind: 'resendInvite' | 'cancelInvite'; invite: TeamInvite }
+  | { kind: 'edit' | 'reset' | 'sendlink' | 'deactivate' | 'rehire' | 'delete'; user: User };
 
-const nameOf = (a: PendingAction) => ('user' in a ? a.user.name : 'This member');
+const nameOf = (a: PendingAction) => ('user' in a ? a.user.name : 'invite' in a ? a.invite.name : 'This member');
 
 const CONFIRM_COPY: Record<
   PendingAction['kind'],
@@ -76,6 +79,21 @@ const CONFIRM_COPY: Record<
     title: 'Create this account?',
     action: 'Create account',
     message: (_a, f) => `${f.name.trim()} (${f.email.trim()}) will be added as ${f.role}.`
+  },
+  invite: {
+    title: 'Send this invitation?',
+    action: 'Send invitation',
+    message: (_a, f) => `${f.name.trim()} will get an email at ${f.email.trim()} with a "Join Task Manager" button. The link works for 7 days.`
+  },
+  resendInvite: {
+    title: 'Resend this invitation?',
+    action: 'Resend',
+    message: (a) => `${nameOf(a)} gets a new email with a fresh link that works for 7 days. The old link stops working.`
+  },
+  cancelInvite: {
+    title: 'Cancel this invitation?',
+    action: 'Cancel invitation',
+    message: (a) => `${nameOf(a)} will not be able to join with the link they were sent.`
   },
   edit: {
     title: 'Save changes?',
@@ -98,6 +116,12 @@ const CONFIRM_COPY: Record<
     action: 'Deactivate',
     message: (a) =>
       `${nameOf(a)} will no longer be able to sign in. Their records are kept and you can reactivate them later.`
+  },
+  delete: {
+    title: 'Delete this member for good?',
+    action: 'Delete permanently',
+    message: (a) =>
+      `${nameOf(a)} is removed for good, with their sign-ins and notifications. This cannot be undone. Their tasks, time logs and messages stay as history, without a name.`
   },
   rehire: {
     title: 'Reactivate this member?',
@@ -124,6 +148,11 @@ const companyLabel = (u: User) => (u.company === 'piixel' ? 'Piixel Studio' : 'U
 const compare = (a: string | number, b: string | number) =>
   typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), undefined, { sensitivity: 'base', numeric: true });
 
+/** Small tag on people (and invitations) whose address is not a company email. */
+const ExternalTag: React.FC = () => (
+  <span className="rounded-full border border-[var(--tm-border)] px-2 py-0.5 text-[10.5px] font-bold text-[var(--tm-ink-muted)]">External email</span>
+);
+
 const FormError: React.FC<{ message: string | null }> = ({ message }) =>
   message ? (
     <div className="tm-error px-4 py-3 text-xs font-semibold">
@@ -135,6 +164,9 @@ export const AdminUsersPage: React.FC = () => {
   const navigate = useNavigate();
   const { companyFilter, showToast } = useAppStore();
   const [users, setUsers] = useState<User[]>([]);
+  const [invites, setInvites] = useState<TeamInvite[]>([]);
+  /** The add form: a company email (an admin sets the password) or any other email (an invitation). */
+  const [external, setExternal] = useState(false);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -170,12 +202,14 @@ export const AdminUsersPage: React.FC = () => {
 
   const fetchData = async () => {
     try {
-      const [uList, tList, cList] = await Promise.all([
+      const [uList, tList, cList, iList] = await Promise.all([
         userService.getUsers(),
         taskService.getTasks(),
-        fetchCompanies()
+        fetchCompanies(),
+        teamInviteApi.list().catch(() => [] as TeamInvite[])
       ]);
       setUsers(uList);
+      setInvites(iList);
       setTasks(tList);
       setCompanies(cList);
     } catch (err: any) {
@@ -193,6 +227,7 @@ export const AdminUsersPage: React.FC = () => {
 
   const openAdd = () => {
     setForm({ ...emptyForm, companyId: companies[0]?.id ?? '' });
+    setExternal(false);
     setFormError(null);
     setIsAddModalOpen(true);
   };
@@ -287,6 +322,27 @@ export const AdminUsersPage: React.FC = () => {
           };
           break;
         }
+        case 'invite': {
+          const sent = await teamInviteApi.create({
+            name: form.name.trim(),
+            email: form.email.trim(),
+            company_id: form.companyId,
+            role: form.role === 'admin' ? 'admin' : 'employee',
+            title: form.jobTitle.trim()
+          });
+          result = { title: 'Invitation sent', message: `${sent.name} got an email at ${sent.email}. The link works for 7 days.` };
+          break;
+        }
+        case 'resendInvite': {
+          await teamInviteApi.resend(confirm.invite.id);
+          result = { title: 'Invitation resent', message: `${confirm.invite.name} got a new link that works for 7 days.` };
+          break;
+        }
+        case 'cancelInvite': {
+          await teamInviteApi.cancel(confirm.invite.id);
+          result = { title: 'Invitation cancelled', message: `${confirm.invite.name} can no longer join with that link.` };
+          break;
+        }
         case 'edit': {
           const updated = await userService.updateUser(confirm.user.id, {
             name: form.name.trim(),
@@ -323,6 +379,11 @@ export const AdminUsersPage: React.FC = () => {
           };
           break;
         }
+        case 'delete': {
+          await userService.deletePermanently(confirm.user.id);
+          result = { title: 'Member deleted', message: `${confirm.user.name} was removed.` };
+          break;
+        }
         case 'rehire': {
           const updated = await userService.updateUser(confirm.user.id, { active: true });
           syncStores(updated);
@@ -338,7 +399,7 @@ export const AdminUsersPage: React.FC = () => {
       // Keep the form open so the admin can fix the input (e.g. duplicate email).
       setConfirm(null);
       const message = err.message || 'Something went wrong';
-      if (confirm.kind === 'deactivate' || confirm.kind === 'rehire' || confirm.kind === 'sendlink') showToast(message);
+      if (confirm.kind === 'deactivate' || confirm.kind === 'rehire' || confirm.kind === 'sendlink' || confirm.kind === 'delete' || confirm.kind === 'resendInvite' || confirm.kind === 'cancelInvite') showToast(message);
       else setFormError(message);
     } finally {
       setBusy(false);
@@ -395,6 +456,19 @@ export const AdminUsersPage: React.FC = () => {
       })
       .sort((a, b) => (sort.dir === 'asc' ? 1 : -1) * compare(sortValue(a), sortValue(b)) || compare(a.name, b.name));
   }, [companyUsers, statusTab, query, sort, openTasks]);
+
+  /** Invitations still waiting (Invited) or past their 7 days (Expired), shown with the people on the Everyone tab. */
+  const companyNameOf = (id: string) => companies.find((c) => c.id === id)?.name ?? '';
+  const filteredInvites = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (statusTab !== 'all') return [];
+    return invites.filter(
+      (i) =>
+        (companyFilter === 'all' || companyNameOf(i.company_id).toLowerCase() === companyFilter) &&
+        (!q || [i.name, i.email, i.role, i.title, companyNameOf(i.company_id), i.status === 'expired' ? 'expired' : 'invited'].some((v) => v.toLowerCase().includes(q)))
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [invites, statusTab, query, companyFilter, companies]);
 
   const toggleSort = (key: SortKey) =>
     setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }));
@@ -465,7 +539,7 @@ export const AdminUsersPage: React.FC = () => {
       {/* Employees table */}
       {loading ? (
         <SkeletonGrid count={6} />
-      ) : filteredUsers.length === 0 ? (
+      ) : filteredUsers.length === 0 && filteredInvites.length === 0 ? (
         <EmptyState
           icon={<Users className="h-6 w-6 text-[var(--tm-primary-dark)]" />}
           title="No matching team members"
@@ -505,6 +579,53 @@ export const AdminUsersPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--tm-border)]">
+              {filteredInvites.map((i) => {
+                const company = companyNameOf(i.company_id);
+                return (
+                  <tr key={`invite-${i.id}`} className="hover:bg-[var(--tm-card-muted)]">
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        <Avatar name={i.name} size="sm" />
+                        <span className="min-w-0">
+                          <span className="flex flex-wrap items-center gap-1.5 font-bold text-[var(--tm-ink)]">
+                            {i.name}
+                            <ExternalTag />
+                          </span>
+                          {i.title && <span className="block text-[12px] text-[var(--tm-ink-muted)]">{i.title}</span>}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-[var(--tm-ink-soft)]">{i.email}</td>
+                    <td className="px-4 py-3">
+                      <Badge variant={i.role === 'admin' ? 'both' : 'default'} size="sm" className="capitalize">
+                        {i.role}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3">
+                      <Badge variant={company.toLowerCase() === 'unwork' ? 'unwork' : 'piixel'} size="sm">
+                        {company}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusChip tone={i.status === 'expired' ? 'warn' : 'info'} size="sm">
+                        {i.status === 'expired' ? 'Expired' : 'Invited'}
+                      </StatusChip>
+                    </td>
+                    <td className="px-4 py-3 text-[var(--tm-ink-muted)]">—</td>
+                    <td className="px-4 py-3 text-[var(--tm-ink-muted)]">—</td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <Button variant="outline" size="sm" aria-label={`Resend the invitation to ${i.name}`} onClick={() => setConfirm({ kind: 'resendInvite', invite: i })}>
+                          Resend
+                        </Button>
+                        <Button variant="danger" size="sm" aria-label={`Cancel the invitation to ${i.name}`} onClick={() => setConfirm({ kind: 'cancelInvite', invite: i })}>
+                          Cancel
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
               {filteredUsers.map((u) => {
                 const status = statusOf(u);
                 return (
@@ -513,7 +634,10 @@ export const AdminUsersPage: React.FC = () => {
                       <div className="flex items-center gap-3">
                         <Avatar name={u.name} src={u.avatarUrl} size="sm" />
                         <span className="min-w-0">
-                          <span className="block font-bold text-[var(--tm-ink)]">{u.name}</span>
+                          <span className="flex flex-wrap items-center gap-1.5 font-bold text-[var(--tm-ink)]">
+                            {u.name}
+                            {u.externalEmail && <ExternalTag />}
+                          </span>
                           {u.jobTitle !== u.role && <span className="block text-[12px] text-[var(--tm-ink-muted)]">{u.jobTitle}</span>}
                         </span>
                       </div>
@@ -569,14 +693,19 @@ export const AdminUsersPage: React.FC = () => {
                             Deactivate
                           </Button>
                         ) : (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="border-[var(--tm-success-ring)] text-[var(--tm-success)] hover:bg-[var(--tm-success-bg)]"
-                            onClick={() => setConfirm({ kind: 'rehire', user: u })}
-                          >
-                            Reactivate
-                          </Button>
+                          <>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="border-[var(--tm-success-ring)] text-[var(--tm-success)] hover:bg-[var(--tm-success-bg)]"
+                              onClick={() => setConfirm({ kind: 'rehire', user: u })}
+                            >
+                              Reactivate
+                            </Button>
+                            <Button variant="danger" size="sm" onClick={() => setConfirm({ kind: 'delete', user: u })}>
+                              Delete
+                            </Button>
+                          </>
                         )}
                       </div>
                     </td>
@@ -669,18 +798,33 @@ export const AdminUsersPage: React.FC = () => {
       <Modal
         isOpen={isAddModalOpen || !!editingUser}
         onClose={closeForms}
-        title={editingUser ? `Edit ${editingUser.name}` : 'Add a new team member'}
-        description={editingUser ? 'Update member details.' : 'They sign in with their email and password.'}
+        title={editingUser ? `Edit ${editingUser.name}` : external ? 'Invite someone with any email' : 'Add a new team member'}
+        description={editingUser ? 'Update member details.' : external ? 'We email them a link to join. It works for 7 days.' : 'They sign in with their email and password.'}
         maxWidth="lg"
       >
         <form noValidate
           onSubmit={(e) => {
             e.preventDefault();
-            setConfirm(editingUser ? { kind: 'edit', user: editingUser } : { kind: 'create' });
+            setConfirm(editingUser ? { kind: 'edit', user: editingUser } : external ? { kind: 'invite' } : { kind: 'create' });
           }}
           className="space-y-4"
         >
           <FormError message={formError} />
+
+          {!editingUser && (
+            <PillTabs
+              size="sm"
+              activeTab={external ? 'external' : 'company'}
+              onChange={(t) => {
+                setExternal(t === 'external');
+                if (t === 'external' && form.role === 'client') setField('role', 'employee');
+              }}
+              tabs={[
+                { id: 'company', label: 'Company email' },
+                { id: 'external', label: 'External email' }
+              ]}
+            />
+          )}
 
           <Input
             label="Full name"
@@ -718,7 +862,8 @@ export const AdminUsersPage: React.FC = () => {
           <Input
             label="Email"
             type="email"
-            placeholder="rahul@company.com"
+            placeholder={external ? 'rahul@gmail.com' : 'rahul@company.com'}
+            helperText={external ? 'Any address: they get the invitation here and sign in with it.' : undefined}
             value={form.email}
             onChange={(e) => setField('email', e.target.value)}
             required
@@ -738,17 +883,16 @@ export const AdminUsersPage: React.FC = () => {
               onChange={(e) => setField('role', e.target.value as UserRole)}
               options={[
                 { value: 'employee', label: 'Employee' },
-                { value: 'client', label: 'Client' },
+                ...(external ? [] : [{ value: 'client', label: 'Client' }]),
                 { value: 'admin', label: 'Admin' }
               ]}
             />
           </div>
 
-          {!editingUser && (
-            <Input
+          {!editingUser && !external && (
+            <PasswordInput
               label="Password"
-              type="password"
-              autoComplete="new-password"
+                            autoComplete="new-password"
               helperText="At least 8 characters."
               minLength={8}
               value={form.password}
@@ -761,7 +905,7 @@ export const AdminUsersPage: React.FC = () => {
             <Button variant="outline" type="button" onClick={closeForms}>
               Cancel
             </Button>
-            <Button type="submit">{editingUser ? 'Save changes' : 'Create account'}</Button>
+            <Button type="submit">{editingUser ? 'Save changes' : external ? 'Send invitation' : 'Create account'}</Button>
           </div>
         </form>
       </Modal>
@@ -855,7 +999,7 @@ export const AdminUsersPage: React.FC = () => {
 
       <ConfirmDialog
         isOpen={!!confirm}
-        danger={confirm?.kind === 'deactivate' || confirm?.kind === 'reset'}
+        danger={confirm?.kind === 'deactivate' || confirm?.kind === 'delete' || confirm?.kind === 'reset'}
         isLoading={busy}
         title={confirm ? CONFIRM_COPY[confirm.kind].title : ''}
         message={confirm ? CONFIRM_COPY[confirm.kind].message(confirm, form) : undefined}

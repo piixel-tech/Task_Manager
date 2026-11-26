@@ -1,4 +1,3 @@
-from collections import defaultdict
 from datetime import datetime, time, timedelta, timezone
 
 from app.core.timeutil import today_local, tz
@@ -34,46 +33,68 @@ async def oldest_pending_approvals(user: User, limit: int = TOP) -> list[Approva
 
 
 async def admin_dashboard(user: User) -> AdminDashboard:
+    """The numbers are counted by the database (two aggregations over the tasks), so only a few small rows come back, however many tasks exist."""
     today = today_local().isoformat()
-    tasks = await Task.find_all().to_list()
-    is_open = lambda t: t.status in OPEN_STATUSES  # noqa: E731
-    overdue = lambda t: is_open(t) and t.due_date is not None and t.due_date < today  # noqa: E731
+    is_open = {"$in": ["$status", list(OPEN_STATUSES)]}
+    has_due = {"$eq": [{"$type": "$due_date"}, "string"]}
+    is_overdue = {"$and": [is_open, has_due, {"$lt": ["$due_date", today]}]}
+    one = lambda cond: {"$sum": {"$cond": [cond, 1, 0]}}  # noqa: E731
+
+    tasks = Task.get_motor_collection()
+    per_project_rows = await tasks.aggregate(
+        [
+            {
+                "$group": {
+                    "_id": "$project_id",
+                    "total": {"$sum": 1},
+                    "approved": one({"$eq": ["$status", "approved"]}),
+                    "open": one(is_open),
+                    "overdue": one(is_overdue),
+                    "due_today": one({"$and": [is_open, {"$eq": ["$due_date", today]}]}),
+                    "in_review": one({"$eq": ["$status", "submitted"]}),
+                    "changes_requested": one({"$eq": ["$status", "changes_requested"]}),
+                }
+            }
+        ]
+    ).to_list(None)
+    per_project = {row["_id"]: row for row in per_project_rows}
+
+    def total(field: str) -> int:
+        return sum(row[field] for row in per_project_rows)
 
     counts = TaskCounts(
-        overdue=sum(1 for t in tasks if overdue(t)),
-        due_today=sum(1 for t in tasks if is_open(t) and t.due_date == today),
-        in_review=sum(1 for t in tasks if t.status == "submitted"),
+        overdue=total("overdue"),
+        due_today=total("due_today"),
+        in_review=total("in_review"),
         running=await TimeLog.find(TimeLog.running == True).count(),  # noqa: E712
-        open=sum(1 for t in tasks if is_open(t)),
-        total=len(tasks),
+        open=total("open"),
+        total=total("total"),
     )
 
-    by_project: dict = defaultdict(list)
-    for t in tasks:
-        by_project[t.project_id].append(t)
     health = []
     for p in await Project.find_all().sort("name").to_list():
-        ts = by_project.get(p.id, [])
-        approved = sum(1 for t in ts if t.status == "approved")
+        row = per_project.get(p.id)
+        n = row["total"] if row else 0
         health.append(
             ProjectHealth(
                 id=p.id,
                 name=p.name,
-                open=sum(1 for t in ts if is_open(t)),
-                overdue=sum(1 for t in ts if overdue(t)),
-                in_review=sum(1 for t in ts if t.status == "submitted"),
-                changes_requested=sum(1 for t in ts if t.status == "changes_requested"),
-                total=len(ts),
-                progress=round(100 * approved / len(ts)) if ts else 0,
+                open=row["open"] if row else 0,
+                overdue=row["overdue"] if row else 0,
+                in_review=row["in_review"] if row else 0,
+                changes_requested=row["changes_requested"] if row else 0,
+                total=n,
+                progress=round(100 * row["approved"] / n) if row and n else 0,
             )
         )
 
-    per_user: dict = defaultdict(lambda: [0, 0])
-    for t in tasks:
-        if is_open(t):
-            per_user[t.assignee_id][0] += 1
-            if overdue(t):
-                per_user[t.assignee_id][1] += 1
+    per_user_rows = await tasks.aggregate(
+        [
+            {"$match": {"$expr": is_open}},
+            {"$group": {"_id": "$assignee_id", "open": {"$sum": 1}, "overdue": one(is_overdue)}},
+        ]
+    ).to_list(None)
+    per_user = {row["_id"]: (row["open"], row["overdue"]) for row in per_user_rows}
     people = await load_users(per_user)
     workload = [
         WorkloadRow(user=brief(people[uid]), open=o, overdue=od)

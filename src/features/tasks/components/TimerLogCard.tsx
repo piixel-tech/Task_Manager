@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../..
 import { timerApi, type TimerLog, type TimerLogEntry } from '../../../services/http/timerApi';
 import { useTimerStore } from '../../../store/useTimerStore';
 import { formatDuration } from '../../../utils/format';
+import { useNow } from '../../../hooks/useNow';
 import { EmptyState } from '../../../components/ui/EmptyState';
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -36,7 +37,6 @@ export const TimerLogCard: React.FC<{ taskId: string }> = ({ taskId }) => {
   const rev = useTimerStore((s) => s.rev); // a play or pause anywhere: fetch the log again
   const [log, setLog] = useState<TimerLog | null>(null);
   const [fetchedAt, setFetchedAt] = useState(() => Date.now());
-  const [now, setNow] = useState(() => Date.now());
   const [hidden, setHidden] = useState(false);
 
   useEffect(() => {
@@ -56,11 +56,7 @@ export const TimerLogCard: React.FC<{ taskId: string }> = ({ taskId }) => {
   }, [taskId, rev]);
 
   const running = !!log?.entries.some((e) => e.running);
-  useEffect(() => {
-    if (!running) return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [running]);
+  const now = useNow(running);
 
   const view = useMemo(() => {
     if (!log) return null;

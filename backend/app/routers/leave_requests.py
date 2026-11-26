@@ -3,11 +3,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.core.deps import get_current_user
 from app.core.permissions import require
-from app.models import LeaveRequest, User
+from app.models import Company, LeaveRequest, User
 from app.models.leave_request import LeaveStatus
-from app.schemas.leave_request import LeaveReject, LeaveRequestCreate, LeaveRequestOut
-from app.schemas.project import UserBrief
-from app.services.leave_requests import admins_of, cancel_request, create_request, decide, delete_request, outs
+from app.schemas.leave_request import LeaveApprover, LeaveReject, LeaveRequestCreate, LeaveRequestOut
+from app.services.leave_requests import admins_of, cancel_request, create_request, decide, delete_request, outs, recipients
 from app.services.projects import brief
 
 router = APIRouter(prefix="/leave-requests", tags=["leave-requests"])
@@ -21,11 +20,13 @@ async def _get_or_404(request_id: PydanticObjectId) -> LeaveRequest:
 
 
 # --- Employee ---------------------------------------------------------------------------------------------------
-@router.get("/admins", response_model=list[UserBrief])
-async def admins_to_send_to(user: User = Depends(get_current_user)) -> list[UserBrief]:
-    """The admins of the employee's own company: the "send to" choices."""
+@router.get("/admins", response_model=list[LeaveApprover])
+async def admins_to_send_to(user: User = Depends(get_current_user)) -> list[LeaveApprover]:
+    """Every active admin, from all companies, the "send to" choices. The person's own company comes first."""
     require(user, "leave.request")
-    return [brief(a) for a in await admins_of(user.company_id)]
+    admins = await admins_of(user.company_id)
+    names = {c.id: c.name for c in await Company.find_all().to_list()}
+    return [LeaveApprover(**brief(a).model_dump(), company_name=names.get(a.company_id, "")) for a in admins]
 
 
 @router.post("", response_model=LeaveRequestOut, status_code=status.HTTP_201_CREATED)
@@ -82,7 +83,7 @@ async def sent_to_me(
 ) -> list[LeaveRequestOut]:
     """Admin: the requests sent to me, newest first. Filter by status and company."""
     require(admin, "leave.review")
-    query: dict = {"admin_id": admin.id, "deleted_at": None}
+    query: dict = {"$or": [{"admin_id": admin.id}, {"admin_ids": admin.id}], "deleted_at": None}
     if status_:
         query["status"] = status_
     if company_id:
@@ -93,7 +94,7 @@ async def sent_to_me(
 async def _mine_to_decide(request_id: PydanticObjectId, admin: User) -> LeaveRequest:
     require(admin, "leave.review")
     req = await _get_or_404(request_id)
-    if req.admin_id != admin.id:
+    if admin.id not in recipients(req):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This request was sent to another admin")
     return req
 

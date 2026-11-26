@@ -4,6 +4,7 @@ import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { X } from 'lucide-react';
 import { backdropVariants, fastT, spring } from './motion';
 import { useMotionPrefs } from './useMotionPrefs';
+import { useScrollLock } from '../../hooks/useScrollLock';
 
 export interface NoteStackItem {
   id: string;
@@ -41,6 +42,7 @@ export const NoteStack: React.FC<NoteStackProps> = ({ items, renderExpanded, lab
   // A note that disappears (deleted) closes the large view.
   const active = openId && items.some((i) => i.id === openId) ? openId : null;
 
+  useScrollLock(!!active);
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
@@ -50,11 +52,8 @@ export const NoteStack: React.FC<NoteStackProps> = ({ items, renderExpanded, lab
       if (document.querySelector('[aria-modal="true"]:not([data-note-overlay])')) return;
       setOpenId(null);
     };
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', onKey);
     return () => {
-      document.body.style.overflow = prev;
       window.removeEventListener('keydown', onKey);
     };
   }, [active]);
@@ -109,7 +108,7 @@ export const NoteStack: React.FC<NoteStackProps> = ({ items, renderExpanded, lab
                 animate="show"
                 exit="exit"
                 onClick={() => setOpenId(null)}
-                className="absolute inset-0 bg-[var(--tm-scrim)] backdrop-blur-[6px]"
+                className="absolute inset-0 bg-[var(--tm-scrim)] backdrop-blur-[4px]"
               />
               <motion.div
                 layoutId={`${group}-${active}`}

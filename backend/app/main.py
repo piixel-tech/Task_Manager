@@ -10,7 +10,7 @@ from app.integrations.google import credentials as google_credentials
 from app.models import Company
 from app.services.scheduler import start_scheduler, stop_scheduler
 from app.routers import email as email_router
-from app.routers import activity, approvals, auth, bookings, chat, chat_extras, celebrations, checklist, companies, daily_status, dashboard, deliverables, export, external_events, files, google_workspace, festival, focus, health, integrations, integrations_google, invites, leave_requests, me, notifications, office, portal, projects, push, reports, requirements, reviews, security, sidebar, subfolders, tasks, themes, timer, trash, users, workspace, ws
+from app.routers import activity, approvals, auth, bookings, chat, chat_extras, celebrations, checklist, companies, daily_status, daily_tasks, dashboard, deliverables, export, external_events, files, google_workspace, festival, focus, health, integrations, integrations_google, invites, leave_requests, team_invites, me, notifications, office, portal, projects, push, reports, requirements, reviews, security, sidebar, subfolders, tasks, themes, timer, trash, users, workspace, ws
 
 
 log = logging.getLogger(__name__)
@@ -51,6 +51,7 @@ api_v1 = APIRouter(prefix="/api/v1")
 api_v1.include_router(health.router)
 api_v1.include_router(auth.router)
 api_v1.include_router(users.router)
+api_v1.include_router(daily_tasks.router)
 api_v1.include_router(me.router)
 api_v1.include_router(workspace.router)
 api_v1.include_router(festival.router)
@@ -88,6 +89,7 @@ api_v1.include_router(chat_extras.router)
 api_v1.include_router(focus.router)
 api_v1.include_router(approvals.router)
 api_v1.include_router(invites.router)
+api_v1.include_router(team_invites.router)
 api_v1.include_router(requirements.router)
 api_v1.include_router(portal.router)
 api_v1.include_router(ws.router)

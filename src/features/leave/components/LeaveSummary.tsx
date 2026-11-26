@@ -1,7 +1,7 @@
 import React from 'react';
 import { format, parseISO } from 'date-fns';
 import { ArrowRight } from 'lucide-react';
-import { Select } from '../../../components/ui/Select';
+import { ApproverPicker } from './ApproverPicker';
 import { Textarea } from '../../../components/ui/Input';
 import type { LeaveDuration, LeaveType } from '../../../services/http/leaveApi';
 import { DURATION_LABEL, TYPE_LABEL, workingDays, type Selection } from '../leaveUtils';
@@ -91,18 +91,8 @@ export const LeaveSummary: React.FC<{
             options={(Object.keys(DURATION_LABEL) as LeaveDuration[]).map((v) => ({ value: v, label: DURATION_LABEL[v] }))}
           />
         )}
-        <Select
-          id="leave-approver"
-          label="Approver"
-          value={f.adminId}
-          onChange={(e) => f.setAdminId(e.target.value)}
-          disabled={!admins || admins.length === 0}
-          options={[
-            { value: '', label: !admins ? 'Loading…' : admins.length === 0 ? 'No admin in your company' : 'Choose an admin' },
-            ...(admins ?? []).map((a) => ({ value: a.id, label: a.name }))
-          ]}
-        />
-        {admins?.length === 0 && <p className="text-[12px] text-[var(--tm-ink-muted)]">Ask an admin to add an admin to your company, then try again.</p>}
+        <ApproverPicker admins={admins} selected={f.adminIds} onChange={f.setAdminIds} />
+        {admins?.length === 0 && <p className="text-[12px] text-[var(--tm-ink-muted)]">Ask an admin to add an admin account, then try again.</p>}
         <Textarea id="leave-reason" label="Reason" rows={3} value={f.reason} onChange={(e) => f.setReason(e.target.value)} maxLength={500} placeholder="Why do you need it?" required />
         {f.error && (
           <div className="tm-error px-4 py-3 text-xs font-semibold" role="alert">
@@ -111,7 +101,7 @@ export const LeaveSummary: React.FC<{
         )}
         <button
           type="submit"
-          disabled={!picked || conflict || !f.adminId}
+          disabled={!picked || conflict || f.adminIds.length === 0}
           className="h-11 w-full rounded-full bg-[var(--tm-accent)] text-[14px] font-semibold text-[var(--tm-accent-ink)] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
         >
           Send request

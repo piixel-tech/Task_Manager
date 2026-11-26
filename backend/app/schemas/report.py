@@ -15,15 +15,26 @@ class ReportPerson(BaseModel):
 
 class AttendanceDay(BaseModel):
     date: str
-    status: Literal["present", "wfh", "half_day", "leave"]
+    status: Literal["present", "wfh", "half_day", "leave", "absent"]
     login_time: str | None = None  # HH:MM in the office timezone: when the status was first set that day
+    half: Literal["first", "second"] | None = None  # a half day: the morning (first) or after lunch (second)
+    edited: bool = False  # an admin changed this day
+    edited_by: str | None = None
+    present_from: str | None = None  # WFH / half day: the remaining hours they were present (HH:MM)
+    present_to: str | None = None
+    present_minutes: int = 0
+    late_minutes: int | None = None  # present / half day: minutes after (+) or before (-) the workspace start time
 
 
 class Attendance(BaseModel):
     present: int = 0
+    absent: int = 0
+    late_count: int = 0  # days they logged in after the workspace start time
+    work_start: str | None = None  # HH:MM the lateness is measured against (None in older snapshots)
     wfh: int = 0
     leave: int = 0
     half_day: int = 0
+    present_minutes: int = 0  # hours worked in "present for the remaining hours" slots on WFH / half days
     avg_login: str | None = None  # HH:MM
     earliest_login: str | None = None  # HH:MM
     latest_login: str | None = None  # HH:MM

@@ -197,8 +197,8 @@ export const NotificationCard: React.FC<CardProps> = ({ n, index, onClick, onSno
   const { reduced } = useMotionPrefs();
   return (
     <motion.li
-      layout={!reduced}
-      initial={reduced ? false : { opacity: 0, y: 12, scale: 0.98 }}
+      layout={!reduced && index < 30}
+      initial={reduced || index >= 30 ? false : { opacity: 0, y: 12, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1, transition: { ...spring, delay: reduced ? 0 : Math.min(index, 8) * 0.04 } }}
       exit={reduced ? undefined : { opacity: 0, x: 28, scale: 0.97, transition: { duration: 0.2 } }}
       className="group/card relative list-none"

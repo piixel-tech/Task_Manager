@@ -1,5 +1,5 @@
 import { FadeIn } from '../../../components/ui/FadeIn';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Eye, Pencil, Trash2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/Card';
@@ -23,6 +23,8 @@ import { ChecklistTab } from '../components/ChecklistTab';
 import { DeliverablesTab } from '../components/DeliverablesTab';
 import { ChangesBox } from '../../activity/components/ChangesBox';
 import { activityApi } from '../../../services/http/activityApi';
+import { useApiQuery } from '../../../hooks/useApiQuery';
+import { queryClient } from '../../../services/queryClient';
 import { SubfolderTasksTab, useSubfolderTasks, type TaskFilter } from '../components/SubfolderTasks';
 
 type Tab = 'overview' | 'tasks' | 'checklist' | 'deliverables' | 'changes';
@@ -35,10 +37,6 @@ export const SubfolderPage: React.FC = () => {
   const confirm = useConfirm();
   const prefix = user?.role === 'admin' ? '/admin' : '/app';
 
-  const [subfolder, setSubfolder] = useState<Subfolder | null>(null);
-  const [project, setProject] = useState<ProjectDetail | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [params, setParams] = useSearchParams();
   const requested = params.get('tab') as Tab | null;
@@ -48,23 +46,19 @@ export const SubfolderPage: React.FC = () => {
   const [taskFilter, setTaskFilter] = useState<TaskFilter>('all');
   const taskData = useSubfolderTasks(id);
 
-  const load = useCallback(async () => {
-    try {
-      const [s, p] = await Promise.all([projectApi.getSubfolder(id), projectApi.get(projectId)]);
-      setSubfolder(s);
-      setProject(p);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load the subfolder');
-    } finally {
-      setLoading(false);
-    }
-  }, [id, projectId]);
-
-  useEffect(() => {
-    setLoading(true);
-    load();
-  }, [load]);
+  // Through the data cache: reopening a subfolder shows it at once and refreshes it in the background.
+  const queryKey = ['subfolder', id, projectId];
+  const query = useApiQuery(queryKey, async () => {
+    const [s, p] = await Promise.all([projectApi.getSubfolder(id), projectApi.get(projectId)]);
+    return { s, p };
+  });
+  const subfolder: Subfolder | null = query.data?.s ?? null;
+  const project: ProjectDetail | null = query.data?.p ?? null;
+  const loading = query.loading;
+  const error = query.error;
+  const load = query.reload;
+  /** A change made in place (visibility) is written into the cache so every view agrees at once. */
+  const setSubfolder = (s: Subfolder) => queryClient.setQueryData(queryKey, (old: { s: Subfolder; p: ProjectDetail } | undefined) => (old ? { ...old, s } : old));
 
   useEffect(() => {
     activityApi.subfolder(id).then((l) => setOpenChanges(l.unresolved)).catch(() => {});

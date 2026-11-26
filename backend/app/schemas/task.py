@@ -26,7 +26,7 @@ class TaskCreate(BaseModel):
     description: str  # required: a task without a description is rejected
     html: bool = False  # description is HTML from the rich editor
     from_message_id: PydanticObjectId | None = None  # created from this chat message
-    from_requirement_id: PydanticObjectId | None = None  # created from this project requirement: its files are copied
+    from_requirement_id: PydanticObjectId | None = None  # created from this project requirement: its files and links are shared (referenced), not copied
     assignee_id: PydanticObjectId
     start_date: str | None = None
     due_date: str | None = None
@@ -83,6 +83,12 @@ class TaskSource(BaseModel):
     message_id: PydanticObjectId
 
 
+class RequirementRef(BaseModel):
+    id: PydanticObjectId
+    title: str
+    project_id: PydanticObjectId
+
+
 class TaskOut(BaseModel):
     id: PydanticObjectId
     project_id: PydanticObjectId
@@ -93,6 +99,7 @@ class TaskOut(BaseModel):
     description: str  # HTML when description_html
     description_html: bool = False
     description_text: str = ""
+    requirement: "RequirementRef | None" = None  # the project requirement it was made from (only if the viewer can open requirements)
     source: "TaskSource | None" = None  # the chat message it was created from (only if the viewer is in that chat)
     unresolved_changes: int = 0  # open mid-way changes, for the badge on task cards
     assignee: UserBrief | None
@@ -112,6 +119,7 @@ class TaskOut(BaseModel):
     pending_review_id: PydanticObjectId | None = None  # the submission awaiting a decision
     can_review: bool = False  # the viewer may approve / request changes on it
     review_rounds: int = 0
+    can_open: bool = True  # on the task (created it, assigned to it or picked to review it): only they can open its details
 
 
 class TimeLogOut(BaseModel):
@@ -215,3 +223,27 @@ class ActiveTimers(BaseModel):
     server_now: datetime
     companies: list[ActiveCompany]
     items: list[ActiveTimer]
+
+
+class FilterProject(BaseModel):
+    id: PydanticObjectId
+    name: str
+
+
+class FilterSubfolder(BaseModel):
+    id: PydanticObjectId
+    name: str
+    project_id: PydanticObjectId
+
+
+class FilterPerson(BaseModel):
+    id: PydanticObjectId
+    name: str
+
+
+class MyTaskFilterOptions(BaseModel):
+    """What the My Tasks filters can offer: only the projects and subfolders that hold a task assigned to me."""
+
+    projects: list[FilterProject]
+    subfolders: list[FilterSubfolder]
+    people: list[FilterPerson] = []  # admin only: everyone else who holds a task (the Team tasks "Person" filter)

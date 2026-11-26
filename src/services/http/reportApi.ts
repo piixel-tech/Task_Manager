@@ -40,13 +40,17 @@ export interface MonthlyReport {
     wfh: number;
     leave: number;
     half_day: number;
+    absent?: number;
+    late_count?: number;
+    /** The start time the lateness is measured against (missing in older snapshots). */
+    work_start?: string | null;
     avg_login: string | null;
     earliest_login?: string | null;
     latest_login?: string | null;
     /** Working days so far this month; 0 in snapshots made before it was tracked. */
     scheduled_days?: number;
     off_dates?: string[];
-    days: { date: string; status: DayStatus; login_time: string | null }[];
+    days: { date: string; status: DayStatus; login_time: string | null; late_minutes?: number | null; half?: 'first' | 'second' | null; edited?: boolean; edited_by?: string | null }[];
   };
   tasks: { assigned: number; completed: number; early: number; on_time: number; late: number; pending: number; overdue?: number };
   time: { total_seconds: number; avg_seconds_per_day: number; working_days: number };
@@ -118,6 +122,8 @@ export const reportApi = {
     call<{ month: string; rows: ReportListRow[] }>(() => api.get('/reports/monthly', { params: { month, company_id: companyId || undefined, q: q || undefined } }), 'Could not load the reports'),
   /** An employee's own report, or (admin) anyone's. */
   get: (userId: string, month: string) => call<MonthlyReport>(() => api.get(`/reports/monthly/${userId}`, { params: { month } }), 'Could not load the report'),
+  /** Admin: everyone's attendance for a month with their summaries. */
+  downloadAttendancePdf: (month: string) => download('/daily-status/month.pdf', { month }, `Team-Attendance-${month}.pdf`),
   downloadPdf: (userId: string, month: string) => download(`/reports/monthly/${userId}/pdf`, { month }, `Monthly-Report-${month}.pdf`),
   downloadZip: (month: string, companyId?: string, q?: string) =>
     download('/reports/monthly/all.zip', { month, company_id: companyId || undefined, q: q || undefined }, `Monthly-Reports-${month}.zip`)

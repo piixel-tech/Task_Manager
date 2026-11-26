@@ -1,20 +1,19 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { useScrollLock } from '../../hooks/useScrollLock';
 
 /**
  * A panel that slides up from the bottom edge, for phones. Taps on the dimmed area or Esc close it, its content scrolls inside,
  * and it keeps clear of the home bar. Only phone-only screens use it, so desktop never renders it.
  */
 export const BottomSheet: React.FC<{ isOpen: boolean; onClose: () => void; title: string; children: React.ReactNode; dark?: boolean }> = ({ isOpen, onClose, title, children, dark = false }) => {
+  useScrollLock(isOpen);
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', onKey);
     return () => {
-      document.body.style.overflow = prev;
       window.removeEventListener('keydown', onKey);
     };
   }, [isOpen, onClose]);

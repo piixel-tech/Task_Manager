@@ -20,6 +20,7 @@ import { useNotificationStore } from '../../../store/useNotificationStore';
 import { getTodayDateString } from '../../../utils/time';
 import { dailyCounts, upcomingCounts } from '../../../utils/trend';
 import { TaskLiveTime, TaskTimerButton, useReloadOnTimerChange } from '../../tasks/components/TaskTimer';
+import { BookMeetingButton } from '../../calendar/components/BookMeetingButton';
 import { DashboardCard, RowLink, WidgetEmpty, WidgetSkeleton, timeOf } from './DashboardCard';
 
 const OPEN = ['todo', 'in_progress', 'changes_requested'];
@@ -107,6 +108,7 @@ export const EmployeeWidgets: React.FC = () => {
               <Button size="sm" variant="ghostDark" onClick={() => navigate('/app/calendar')}>
                 Calendar
               </Button>
+              <BookMeetingButton />
             </>
           }
         >

@@ -35,6 +35,8 @@ export interface ApiTask {
   description_text: string;
   /** The chat message it was created from (only when you are in that chat). */
   source: { group_id: string; group_name: string; message_id: string } | null;
+  /** The project requirement it was made from (only when you can open requirements). */
+  requirement: { id: string; title: string; project_id: string } | null;
   /** Open mid-way changes: the badge on task cards. */
   unresolved_changes: number;
   assignee: UserBrief | null;
@@ -56,6 +58,8 @@ export interface ApiTask {
   pending_review_id: string | null;
   can_review: boolean;
   review_rounds: number;
+  /** On the task (created it, assigned to it, or picked to review it): only they can open its details. Others see the card only. */
+  can_open: boolean;
 }
 
 export interface TaskInput {
@@ -71,7 +75,7 @@ export interface TaskInput {
   asset_ids: string[];
   /** Turn this chat message into the task (its file is attached as a copy). */
   from_message_id?: string;
-  /** Turn this project requirement into the task (its files are attached as copies). */
+  /** Turn this project requirement into the task: its files and links are shared (pass them in asset_ids), not copied. */
   from_requirement_id?: string;
 }
 
@@ -80,7 +84,34 @@ export interface TaskFilters {
   subfolder_id?: string;
   assignee_id?: string;
   status?: ApiTaskStatus;
+  priority?: ApiPriority;
   mine?: boolean;
+  /** A Tasks page view: the server decides which tasks belong to it. */
+  scope?: TaskScope;
+  /** Title search. */
+  q?: string;
+  due?: 'overdue' | 'today' | 'week' | 'none';
+  limit?: number;
+}
+
+/** `mine` and `team` are the admin's views: their own work, and everyone else's. */
+export type TaskScope = 'created' | 'assigned' | 'by_me' | 'review' | 'all' | 'mine' | 'team';
+
+/** The four counted groups of a view (completed tasks are not counted) and their sum. */
+export interface TaskCounts {
+  pending: number;
+  upcoming: number;
+  in_progress: number;
+  overdue: number;
+  total: number;
+}
+
+/** What the My Tasks filters offer: only the projects and subfolders that hold a task assigned to me. */
+export interface MyTaskFilterOptions {
+  projects: { id: string; name: string }[];
+  subfolders: { id: string; name: string; project_id: string }[];
+  /** Admin only: everyone else who holds a task (the Team tasks "Person" filter). */
+  people?: { id: string; name: string }[];
 }
 
 async function call<T>(fn: () => Promise<{ data: T }>, fallback: string): Promise<T> {
@@ -93,6 +124,8 @@ async function call<T>(fn: () => Promise<{ data: T }>, fallback: string): Promis
 
 export const taskApi = {
   list: (filters: TaskFilters = {}) => call<ApiTask[]>(() => api.get('/tasks', { params: filters }), 'Could not load tasks'),
+  counts: () => call<Record<TaskScope, TaskCounts>>(() => api.get('/tasks/counts'), 'Could not load the task counts'),
+  filterOptions: () => call<MyTaskFilterOptions>(() => api.get('/tasks/filter-options'), 'Could not load the filters'),
   get: (id: string) => call<ApiTask>(() => api.get(`/tasks/${id}`), 'Could not load the task'),
   create: (input: TaskInput) =>
     runJob({ title: 'Creating task', run: () => call<ApiTask>(() => api.post('/tasks', input), 'Could not create the task') }),

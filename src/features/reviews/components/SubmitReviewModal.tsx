@@ -23,6 +23,8 @@ export const SubmitReviewModal: React.FC<Props> = ({ isOpen, onClose, task, onSu
   const f = useFieldErrors<'note' | 'approver'>();
   const [approvers, setApprovers] = useState<UserBrief[]>([]);
   const [approverId, setApproverId] = useState('');
+  const [canComplete, setCanComplete] = useState(false);
+  const [choice, setChoice] = useState<'done' | 'review'>('review');
   const [note, setNote] = useState('');
   const [files, setFiles] = useState<Asset[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -41,12 +43,16 @@ export const SubmitReviewModal: React.FC<Props> = ({ isOpen, onClose, task, onSu
     setError(null);
     setApprovers([]);
     setApproverId('');
+    setCanComplete(false);
+    setChoice('review');
     setLoading(true);
     reviewApi
-      .approvers(task.id)
-      .then((list) => {
+      .submitOptions(task.id)
+      .then(({ approvers: list, can_complete }) => {
         setApprovers(list);
         setApproverId(list[0]?.id ?? '');
+        setCanComplete(can_complete);
+        setChoice(can_complete ? 'done' : 'review');
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
@@ -64,25 +70,42 @@ export const SubmitReviewModal: React.FC<Props> = ({ isOpen, onClose, task, onSu
     onClose();
   };
 
+  // Heads and admins may skip review; with no other head to pick, that is their only option.
+  const markDone = canComplete && (choice === 'done' || approvers.length === 0);
+  const showPicker = !markDone;
+  const noApprover = !loading && !canComplete && approvers.length === 0;
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const problems: Parameters<typeof f.fail>[0] = {};
     if (!note.trim()) problems.note = 'Write a short note about what you did';
-    if (!approverId) problems.approver = 'Pick who should review it';
+    if (!markDone && !approverId) problems.approver = 'Pick who should review it';
     if (Object.keys(problems).length > 0) return f.fail(problems);
     f.reset();
     setError(null);
 
     const approver = approvers.find((a) => a.id === approverId);
-    const ok = await confirm({
-      title: `Submit “${task.title}” for review?`,
-      message: `${approver?.name ?? 'The approver'} is notified. Your timer stops and progress is locked until they decide.`,
-      confirmLabel: 'Submit', send: true,
-      action: async () => {
-        await reviewApi.submit(task.id, { note: note.trim(), approver_id: approverId, file_ids: files.map((f) => f.id) });
-      },
-      successTitle: 'Submitted for review'
-    });
+    const ok = await confirm(
+      markDone
+        ? {
+            title: `Mark “${task.title}” as done?`,
+            message: 'It goes straight to Done with no review. Your timer stops.',
+            confirmLabel: 'Mark as done', send: true,
+            action: async () => {
+              await reviewApi.submit(task.id, { note: note.trim(), mode: 'done', file_ids: files.map((f) => f.id) });
+            },
+            successTitle: 'Marked as done'
+          }
+        : {
+            title: `Submit “${task.title}” for review?`,
+            message: `${approver?.name ?? 'The approver'} is notified. Your timer stops and progress is locked until they decide.`,
+            confirmLabel: 'Submit', send: true,
+            action: async () => {
+              await reviewApi.submit(task.id, { note: note.trim(), mode: 'review', approver_id: approverId, file_ids: files.map((f) => f.id) });
+            },
+            successTitle: 'Submitted for review'
+          }
+    );
     if (ok) {
       sent.current = true;
       onSubmitted();
@@ -91,7 +114,7 @@ export const SubmitReviewModal: React.FC<Props> = ({ isOpen, onClose, task, onSu
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={close} title="Submit for review" maxWidth="xl">
+    <Modal isOpen={isOpen} onClose={close} title={markDone ? 'Mark as done' : 'Submit for review'} maxWidth="xl">
       <form noValidate onSubmit={submit} className="space-y-4">
         {error && (
           <div className="tm-error px-4 py-3 text-xs font-semibold">{error}</div>
@@ -110,7 +133,21 @@ export const SubmitReviewModal: React.FC<Props> = ({ isOpen, onClose, task, onSu
           }}
         />
 
-        <Select
+        {canComplete && approvers.length > 0 && (
+          <fieldset className="space-y-2">
+            {([
+              ['done', 'Mark as done (no review)'],
+              ['review', 'Send for review']
+            ] as const).map(([value, label]) => (
+              <label key={value} className="flex cursor-pointer items-center gap-2 text-[13px] font-semibold text-[var(--tm-ink)]">
+                <input type="radio" name="submit-choice" checked={choice === value} onChange={() => setChoice(value)} />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+        )}
+
+        {showPicker && <Select
           label="Approver"
           value={approverId}
           data-field="approver"
@@ -121,8 +158,8 @@ export const SubmitReviewModal: React.FC<Props> = ({ isOpen, onClose, task, onSu
           }}
           disabled={loading || approvers.length === 0}
           helperText={
-            !loading && approvers.length === 0
-              ? 'This subfolder has no other head to review your work. Ask an admin to add one.'
+            noApprover
+              ? 'This subfolder has no head to review your work. Ask an admin to add one.'
               : 'Only heads of this subfolder can approve.'
           }
           options={
@@ -130,7 +167,13 @@ export const SubmitReviewModal: React.FC<Props> = ({ isOpen, onClose, task, onSu
               ? approvers.map((a) => ({ value: a.id, label: a.name }))
               : [{ value: '', label: loading ? 'Loading…' : 'No approver available' }]
           }
-        />
+        />}
+
+        {noApprover && (
+          <div className="tm-error px-4 py-3 text-xs font-semibold">
+            This subfolder has no head, so there is nobody to review this task. Ask an admin to assign a head.
+          </div>
+        )}
 
         <AssetPicker
           value={files}
@@ -142,8 +185,8 @@ export const SubmitReviewModal: React.FC<Props> = ({ isOpen, onClose, task, onSu
           <Button variant="outline" type="button" onClick={close}>
             Cancel
           </Button>
-          <Button type="submit" disabled={loading || approvers.length === 0}>
-            Submit for review
+          <Button type="submit" disabled={loading || (!markDone && approvers.length === 0)}>
+            {markDone ? 'Mark as done' : 'Submit for review'}
           </Button>
         </div>
       </form>

@@ -1,3 +1,4 @@
+import { SkeletonRows } from '../../../components/ui/Skeleton';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Card, CardContent } from '../../../components/ui/Card';
 import { FadeIn } from '../../../components/ui/FadeIn';
@@ -5,22 +6,31 @@ import { PageHeader } from '../../../components/ui/PageHeader';
 import { PillTabs } from '../../../components/ui/PillTabs';
 import { Select } from '../../../components/ui/Select';
 import { companyApi, type CompanyRow } from '../../../services/http/adminApi';
-import { leaveApi, type LeaveRequest, type LeaveStatus } from '../../../services/http/leaveApi';
+import { leaveApi, type LeaveRequest } from '../../../services/http/leaveApi';
 import { socket } from '../../../services/socket';
 import { useLeaveInbox } from '../../../store/useLeaveInboxStore';
 import { LeaveReviewList } from './LeaveReviewList';
 import { EmptyState } from '../../../components/ui/EmptyState';
+import { isUpcoming } from '../leaveUtils';
 
-const EMPTY: Record<LeaveStatus, string> = {
-  pending: 'No requests are waiting for you.',
-  approved: 'You have not approved any requests yet.',
-  rejected: 'You have not rejected any requests.',
-  cancelled: 'No requests were cancelled.'
+type Tab = 'pending' | 'upcoming' | 'history';
+
+const EMPTY: Record<Tab, { title: string; text: string }> = {
+  pending: { title: 'No pending requests', text: 'No requests are waiting for you.' },
+  upcoming: { title: 'No upcoming leave', text: 'Approved leave and work from home that has not ended yet shows up here.' },
+  history: { title: 'No history yet', text: 'Past, rejected and cancelled requests show up here.' }
 };
 
-/** Admin: the requests sent to me, in tabs (Pending / Approved / Rejected), filterable by company. */
+/** What each tab shows, from every request sent to me: waiting; approved and not over; everything else (newest first). */
+const pick = (all: LeaveRequest[], tab: Tab): LeaveRequest[] => {
+  if (tab === 'pending') return all.filter((r) => r.status === 'pending');
+  if (tab === 'upcoming') return all.filter((r) => isUpcoming(r)).sort((a, b) => a.start_date.localeCompare(b.start_date));
+  return all.filter((r) => r.status !== 'pending' && !isUpcoming(r));
+};
+
+/** Admin: the requests sent to me, in tabs (Pending / Upcoming / History), filterable by company. */
 export const AdminLeaveRequestsPage: React.FC = () => {
-  const [tab, setTab] = useState<LeaveStatus>('pending');
+  const [tab, setTab] = useState<Tab>('pending');
   const [companyId, setCompanyId] = useState('');
   const [companies, setCompanies] = useState<CompanyRow[]>([]);
   const [requests, setRequests] = useState<LeaveRequest[] | null>(null);
@@ -33,18 +43,20 @@ export const AdminLeaveRequestsPage: React.FC = () => {
 
   const load = useCallback(() => {
     leaveApi
-      .inbox({ status: tab, companyId: companyId || undefined })
+      .inbox({ companyId: companyId || undefined, limit: 200 })
       .then((list) => {
         setRequests(list);
         setError(null);
       })
       .catch((err) => setError(err instanceof Error ? err.message : 'Could not load the requests'));
-  }, [tab, companyId]);
+  }, [companyId]);
 
   useEffect(() => {
     setRequests(null);
     load();
   }, [load]);
+
+  const shown = requests ? pick(requests, tab) : null;
 
   // Made, cancelled or decided (maybe in another tab): the list follows.
   useEffect(() => socket.on('leave_requests', load), [load]);
@@ -74,22 +86,22 @@ export const AdminLeaveRequestsPage: React.FC = () => {
       <div className="mt-6 space-y-4">
         <PillTabs
           activeTab={tab}
-          onChange={(t) => setTab(t as LeaveStatus)}
+          onChange={(t) => setTab(t as Tab)}
           tabs={[
             { id: 'pending', label: 'Pending', count: inbox.pending.length },
-            { id: 'approved', label: 'Approved' },
-            { id: 'rejected', label: 'Rejected' }
+            { id: 'upcoming', label: 'Upcoming' },
+            { id: 'history', label: 'History' }
           ]}
         />
         <Card>
           <CardContent className="pt-2">
             {error && <div className="tm-error my-3 px-4 py-3 text-xs font-semibold">{error}</div>}
-            {requests === null ? (
-              !error && <p className="py-6 text-[13px] text-[var(--tm-ink-muted)]">Loading…</p>
-            ) : requests.length === 0 ? (
-              <EmptyState size="compact" className="my-4" title={`No ${tab} requests`} description={EMPTY[tab]} />
+            {shown === null ? (
+              !error && <SkeletonRows count={4} />
+            ) : shown.length === 0 ? (
+              <EmptyState size="compact" className="my-4" title={EMPTY[tab].title} description={EMPTY[tab].text} />
             ) : (
-              <LeaveReviewList requests={requests} onChanged={changed} />
+              <LeaveReviewList requests={shown} onChanged={changed} />
             )}
           </CardContent>
         </Card>

@@ -74,7 +74,7 @@ export const MonthStatusBoard: React.FC<Props> = ({ month, days, selected, onSel
   const byDay = useMemo(() => {
     const m = new Map<string, Record<DayStatus, string[]>>();
     for (const e of team) {
-      const day = m.get(e.date) ?? { present: [], wfh: [], half_day: [], leave: [] };
+      const day = m.get(e.date) ?? { present: [], wfh: [], half_day: [], leave: [], absent: [] };
       day[e.status].push(e.user_id);
       m.set(e.date, day);
     }

@@ -1,6 +1,6 @@
 import React from 'react';
 import { formatDistanceToNow, parseISO } from 'date-fns';
-import { ExternalLink, FileText, Image as ImageIcon, Link2 } from 'lucide-react';
+import { ExternalLink, FileText, Image as ImageIcon, Link2, Trash2 } from 'lucide-react';
 import { Avatar } from '../../../components/ui/Avatar';
 import { PersonLink } from '../../../components/ui/PersonLink';
 import { toast } from '../../../store/useToastStore';
@@ -53,7 +53,9 @@ export const ReviewCard: React.FC<{
   onCheck: (checked: boolean) => void;
   onOpen: () => void;
   onDone: () => void;
-}> = ({ review: r, selectable, checked, onCheck, onOpen, onDone }) => (
+  /** Take it off my list (the task and its history stay). */
+  onRemove?: () => void;
+}> = ({ review: r, selectable, checked, onCheck, onOpen, onDone, onRemove }) => (
   <article className={`rounded-2xl border bg-[var(--tm-card)] p-4 shadow-soft-xs ${checked ? 'border-[var(--tm-ink)]' : 'border-[var(--tm-border)]/60'}`}>
     <header className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
       {selectable && (
@@ -104,7 +106,12 @@ export const ReviewCard: React.FC<{
       </p>
     )}
 
-    <div className="mt-4 flex justify-end">
+    <div className="mt-4 flex items-center justify-end gap-2">
+      {onRemove && (
+        <button type="button" onClick={onRemove} className="mr-auto inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold text-[var(--tm-ink-muted)] hover:bg-[var(--tm-bg-sunken)] hover:text-[var(--tm-ink)]">
+          <Trash2 className="h-4 w-4" /> Remove
+        </button>
+      )}
       {r.can_decide ? (
         <ReviewActions review={r} onDone={onDone} size="sm" variant="card" onOpen={onOpen} />
       ) : (

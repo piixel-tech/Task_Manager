@@ -73,3 +73,48 @@ export function daysIn(sel: Selection): string[] {
   if (!sel.start || !end) return [];
   return eachDayOfInterval({ start: parseISO(sel.start), end: parseISO(end) }).map(iso);
 }
+
+export const todayIso = (): string => format(new Date(), 'yyyy-MM-dd');
+
+/** Approved and not over yet: still to come, or under way. */
+export const isUpcoming = (r: Pick<LeaveRequest, 'status' | 'end_date'>, today: string = todayIso()): boolean => r.status === 'approved' && r.end_date >= today;
+
+export interface MyGroups {
+  pending: LeaveRequest[];
+  upcoming: LeaveRequest[];
+  past: LeaveRequest[];
+  /** Rejected and cancelled. */
+  closed: LeaveRequest[];
+}
+
+/** "My requests" in four groups: waiting, approved and still to come (soonest first), approved and over, rejected/cancelled (newest first). */
+export function groupMine(requests: LeaveRequest[], today: string = todayIso()): MyGroups {
+  const newest = (a: LeaveRequest, b: LeaveRequest) => b.created_at.localeCompare(a.created_at);
+  return {
+    pending: requests.filter((r) => r.status === 'pending').sort(newest),
+    upcoming: requests.filter((r) => isUpcoming(r, today)).sort((a, b) => a.start_date.localeCompare(b.start_date)),
+    past: requests.filter((r) => r.status === 'approved' && r.end_date < today).sort((a, b) => b.start_date.localeCompare(a.start_date)),
+    closed: requests.filter((r) => r.status === 'rejected' || r.status === 'cancelled').sort(newest)
+  };
+}
+
+export interface Step {
+  label: string;
+  /** done: ticked, current: waiting here, bad: it ended here badly (rejected), muted: cancelled. */
+  state: 'done' | 'current' | 'bad' | 'muted';
+}
+
+/** The little progress line on a card: Sent → Approved / Rejected (→ Cancelled when it was cancelled). */
+export function stepsFor(r: Pick<LeaveRequest, 'status' | 'cancelled_from'>): Step[] {
+  const sent: Step = { label: 'Sent', state: 'done' };
+  switch (r.status) {
+    case 'pending':
+      return [sent, { label: 'Approved / Rejected', state: 'current' }];
+    case 'approved':
+      return [sent, { label: 'Approved', state: 'done' }];
+    case 'rejected':
+      return [sent, { label: 'Rejected', state: 'bad' }];
+    default:
+      return r.cancelled_from === 'approved' ? [sent, { label: 'Approved', state: 'done' }, { label: 'Cancelled', state: 'muted' }] : [sent, { label: 'Cancelled', state: 'muted' }];
+  }
+}

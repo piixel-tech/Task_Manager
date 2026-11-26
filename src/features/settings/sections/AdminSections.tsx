@@ -4,25 +4,22 @@ import { Building2, ImagePlus, LogOut, Pencil, RotateCcw, Trash2, UserPlus, User
 import { Avatar } from '../../../components/ui/Avatar';
 import { AuthImage } from '../../../components/ui/AuthImage';
 import { Button } from '../../../components/ui/Button';
-import { DownloadButton } from '../../../components/ui/DownloadButton';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/Card';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { Input } from '../../../components/ui/Input';
 import { Modal } from '../../../components/ui/Modal';
+import { TimePicker } from '../../../components/ui/TimePicker';
 import { PillTabs } from '../../../components/ui/PillTabs';
 import { Select } from '../../../components/ui/Select';
 import { SkeletonRows } from '../../../components/ui/Skeleton';
 import { useConfirm } from '../../../hooks/useConfirm';
-import { toast } from '../../../store/useToastStore';
 import { useWorkspaceStore } from '../../../store/useWorkspaceStore';
 import {
   companyApi,
-  downloadExport,
   securityApi,
   trashApi,
   workspaceApi,
   type CompanyRow,
-  type ExportKind,
   type Holiday,
   type SessionRow,
   type TrashKind,
@@ -30,7 +27,6 @@ import {
 } from '../../../services/http/adminApi';
 import { assetApi } from '../../../services/http/taskApi';
 import { HolidayDatePicker, type DateSel } from '../components/HolidayDatePicker';
-import { projectApi, type Project } from '../../../services/http/projectApi';
 import { formatTimeAgo } from '../../../utils/time';
 
 import { useFieldErrors } from '../../../hooks/useFieldErrors';
@@ -343,7 +339,7 @@ export const WorkspaceSection: React.FC = () => {
         <CardContent className="space-y-6">
           <div className="flex flex-wrap items-center gap-4">
             {workspace.logo_url ? (
-              <AuthImage url={workspace.logo_url} alt="Workspace logo" className="h-16 w-16 rounded-[var(--tm-radius-md)] object-cover" />
+              <AuthImage url={workspace.logo_url} thumb={128} alt="Workspace logo" className="h-16 w-16 rounded-[var(--tm-radius-md)] object-cover" />
             ) : (
               <span className="grid h-16 w-16 place-items-center rounded-[var(--tm-radius-md)] bg-[var(--tm-solid)] text-2xl font-extrabold text-[var(--tm-solid-ink)]">{workspace.name[0]?.toUpperCase()}</span>
             )}
@@ -365,15 +361,13 @@ export const WorkspaceSection: React.FC = () => {
             <div className="sm:col-span-3">
               <Input label="Workspace name" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} required />
             </div>
-            <Input label="Working day starts" type="time" value={start} onChange={(e) => setStart(e.target.value)} required />
-            <Input
+            <TimePicker label="Working day starts" value={start} onChange={setStart} required />
+            <TimePicker
               label="Working day ends"
-              type="time"
               value={end}
-              data-field="end"
               error={f.errors.end}
-              onChange={(e) => {
-                setEnd(e.target.value);
+              onChange={(v) => {
+                setEnd(v);
                 f.clear('end');
               }}
               required
@@ -524,7 +518,7 @@ export const TrashSection: React.FC = () => {
   const restore = async (r: TrashRow) => {
     const ok = await confirm({
       title: `Restore “${r.title}”?`,
-      message: r.kind === 'project' ? 'The project returns with its subfolders, tasks and requirements.' : r.kind === 'subfolder' ? 'The subfolder returns with its tasks, checklist and deliverables.' : r.kind === 'message' ? 'The message reappears in its chat for everyone.' : r.kind === 'requirement' ? 'The requirement returns to its project with its files and history.' : r.kind === 'activity' ? 'The entry returns to its place, with its replies and files.' : r.kind === 'office_post' ? 'The post returns to the office board.' : 'The task returns with its comments and history.',
+      message: r.kind === 'project' ? 'The project returns with its subfolders, tasks and requirements.' : r.kind === 'subfolder' ? 'The subfolder returns with its tasks, essentials and deliverables.' : r.kind === 'message' ? 'The message reappears in its chat for everyone.' : r.kind === 'requirement' ? 'The requirement returns to its project with its files and history.' : r.kind === 'activity' ? 'The entry returns to its place, with its replies and files.' : r.kind === 'office_post' ? 'The post returns to the office board.' : 'The task returns with its comments and history.',
       confirmLabel: 'Restore',
       action: async () => void (await trashApi.restore(r.id)),
       successTitle: `${KIND_LABEL[r.kind]} restored`
@@ -586,86 +580,6 @@ export const TrashSection: React.FC = () => {
         )}
       </CardContent>
     </Card>
-  );
-};
-
-// --- Export ---------------------------------------------------------------------------------------------------------------------
-export const ExportSection: React.FC = () => {
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [tasks, setTasks] = useState({ project_id: '', status: '', created_from: '', created_to: '' });
-  const [status, setStatus] = useState({ date_from: '', date_to: '' });
-  const [deliverables, setDeliverables] = useState({ month: '' });
-
-  useEffect(() => {
-    projectApi.list().then(setProjects).catch(() => {});
-  }, []);
-
-  const run = async (kind: ExportKind, params: Record<string, string>, progress: (percent: number | null) => void) => {
-    await downloadExport(kind, params, progress);
-    toast.success('Download started', 'The file opens in a spreadsheet.');
-  };
-
-  const block = ({ kind, title, note, params, children }: { kind: ExportKind; title: string; note: string; params: Record<string, string>; children: React.ReactNode }) => (
-    <Card>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
-        <CardDescription>{note}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2">{children}</div>
-        <div className="flex items-center gap-3">
-          <DownloadButton
-            label={`Download ${title} CSV`}
-            onDownload={(progress) => run(kind, params, progress)}
-            onError={(err) => toast.error('Could not export', errorOf(err, ''))}
-          />
-          <span className="text-[13px] font-semibold text-[var(--tm-ink-soft)]">Download CSV</span>
-        </div>
-      </CardContent>
-    </Card>
-  );
-
-  return (
-    <div className="space-y-6">
-      {block({
-        kind: 'tasks',
-        title: 'Tasks',
-        note: 'Every task with its project, assignee, status, due date, progress and tracked hours.',
-        params: tasks,
-        children: (
-          <>
-            <Select label="Project" value={tasks.project_id} onChange={(e) => setTasks({ ...tasks, project_id: e.target.value })} options={[{ value: '', label: 'All projects' }, ...projects.map((p) => ({ value: p.id, label: p.name }))]} />
-            <Select
-              label="Status"
-              value={tasks.status}
-              onChange={(e) => setTasks({ ...tasks, status: e.target.value })}
-              options={[{ value: '', label: 'Any status' }, ...['todo', 'in_progress', 'submitted', 'changes_requested', 'approved'].map((s) => ({ value: s, label: s.replace('_', ' ') }))]}
-            />
-            <Input label="Created from" type="date" value={tasks.created_from} onChange={(e) => setTasks({ ...tasks, created_from: e.target.value })} />
-            <Input label="Created until" type="date" value={tasks.created_to} onChange={(e) => setTasks({ ...tasks, created_to: e.target.value })} />
-          </>
-        )
-      })}
-      {block({
-        kind: 'status',
-        title: 'Daily status',
-        note: 'Who was present, working from home, on a half day or on leave, each day.',
-        params: status,
-        children: (
-          <>
-            <Input label="From" type="date" value={status.date_from} onChange={(e) => setStatus({ ...status, date_from: e.target.value })} />
-            <Input label="Until" type="date" value={status.date_to} onChange={(e) => setStatus({ ...status, date_to: e.target.value })} />
-          </>
-        )
-      })}
-      {block({
-        kind: 'deliverables',
-        title: 'Deliverables',
-        note: 'Every deliverable with its type, number and current stage.',
-        params: deliverables,
-        children: <Input label="Month" type="month" value={deliverables.month} onChange={(e) => setDeliverables({ month: e.target.value })} helperText="Leave empty for all months." />
-      })}
-    </div>
   );
 };
 

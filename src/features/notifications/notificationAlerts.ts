@@ -8,7 +8,15 @@ export const SOUND_LABELS: Record<AlertSound, string> = {
   pop: 'Pop',
   bell: 'Bell',
   drop: 'Drop',
-  soft: 'Soft rise'
+  soft: 'Soft rise',
+  marimba: 'Marimba',
+  woodtap: 'Wood tap',
+  glass: 'Glass chime',
+  harp: 'Harp pluck',
+  bubble: 'Bubble',
+  dewdrop: 'Dewdrop',
+  crystal: 'Crystal bell',
+  softpop: 'Soft pop'
 };
 
 export const SOUND_OPTIONS = ALERT_SOUNDS.map((id) => ({ id, label: SOUND_LABELS[id] }));

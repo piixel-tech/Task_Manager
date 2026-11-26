@@ -36,13 +36,13 @@ export const AvatarStack: React.FC<AvatarStackProps> = ({
 
   return (
     <div
-      className={`group/stack flex items-center ${className}`}
+      className={`group/stack flex shrink-0 items-center ${className}`}
       aria-label={people.map((p) => p.name).join(', ')}
     >
       {shown.map((person, i) => (
         <motion.div
           key={person.id ?? `${person.name}-${i}`}
-          className={i === 0 ? '' : '-ml-2.5'}
+          className={i === 0 ? 'shrink-0' : 'shrink-0 -ml-2'}
           whileHover={spreadOnHover && !reduced ? { y: -3, scale: 1.06 } : undefined}
           transition={fastT}
           style={{ zIndex: shown.length - i }}
@@ -53,7 +53,7 @@ export const AvatarStack: React.FC<AvatarStackProps> = ({
 
       {extra > 0 && (
         <div
-          className={`-ml-2.5 flex items-center justify-center rounded-full
+          className={`ml-1.5 flex shrink-0 items-center justify-center rounded-full
             bg-[var(--tm-bg-sunken)] font-bold text-[var(--tm-ink-soft)] ring-2 ring-[var(--tm-card)]
             ${avatarSizeClasses[size ?? 'sm']}`}
           title={people

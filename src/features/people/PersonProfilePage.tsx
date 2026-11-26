@@ -133,19 +133,21 @@ export const PersonProfilePage: React.FC = () => {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Today</CardTitle>
-            <CardDescription>{isTeam ? 'Their status for today.' : 'Clients do not set a daily status.'}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {isTeam && (
-              <StatusChip tone={status?.tone ?? 'neutral'} dot>
-                {status ? status.label : 'No status set yet'}
-              </StatusChip>
-            )}
-          </CardContent>
-        </Card>
+        {person.role !== 'admin' && ( // an admin has no daily status
+          <Card>
+            <CardHeader>
+              <CardTitle>Today</CardTitle>
+              <CardDescription>{isTeam ? 'Their status for today.' : 'Clients do not set a daily status.'}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {isTeam && (
+                <StatusChip tone={status?.tone ?? 'neutral'} dot>
+                  {status ? status.label : 'No status set yet'}
+                </StatusChip>
+              )}
+            </CardContent>
+          </Card>
+        )}
       </div>
 
       {isTeam && (

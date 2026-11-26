@@ -10,14 +10,35 @@ export interface StageInput {
   label: string;
 }
 
+/** A stage as the server names it: the key never changes, the label is what people read. */
+export interface StageOut {
+  key: Stage;
+  label: string;
+}
+
+/** Who a saved list of stages applies to: one item (nothing else changes), all items of a type (and new ones), or the subfolder's default. */
+export type StagesScope = { scope: 'item'; itemId: string } | { scope: 'type'; type: string } | { scope?: 'subfolder' };
+
+export interface StagesUsage {
+  counts: Record<Stage, number>;
+  /** How many items the counts cover. */
+  items: number;
+}
+
 export interface DeliverableItem {
   id: string;
   type: string;
   number: number;
   title: string;
   stage: Stage;
+  /** This item's own stages in order: its own list, else its type's, else the subfolder's. The last is its finish line. */
+  stages: StageOut[];
+  /** It has stages of its own (shown as "Custom stages"). */
+  custom_stages: boolean;
   updated_by: UserBrief | null;
   updated_at: string;
+  /** Heads and admins any item, a member the ones they added. */
+  can_delete: boolean;
 }
 
 export interface TypeSummary {
@@ -29,6 +50,10 @@ export interface TypeSummary {
   remaining: number;
   /** 0-100: average position of the items along the stages. */
   progress: number;
+  /** This type's stages. */
+  stages: StageOut[];
+  /** The type has stages of its own. */
+  custom_stages: boolean;
 }
 
 export interface Deliverables {
@@ -47,6 +72,8 @@ export interface Deliverables {
   items: DeliverableItem[];
   can_set_counts: boolean;
   can_set_stage: boolean;
+  /** Heads and admins: rename, add, delete and reorder the stages. */
+  can_edit_stages: boolean;
 }
 
 async function call<T>(fn: () => Promise<{ data: T }>, fallback: string): Promise<T> {
@@ -78,15 +105,33 @@ export const deliverableApi = {
   removeItem: (subfolderId: string, month: string, itemId: string) =>
     call<Deliverables>(() => api.delete(`/subfolders/${subfolderId}/deliverables/${month}/items/${itemId}`), 'Could not delete the item'),
   /** Heads and admins: the whole list of stages, in order. Stages left out are deleted; their items move to the stage before when `moveItems`. */
-  setStages: (subfolderId: string, month: string, stages: StageInput[], moveItems: boolean) =>
+  setStages: (subfolderId: string, month: string, stages: StageInput[], moveItems: boolean, target: StagesScope = {}) =>
     call<Deliverables>(
-      () => api.put(`/subfolders/${subfolderId}/deliverables/stages`, { stages, move_items: moveItems }, { params: { month } }),
+      () =>
+        api.put(
+          `/subfolders/${subfolderId}/deliverables/stages`,
+          {
+            stages,
+            move_items: moveItems,
+            scope: target.scope ?? 'subfolder',
+            type: 'type' in target ? target.type : undefined,
+            item_id: 'itemId' in target ? target.itemId : undefined
+          },
+          { params: { month } }
+        ),
       'Could not save the stages'
     ),
-  /** How many deliverables sit on each stage key, over all months. */
-  stagesUsage: (subfolderId: string) =>
-    call<{ counts: Record<Stage, number> }>(() => api.get(`/subfolders/${subfolderId}/deliverables/stages/usage`), 'Could not check the stages').then(
-      (r) => r.counts
+  /** An item's stages go back to a fresh copy of the default. */
+  resetItemStages: (subfolderId: string, month: string, itemId: string) =>
+    call<Deliverables>(
+      () => api.delete(`/subfolders/${subfolderId}/deliverables/${month}/items/${itemId}/stages`),
+      'Could not reset the stages'
+    ),
+  /** How many deliverables sit on each stage key, over all months: of everything, one type, or one item. */
+  stagesUsage: (subfolderId: string, only: { type?: string; itemId?: string } = {}) =>
+    call<StagesUsage>(
+      () => api.get(`/subfolders/${subfolderId}/deliverables/stages/usage`, { params: { type: only.type, item_id: only.itemId } }),
+      'Could not check the stages'
     ),
   removeType: (subfolderId: string, month: string, type: string) =>
     call<Deliverables>(

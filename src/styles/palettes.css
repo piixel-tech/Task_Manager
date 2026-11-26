@@ -235,8 +235,8 @@
   /* Glass: overlays only (header, modals, popovers, dropdowns, toasts) */
   --tm-glass-bg: color-mix(in srgb, var(--surface) 78%, transparent);
   --tm-glass-bg-strong: color-mix(in srgb, var(--surface) 94%, transparent);
-  --tm-glass-blur: 22px;
-  --tm-glass-blur-strong: 28px;
+  --tm-glass-blur: 14px;
+  --tm-glass-blur-strong: 12px;
   --tm-glass-border: color-mix(in srgb, var(--surface) 75%, transparent);
   --tm-glass-border-strong: color-mix(in srgb, var(--text) 10%, transparent);
   --tm-glass-shadow: 0 12px 40px color-mix(in srgb, var(--text) 12%, transparent);

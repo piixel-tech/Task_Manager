@@ -1,12 +1,34 @@
 import { api, getErrorMessage } from '../api';
 import type { DayStatus } from '../../features/status/statusMeta';
 
-export interface MyToday {
-  date: string;
-  status: DayStatus | null;
+/** Which half of a half day: the morning (first), or after lunch (second). */
+export type HalfOfDay = 'first' | 'second';
+
+/** The remaining hours worked on a WFH / half day (HH:MM, office time), recorded beside the status. */
+export interface PresentSlot {
+  present_from?: string | null;
+  present_to?: string | null;
+  present_minutes?: number;
 }
 
-export interface TodayRow {
+/** Why the whole day can't be marked Present today. */
+export interface DayRestriction {
+  kind: DayStatus;
+  source: 'status' | 'request';
+  /** The half that is leave / WFH; null = the whole day. */
+  off_half: HalfOfDay | null;
+  allow_slot: boolean;
+  message: string;
+}
+
+export interface MyToday extends PresentSlot {
+  date: string;
+  status: DayStatus | null;
+  half?: HalfOfDay | null;
+  restriction?: DayRestriction | null;
+}
+
+export interface TodayRow extends PresentSlot {
   user_id: string;
   name: string;
   avatar_url: string | null;
@@ -15,13 +37,72 @@ export interface TodayRow {
   /** Job title from their profile (may be empty). */
   title?: string;
   status: DayStatus | null;
+  /** The login time that day (ISO). */
+  login_at?: string | null;
+  /** Present / half day: minutes after (+) or before (-) the workspace start time. */
+  late_minutes?: number | null;
+  /** Why there is no status: "Weekly off", "Holiday" or "Approved leave". */
+  note?: string | null;
+  half?: HalfOfDay | null;
+  /** An admin changed this day. */
+  edited?: boolean;
   is_head: boolean;
 }
 
-export interface StatusEntry {
+/** One admin edit of a day: what it was and what it became. */
+export interface StatusEditLog {
+  by_name: string;
+  at: string;
+  from_status: DayStatus | null;
+  to_status: DayStatus;
+  from_login_at: string | null;
+  to_login_at: string | null;
+  from_half: HalfOfDay | null;
+  to_half: HalfOfDay | null;
+  note: string | null;
+}
+
+export interface StatusEntry extends PresentSlot {
   user_id: string;
   date: string;
   status: DayStatus;
+  login_at?: string | null;
+  late_minutes?: number | null;
+  half?: HalfOfDay | null;
+  /** "Edited by admin": an admin changed this day. */
+  edited?: boolean;
+  edited_by_name?: string | null;
+  edit_note?: string | null;
+  /** The whole log; only admins get it. */
+  edits?: StatusEditLog[];
+}
+
+export interface MonthPerson {
+  user_id: string;
+  name: string;
+  company: string;
+  working_days: number;
+  present: number;
+  wfh: number;
+  half_day: number;
+  leave: number;
+  absent: number;
+  late_count: number;
+  avg_login: string | null;
+}
+
+export interface MonthSummary {
+  month: string;
+  work_start: string;
+  people: MonthPerson[];
+}
+
+export interface StatusEditInput {
+  status: DayStatus;
+  /** HH:MM, office time. */
+  login_time?: string;
+  half?: HalfOfDay;
+  note?: string;
 }
 
 export interface Booking {
@@ -59,10 +140,19 @@ async function call<T>(fn: () => Promise<{ data: T }>, fallback: string): Promis
 
 export const statusApi = {
   myToday: () => call<MyToday>(() => api.get('/daily-status/me/today'), 'Could not load your status'),
-  setToday: (status: DayStatus) =>
-    call<StatusEntry>(() => api.put('/daily-status/today', { status }), 'Could not save your status'),
-  overview: (date?: string) =>
-    call<TodayRow[]>(() => api.get('/daily-status', { params: { date } }), 'Could not load the team status'),
+  setToday: (status: DayStatus, half?: HalfOfDay) =>
+    call<StatusEntry>(() => api.put('/daily-status/today', half ? { status, half } : { status }), 'Could not save your status'),
+  /** Present for the remaining hours of a WFH / half day: the status stays, the slot is recorded beside it. */
+  setPresentSlot: (from_time: string, to_time: string) =>
+    call<StatusEntry>(() => api.put('/daily-status/today/present-slot', { from_time, to_time }), 'Could not save your hours'),
+  /** Admin: set anyone's status and login time for a day. The day is marked "edited by admin". */
+  editDay: (userId: string, day: string, input: StatusEditInput) =>
+    call<StatusEntry>(() => api.put(`/daily-status/users/${userId}/${day}`, input), 'Could not edit this day'),
+  /** `attendance`: employees only (an admin has no status). */
+  overview: (date?: string, attendance?: boolean) =>
+    call<TodayRow[]>(() => api.get('/daily-status', { params: { date, attendance: attendance || undefined } }), 'Could not load the team status'),
+  /** Admin: one summary per employee for a month. */
+  monthSummary: (month: string) => call<MonthSummary>(() => api.get('/daily-status/month-summary', { params: { month } }), 'Could not load the month summary'),
   /** Everyone's statuses in a date range (the calendar's team view and day popover). */
   team: (from: string, to: string) =>
     call<StatusEntry[]>(() => api.get('/daily-status/team', { params: { from, to } }), 'Could not load the team calendar'),

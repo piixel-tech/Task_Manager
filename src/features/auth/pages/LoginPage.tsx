@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { Eye, EyeOff } from 'lucide-react';
 import { useAuthStore } from '../../../store/authStore';
 import { homeForRole } from '../../../app/roleHome';
 import { BrandPanel } from '../components/AuthShell';
@@ -11,6 +12,7 @@ export const LoginPage: React.FC = () => {
 
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
     clearError();
@@ -88,14 +90,23 @@ export const LoginPage: React.FC = () => {
                 <div className="z1-field">
                   <input
                     id="login-password"
-                    className="z1-input"
-                    type="password"
+                    className="z1-input z1-input-eye"
+                    type={showPassword ? 'text' : 'password'}
                     autoComplete="current-password"
                     placeholder="••••••••"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
                   />
+                  <button
+                    type="button"
+                    className="z1-eye"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}
+                  >
+                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
                 </div>
                 <Link to="/forgot-password" className="z1-link">
                   Forgot password?

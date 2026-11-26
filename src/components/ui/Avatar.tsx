@@ -37,6 +37,9 @@ export const avatarSizeClasses = {
   '2xl': 'w-24 h-24 text-3xl'
 };
 
+/** On-screen size in px, so an uploaded photo is fetched as a small copy (twice this, for sharp screens). */
+const avatarPx = { xs: 24, sm: 32, md: 40, lg: 48, xl: 64, '2xl': 96 };
+
 const iconSizes = {
   xs: 'w-3 h-3',
   sm: 'w-4 h-4',
@@ -135,13 +138,15 @@ const AvatarBase: React.FC<AvatarProps> = ({
 
     if (src.startsWith('/api/')) {
       // An uploaded photo: served only to signed-in people, so it is fetched with the login token.
-      return <AuthImage url={src} alt={name} className={`shrink-0 rounded-full object-cover ${avatarSizeClasses[size]} ${ringClass} ${className}`} />;
+      return <AuthImage url={src} thumb={avatarPx[size] * 2} alt={name} className={`shrink-0 rounded-full object-cover ${avatarSizeClasses[size]} ${ringClass} ${className}`} />;
     }
 
     return (
       <img
         src={src}
         alt={name}
+        loading="lazy"
+        decoding="async"
         onError={() => setFailed(true)}
         className={`shrink-0 rounded-full object-cover ${avatarSizeClasses[size]} ${ringClass} ${className}`}
       />

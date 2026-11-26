@@ -6,6 +6,7 @@ from app.core.deps import get_current_user, require_role
 from app.core.permissions import require
 from app.models import Task, TimeLog, User
 from app.core.timeutil import as_utc
+from app.services.task_access import require_task_access
 from app.services.tasks import get_task_or_404, now_utc
 from app.schemas.task import ActiveTimers, TimerCurrent, TimerLogEntry, TimerLogOut, TimerStart, WorkingNow
 from app.services.projects import brief, get_subfolder_or_404, load_users, subfolders_of
@@ -52,11 +53,9 @@ async def resume(user: User = Depends(get_current_user)) -> TimerCurrent:
 
 @router.get("/log/{task_id}", response_model=TimerLogOut)
 async def timer_log(task_id: PydanticObjectId, user: User = Depends(get_current_user)) -> TimerLogOut:
-    """Every timer session on a task, newest first. Read-only; for the assignee, the subfolder's heads and admins."""
+    """Every timer session on a task, newest first. Read-only; for the people on the task."""
     task = await get_task_or_404(task_id)
-    sub = await get_subfolder_or_404(task.subfolder_id)
-    if not (user.role == "admin" or task.assignee_id == user.id or user.id in sub.head_ids):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the assignee, the subfolder head and admins can see the timer log")
+    await require_task_access(task, user)  # the people on the task only
     logs = await TimeLog.find(TimeLog.task_id == task.id).sort("-started_at").to_list()
     people = await load_users(e.user_id for e in logs)
     now = now_utc()

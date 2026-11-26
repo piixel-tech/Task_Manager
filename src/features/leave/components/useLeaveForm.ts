@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useConfirm } from '../../../hooks/useConfirm';
-import { leaveApi, type LeaveDuration, type LeaveType } from '../../../services/http/leaveApi';
-import type { UserBrief } from '../../../services/http/projectApi';
+import { leaveApi, type LeaveApprover, type LeaveDuration, type LeaveType } from '../../../services/http/leaveApi';
 import { datesText, TYPE_LABEL } from '../leaveUtils';
 
 /**
@@ -13,8 +12,8 @@ export function useLeaveForm({ active, start, end, onSent }: { active: boolean; 
   const [type, setType] = useState<LeaveType>('leave');
   const [duration, setDuration] = useState<LeaveDuration>('full');
   const [reason, setReason] = useState('');
-  const [adminId, setAdminId] = useState('');
-  const [admins, setAdmins] = useState<UserBrief[] | null>(null);
+  const [adminIds, setAdminIds] = useState<string[]>([]);
+  const [admins, setAdmins] = useState<LeaveApprover[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const oneDay = !!start && start === end;
 
@@ -33,7 +32,7 @@ export function useLeaveForm({ active, start, end, onSent }: { active: boolean; 
       .admins()
       .then((list) => {
         setAdmins(list);
-        setAdminId(list.length === 1 ? list[0].id : '');
+        setAdminIds(list.length === 1 ? [list[0].id] : []);
       })
       .catch((err) => setError(err instanceof Error ? err.message : 'Could not load the admins'));
   }, [active]);
@@ -45,15 +44,16 @@ export function useLeaveForm({ active, start, end, onSent }: { active: boolean; 
     e.preventDefault();
     if (!start || !end) return;
     if (!reason.trim()) return setError('Give a reason.');
-    if (!adminId) return setError('Choose who to send it to.');
+    if (adminIds.length === 0) return setError('Choose who to send it to.');
     setError(null);
-    const adminName = admins?.find((a) => a.id === adminId)?.name ?? 'your admin';
+    const names = adminIds.map((id) => admins?.find((a) => a.id === id)?.name).filter(Boolean) as string[];
+    const adminName = names.length === 0 ? 'your admin' : names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
     const ok = await confirm({
       title: 'Send for approval?',
       message: `${TYPE_LABEL[type]} for ${datesText({ start_date: start, end_date: end, duration: effectiveDuration })} goes to ${adminName}.`,
       confirmLabel: 'Send for approval',
       action: async () => {
-        await leaveApi.create({ type, start_date: start, end_date: end, duration: effectiveDuration, reason: reason.trim(), admin_id: adminId });
+        await leaveApi.create({ type, start_date: start, end_date: end, duration: effectiveDuration, reason: reason.trim(), admin_ids: adminIds });
       },
       successTitle: 'Request sent'
     });
@@ -64,5 +64,5 @@ export function useLeaveForm({ active, start, end, onSent }: { active: boolean; 
     return ok;
   };
 
-  return { type, setType, duration, setDuration, reason, setReason, adminId, setAdminId, admins, error, oneDay, submit };
+  return { type, setType, duration, setDuration, reason, setReason, adminIds, setAdminIds, admins, error, oneDay, submit };
 }

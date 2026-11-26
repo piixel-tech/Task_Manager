@@ -4,6 +4,8 @@ import type { UserBrief } from './projectApi';
 import type { Asset } from './taskApi';
 
 export type ReviewDecision = 'pending' | 'approved' | 'changes_requested';
+/** Which of my lists: "To review" (inbox) or "My submissions" (mine). */
+export type ReviewScope = 'inbox' | 'mine';
 
 /** One submission round of a task. */
 export interface Review {
@@ -19,18 +21,29 @@ export interface Review {
   note: string;
   files: Asset[];
   decision: ReviewDecision;
+  /** Completed directly by a head/admin, nobody reviewed it. */
+  no_review?: boolean;
   comments: string | null;
   decided_by: UserBrief | null;
   decided_at: string | null;
   created_at: string;
+  /** The viewer cleared this from their "My submissions" list. */
+  hidden_in_mine?: boolean;
   /** Pending, and the viewer is the picked approver (or an admin). */
   can_decide: boolean;
 }
 
 export interface SubmitInput {
   note: string;
-  approver_id: string;
+  approver_id?: string;
+  /** 'done' completes the task without review (heads and admins only). */
+  mode?: 'review' | 'done';
   file_ids: string[];
+}
+
+export interface SubmitOptions {
+  can_complete: boolean;
+  approvers: UserBrief[];
 }
 
 async function call<T>(fn: () => Promise<{ data: T }>, fallback: string): Promise<T> {
@@ -47,6 +60,8 @@ const changed = <T,>(p: Promise<T>) => p.then((r) => (window.dispatchEvent(new E
 export const reviewApi = {
   approvers: (taskId: string) =>
     call<UserBrief[]>(() => api.get(`/tasks/${taskId}/approvers`), 'Could not load the approvers'),
+  submitOptions: (taskId: string) =>
+    call<SubmitOptions>(() => api.get(`/tasks/${taskId}/submit-options`), 'Could not load the submit options'),
   submit: (taskId: string, input: SubmitInput) =>
     runJob({ title: 'Submitting task', run: () => call<Review>(() => api.post(`/tasks/${taskId}/submit`, input), 'Could not submit the task') }),
   rounds: (taskId: string) => call<Review[]>(() => api.get(`/tasks/${taskId}/reviews`), 'Could not load the review history'),
@@ -54,6 +69,10 @@ export const reviewApi = {
   list: (decision?: ReviewDecision) =>
     call<Review[]>(() => api.get('/reviews', { params: { decision } }), 'Could not load reviews'),
   pendingCount: async () => (await call<{ count: number }>(() => api.get('/reviews/pending-count'), 'Could not load')).count,
+  /** Remove one item from my own list. The task and its history are untouched. */
+  hide: (id: string, scope: ReviewScope) => changed(call<{ ok: boolean }>(() => api.post(`/reviews/${id}/hide`, { scope }), 'Could not remove it from your list')),
+  /** Clear every finished item from my own list. */
+  clearFinished: (scope: ReviewScope) => changed(call<{ cleared: number }>(() => api.post('/reviews/clear', { scope }), 'Could not clear your list')),
   approve: (id: string, comments?: string) =>
     changed(call<Review>(() => api.post(`/reviews/${id}/approve`, { comments: comments || null }), 'Could not approve the task')),
   requestChanges: (id: string, comments: string) =>

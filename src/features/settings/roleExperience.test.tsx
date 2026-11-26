@@ -25,16 +25,15 @@ vi.mock('./sections/PreferenceSections', () => ({
 }));
 vi.mock('./sections/AdminSections', () => ({
   CompaniesSection: () => <p>companies-body</p>,
-  ExportSection: () => <p>export-body</p>,
   PeopleSection: () => <p>people-body</p>,
   SecuritySection: () => <p>security-body</p>,
   TrashSection: () => <p>trash-body</p>,
   WorkspaceSection: () => <p>workspace-body</p>
 }));
 
-const ME_TEAM = ['My profile', 'Change password', 'Notifications', 'Focus mode', 'Appearance', 'Connected apps', 'Keyboard shortcuts', 'Help'];
-const ME_CLIENT = ['My profile', 'Change password', 'Notifications', 'Appearance', 'Help'];
-const ADMIN_ONLY = ['People', 'Companies', 'Workspace settings', 'Festival theme', 'Festival greetings', 'Email', 'Trash', 'Export', 'Security'];
+const ME_TEAM = ['My profile', 'Change password', 'Notifications and sound', 'Focus mode', 'Appearance', 'Connected apps', 'Keyboard shortcuts', 'Help'];
+const ME_CLIENT = ['My profile', 'Change password', 'Notifications and sound', 'Appearance', 'Help'];
+const ADMIN_ONLY = ['People', 'Companies', 'Workspace settings', 'Festival theme', 'Festival greetings', 'Email', 'Trash', 'Security'];
 
 const person = (role: UserRole, id = `${role}-1`): User =>
   ({ id, name: `${role} person`, jobTitle: 'Tester', company: 'piixel', role, loginId: `${role}@x.com`, active: true }) as User;
@@ -109,7 +108,7 @@ describe('the settings page', () => {
   });
 
   it('an employee opening an admin section is sent back to their profile', () => {
-    for (const id of ['people', 'companies', 'workspace', 'trash', 'export', 'security']) {
+    for (const id of ['people', 'companies', 'workspace', 'trash', 'security']) {
       cleanup();
       settingsAt('employee', `/app/settings/${id}`);
       expect(where()).toBe('/app/settings/profile');
@@ -180,7 +179,7 @@ describe('route guards', () => {
   };
 
   it.each(['employee', 'client'] as const)('%s can never open admin settings pages', (role) => {
-    for (const id of ['people', 'companies', 'workspace', 'trash', 'export', 'security']) {
+    for (const id of ['people', 'companies', 'workspace', 'trash', 'security']) {
       cleanup();
       app(`/admin/settings/${id}`, role);
       expect(screen.queryByText('admin-area')).toBeNull();

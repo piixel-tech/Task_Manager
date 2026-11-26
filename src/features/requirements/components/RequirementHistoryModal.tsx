@@ -34,7 +34,6 @@ export const RequirementHistoryModal: React.FC<{ requirement: Requirement | null
               {v.subfolder && <span className="rounded-full bg-[var(--tm-primary-soft)] px-2 py-0.5 text-[10.5px] font-bold text-[var(--tm-primary-dark)]">{v.subfolder.name}</span>}
             </div>
             <p className="text-[14px] font-bold text-[var(--tm-ink)]">{v.title}</p>
-            {v.details && <p className="mt-1 whitespace-pre-wrap break-words text-[13.5px] text-[var(--tm-ink-soft)]">{v.details}</p>}
             <Attachments files={v.attachments} />
           </li>
         ))}

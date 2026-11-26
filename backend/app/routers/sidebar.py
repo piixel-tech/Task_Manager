@@ -45,7 +45,7 @@ async def tree(user: User = Depends(get_current_user)) -> SidebarTree:
                 is_head=user.id in s.head_ids,
                 can_add_task=can(user, "task.assign", s, target_id=user.id),
                 can_add_checklist=can(user, "checklist.write", s),
-                can_edit_deliverables=can(user, "deliverable.edit", s),
+                can_edit_deliverables=can(user, "deliverable.add", s),
                 can_chat=can(user, "chat.create") and can(user, "chat.link", s),
                 can_rename=can(user, "subfolder.edit", s, siblings=siblings),
                 can_delete=can(user, "subfolder.delete", s) and len(siblings) > 1,  # a project keeps at least one

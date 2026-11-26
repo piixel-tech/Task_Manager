@@ -51,7 +51,7 @@ describe('MonthStatusBoard', () => {
   it('has a legend of every status, each with a label', () => {
     board();
     const legend = screen.getByRole('group', { name: 'Filter by status' });
-    for (const label of ['Office', 'WFH', 'Half day', 'Leave', 'Holiday', 'Weekend']) expect(within(legend).getByRole('button', { name: label })).toBeTruthy();
+    for (const label of ['Present', 'WFH', 'Half day', 'Leave', 'Holiday', 'Weekend']) expect(within(legend).getByRole('button', { name: label })).toBeTruthy();
   });
 
   it('shows the personal status as an icon + label pill, and the holiday name in its cell', () => {

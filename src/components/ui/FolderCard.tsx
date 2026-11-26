@@ -71,6 +71,6 @@ export const FolderCard: React.FC<FolderCardProps> = ({ title, subtitle, people 
       {title}
     </div>
     <div className="mt-0.5 truncate text-[12.5px] max-sm:text-[11.5px] font-semibold text-[var(--tm-ink-muted)]">{subtitle}</div>
-    {footer && <div className="mt-2 flex flex-wrap justify-center gap-x-3 gap-y-1">{footer}</div>}
+    {footer && <div className="mt-2 flex min-h-6 min-w-0 justify-center">{footer}</div>}
   </div>
 );

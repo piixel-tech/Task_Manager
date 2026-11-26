@@ -12,7 +12,9 @@ from app.schemas.activity import ActivityOut, ReactionOut
 from app.schemas.file import FileOut
 from app.services import richtext
 from app.services.checklist import delete_files
+from app.services.live import refresh
 from app.services.notify import notify
+from app.services.task_access import participant_ids
 from app.services.projects import brief, load_users, subfolders_of, unique
 
 
@@ -94,11 +96,12 @@ async def people_who_can_see(person_ids: Iterable[PydanticObjectId], sub: Subfol
     """Of these people, the active team members who can see this task (or subfolder)."""
     people = await load_users(unique(person_ids))
     siblings = await subfolders_of(sub.project_id)
+    on_task = await participant_ids(task) if task else None  # a task's mentions and notices go only to the people on it
     out = {}
     for pid, p in people.items():
         if not p.is_active:
             continue
-        seen = can(p, "task.view", sub, siblings=siblings, target_id=task.assignee_id) if task else can(p, "subfolder.view", sub, siblings=siblings)
+        seen = (pid in on_task and can(p, "task.view", sub, siblings=siblings, target_id=task.assignee_id)) if task else can(p, "subfolder.view", sub, siblings=siblings)
         if seen:
             out[pid] = p
     return out
@@ -112,6 +115,9 @@ async def tell(
     for p in people.values():
         if p.is_active:
             link = task_link(p, task.id, entry) if task else subfolder_link(p, sub, entry)
+            if task is None:  # a subfolder's own Mid-way changes are not announced: open screens just refresh
+                await refresh("midway", [p.id], subfolder_id=str(sub.id), link=link)
+                continue
             await notify([p.id], type=type, title=title, body=body[:140], link=link, actor_id=actor.id, mute_key=f"subfolder:{sub.id}")
 
 

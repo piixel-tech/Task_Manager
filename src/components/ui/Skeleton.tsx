@@ -72,3 +72,14 @@ export const SkeletonRows: React.FC<{ count?: number }> = ({ count = 5 }) => (
     ))}
   </div>
 );
+
+/** What a page shows while its code (or its first data) is on the way: a title bar and a few cards, in the page's own place. */
+export const PageSkeleton: React.FC = () => (
+  <div className="space-y-6" role="status" aria-label="Loading">
+    <div className="space-y-2.5">
+      <Skeleton className="h-8 w-56" />
+      <Skeleton className="h-4 w-80 max-w-full" />
+    </div>
+    <SkeletonGrid count={6} />
+  </div>
+);

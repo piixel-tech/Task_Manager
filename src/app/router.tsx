@@ -7,43 +7,25 @@ import { EmployeeLayout } from '../components/layout/EmployeeLayout';
 import { ClientLayout } from '../components/layout/ClientLayout';
 
 import { LoginPage } from '../features/auth/pages/LoginPage';
-import { ForgotPasswordPage } from '../features/auth/pages/ForgotPasswordPage';
-import { ResetPasswordPage } from '../features/auth/pages/ResetPasswordPage';
-import { ChangePasswordPage } from '../features/auth/pages/ChangePasswordPage';
-import { LeavePage } from '../features/auth/pages/LeavePage';
 
-import { AdminDashboardPage } from '../features/admin/pages/AdminDashboardPage';
-import { AdminUsersPage } from '../features/admin/pages/AdminUsersPage';
-import { MonthlyReportPage } from '../features/reports/pages/MonthlyReportPage';
-import { SettingsPage } from '../features/settings/SettingsPage';
-import { PersonProfilePage } from '../features/people/PersonProfilePage';
 
-import { DashboardPage } from '../features/dashboard/pages/DashboardPage';
 
-import { CalendarPage } from '../features/calendar/pages/CalendarPage';
-import { ActivityPage } from '../features/notifications/pages/ActivityPage';
-import { OfficePage } from '../features/office/pages/OfficePage';
-import { ProjectsPage } from '../features/projects/pages/ProjectsPage';
-import { ProjectDetailPage } from '../features/projects/pages/ProjectDetailPage';
-import { SubfolderPage } from '../features/projects/pages/SubfolderPage';
-import { TasksPage } from '../features/tasks/pages/TasksPage';
-import { TaskDetailPage } from '../features/tasks/pages/TaskDetailPage';
-import { LeaveRequestsPage } from '../features/leave/pages/LeaveRequestsPage';
-import { AdminLeaveRequestsPage } from '../features/leave/admin/AdminLeaveRequestsPage';
-import { ChatPage } from '../features/chat/pages/ChatPage';
-import { ProfilePage } from '../features/employee/pages/ProfilePage';
 
-import { ReviewsPage } from '../features/reviews/pages/ReviewsPage';
-import { ClientJoinPage } from '../features/client/pages/ClientJoinPage';
-import { ClientHomePage } from '../features/client/pages/ClientHomePage';
-import { ClientChatsPage, PortalEntry } from '../features/client/pages/ClientChatsPage';
-import { ClientApprovalsPage } from '../features/client/pages/ClientApprovalsPage';
-import { ClientDeliverablesPage } from '../features/client/pages/ClientDeliverablesPage';
-import { ClientRequirementsPage } from '../features/client/pages/ClientRequirementsPage';
-import { ClientMeetingsPage } from '../features/client/pages/ClientMeetingsPage';
 
 import { useAuthStore } from '../store/authStore';
+import { PageSkeleton } from '../components/ui/Skeleton';
+import { lazyPage, pages, type PageName } from './pages';
 import { homeForRole } from './roleHome';
+
+/** A standalone page (no layout around it) loaded on demand. */
+const lazyElement = (name: PageName) => {
+  const Page = React.lazy(async () => ({ default: ((await pages[name]()) as unknown as Record<string, React.ComponentType>)[name] }));
+  return (
+    <React.Suspense fallback={<PageSkeleton />}>
+      <Page />
+    </React.Suspense>
+  );
+};
 
 const RootRedirect: React.FC = () => {
   const { user, initialized, loadCurrentUser } = useAuthStore();
@@ -67,21 +49,25 @@ export const router = createBrowserRouter([
   },
   {
     path: '/forgot-password',
-    element: <ForgotPasswordPage />
+    element: lazyElement('ForgotPasswordPage')
+  },
+  {
+    path: '/join-team/:token',
+    element: lazyElement('JoinTeamPage')
   },
   {
     path: '/reset-password/:token',
-    element: <ResetPasswordPage />
+    element: lazyElement('ResetPasswordPage')
   },
   {
     path: '/join/:code',
-    element: <ClientJoinPage />
+    element: lazyElement('ClientJoinPage')
   },
   {
     path: '/change-password',
     element: (
       <AuthGuard>
-        <ChangePasswordPage />
+        {lazyElement('ChangePasswordPage')}
       </AuthGuard>
     )
   },
@@ -89,12 +75,13 @@ export const router = createBrowserRouter([
     path: '/app/leave',
     element: (
       <AuthGuard>
-        <LeavePage />
+        {lazyElement('LeavePage')}
       </AuthGuard>
     )
   },
   {
     path: '/admin',
+    HydrateFallback: PageSkeleton,
     element: (
       <AuthGuard>
         <AdminGuard>
@@ -103,83 +90,87 @@ export const router = createBrowserRouter([
       </AuthGuard>
     ),
     children: [
-      { path: 'dashboard', element: <AdminDashboardPage /> },
+      { path: 'dashboard', lazy: lazyPage('AdminDashboardPage') },
       { path: 'liveboard', element: <Navigate to="/admin/dashboard" replace /> },
       { path: 'attendance', element: <Navigate to="/admin/dashboard" replace /> },
       { path: 'workload', element: <Navigate to="/admin/dashboard" replace /> },
-      { path: 'users', element: <AdminUsersPage /> },
-      { path: 'reports', element: <MonthlyReportPage /> },
-      { path: 'projects', element: <ProjectsPage /> },
-      { path: 'projects/:id', element: <ProjectDetailPage /> },
-      { path: 'projects/:projectId/subfolders/:id', element: <SubfolderPage /> },
-      { path: 'tasks', element: <TasksPage /> },
-      { path: 'tasks/:id', element: <TaskDetailPage /> },
-      { path: 'reviews', element: <ReviewsPage /> },
+      { path: 'users', lazy: lazyPage('AdminUsersPage') },
+      { path: 'reports', lazy: lazyPage('MonthlyReportPage') },
+      { path: 'projects', lazy: lazyPage('ProjectsPage') },
+      { path: 'projects/:id', lazy: lazyPage('ProjectDetailPage') },
+      { path: 'projects/:projectId/subfolders/:id', lazy: lazyPage('SubfolderPage') },
+      { path: 'tasks', lazy: lazyPage('TasksPage') },
+      { path: 'tasks/:id', lazy: lazyPage('TaskDetailPage') },
+      { path: 'reviews', lazy: lazyPage('ReviewsPage') },
+      { path: 'daily-tasks', lazy: lazyPage('DailyTasksPage') },
       { path: 'submissions', element: <Navigate to="/admin/reviews" replace /> },
-      { path: 'calendar', element: <CalendarPage /> },
-      { path: 'calendar/:userId', element: <CalendarPage /> },
-      { path: 'leave-requests', element: <AdminLeaveRequestsPage /> },
-      { path: 'office', element: <OfficePage /> },
-      { path: 'activity', element: <ActivityPage /> },
+      { path: 'calendar', lazy: lazyPage('CalendarPage') },
+      { path: 'calendar/:userId', lazy: lazyPage('CalendarPage') },
+      { path: 'leave-requests', lazy: lazyPage('AdminLeaveRequestsPage') },
+      { path: 'office', lazy: lazyPage('OfficePage') },
+      { path: 'activity', lazy: lazyPage('ActivityPage') },
       { path: 'inbox', element: <Navigate to="../activity" replace /> },
-      { path: 'chat', element: <ChatPage /> },
-      { path: 'settings', element: <SettingsPage /> },
-      { path: 'settings/:section', element: <SettingsPage /> },
-      { path: 'people/:userId', element: <PersonProfilePage /> },
+      { path: 'chat', lazy: lazyPage('ChatPage') },
+      { path: 'settings', lazy: lazyPage('SettingsPage') },
+      { path: 'settings/:section', lazy: lazyPage('SettingsPage') },
+      { path: 'people/:userId', lazy: lazyPage('PersonProfilePage') },
       { path: 'gamification', element: <Navigate to="/admin/dashboard" replace /> },
       { path: '*', element: <Navigate to="/admin/dashboard" replace /> }
     ]
   },
   {
     path: '/app',
+    HydrateFallback: PageSkeleton,
     element: (
       <AuthGuard roles={['employee']}>
         <EmployeeLayout />
       </AuthGuard>
     ),
     children: [
-      { path: 'dashboard', element: <DashboardPage /> },
+      { path: 'dashboard', lazy: lazyPage('DashboardPage') },
       { path: 'attendance', element: <Navigate to="/app/dashboard" replace /> },
-      { path: 'reports', element: <MonthlyReportPage /> },
-      { path: 'tasks', element: <TasksPage /> },
-      { path: 'tasks/:id', element: <TaskDetailPage /> },
-      { path: 'reviews', element: <ReviewsPage /> },
-      { path: 'projects', element: <ProjectsPage /> },
-      { path: 'projects/:id', element: <ProjectDetailPage /> },
-      { path: 'projects/:projectId/subfolders/:id', element: <SubfolderPage /> },
-      { path: 'calendar', element: <CalendarPage /> },
-      { path: 'calendar/:userId', element: <CalendarPage /> },
-      { path: 'leave-requests', element: <LeaveRequestsPage /> },
-      { path: 'office', element: <OfficePage /> },
-      { path: 'activity', element: <ActivityPage /> },
+      { path: 'reports', lazy: lazyPage('MonthlyReportPage') },
+      { path: 'tasks', lazy: lazyPage('TasksPage') },
+      { path: 'tasks/:id', lazy: lazyPage('TaskDetailPage') },
+      { path: 'reviews', lazy: lazyPage('ReviewsPage') },
+      { path: 'daily-tasks', lazy: lazyPage('DailyTasksPage') },
+      { path: 'projects', lazy: lazyPage('ProjectsPage') },
+      { path: 'projects/:id', lazy: lazyPage('ProjectDetailPage') },
+      { path: 'projects/:projectId/subfolders/:id', lazy: lazyPage('SubfolderPage') },
+      { path: 'calendar', lazy: lazyPage('CalendarPage') },
+      { path: 'calendar/:userId', lazy: lazyPage('CalendarPage') },
+      { path: 'leave-requests', lazy: lazyPage('LeaveRequestsPage') },
+      { path: 'office', lazy: lazyPage('OfficePage') },
+      { path: 'activity', lazy: lazyPage('ActivityPage') },
       { path: 'inbox', element: <Navigate to="../activity" replace /> },
-      { path: 'chat', element: <ChatPage /> },
-      { path: 'profile', element: <ProfilePage /> },
-      { path: 'settings', element: <SettingsPage /> },
-      { path: 'settings/:section', element: <SettingsPage /> },
-      { path: 'people/:userId', element: <PersonProfilePage /> },
+      { path: 'chat', lazy: lazyPage('ChatPage') },
+      { path: 'profile', lazy: lazyPage('ProfilePage') },
+      { path: 'settings', lazy: lazyPage('SettingsPage') },
+      { path: 'settings/:section', lazy: lazyPage('SettingsPage') },
+      { path: 'people/:userId', lazy: lazyPage('PersonProfilePage') },
       { path: 'gamification', element: <Navigate to="/app/dashboard" replace /> },
       { path: '*', element: <Navigate to="/app/dashboard" replace /> }
     ]
   },
   {
     path: '/client',
+    HydrateFallback: PageSkeleton,
     element: (
       <AuthGuard roles={['client']}>
         <ClientLayout />
       </AuthGuard>
     ),
     children: [
-      { path: 'portal', element: <PortalEntry /> },
-      { path: 'home', element: <ClientHomePage /> },
-      { path: 'chats', element: <ClientChatsPage /> },
-      { path: 'approvals', element: <ClientApprovalsPage /> },
-      { path: 'deliverables', element: <ClientDeliverablesPage /> },
-      { path: 'requirements', element: <ClientRequirementsPage /> },
-      { path: 'meetings', element: <ClientMeetingsPage /> },
-      { path: 'settings', element: <SettingsPage /> },
-      { path: 'settings/:section', element: <SettingsPage /> },
-      { path: 'people/:userId', element: <PersonProfilePage /> },
+      { path: 'portal', lazy: lazyPage('PortalEntry') },
+      { path: 'home', lazy: lazyPage('ClientHomePage') },
+      { path: 'chats', lazy: lazyPage('ClientChatsPage') },
+      { path: 'approvals', lazy: lazyPage('ClientApprovalsPage') },
+      { path: 'deliverables', lazy: lazyPage('ClientDeliverablesPage') },
+      { path: 'requirements', lazy: lazyPage('ClientRequirementsPage') },
+      { path: 'meetings', lazy: lazyPage('ClientMeetingsPage') },
+      { path: 'settings', lazy: lazyPage('SettingsPage') },
+      { path: 'settings/:section', lazy: lazyPage('SettingsPage') },
+      { path: 'people/:userId', lazy: lazyPage('PersonProfilePage') },
       { path: '*', element: <Navigate to="/client/home" replace /> }
     ]
   },

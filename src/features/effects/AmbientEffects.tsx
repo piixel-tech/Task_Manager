@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { useFocusStore, isActive } from '../../store/useFocusStore';
 import { useMotionPrefs } from '../../components/ui/useMotionPrefs';
+import { FocusEndButton } from '../focus/FocusEndButton';
 
 /**
  * The look-only effects of the app shell:
@@ -42,6 +43,7 @@ export const AmbientEffects: React.FC = () => {
         </div>
       )}
       <div className="tm-focus-veil" aria-hidden />
+      <FocusEndButton />
     </>
   );
 };

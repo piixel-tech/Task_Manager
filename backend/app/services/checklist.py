@@ -6,11 +6,11 @@ from beanie import PydanticObjectId
 from fastapi import HTTPException, status
 
 from app.core.permissions import can
-from app.models import ChecklistItem, DeliverablePlan, File, Subfolder, User
+from app.models import ChecklistItem, DeliverablePlan, File, Requirement, Subfolder, Task, TrashItem, User
 from app.models.deliverable import LEGACY_STAGES, DeliverableItem, StageDef
 from app.schemas.file import FileOut
 from app.schemas.checklist import ChecklistFileOut, ChecklistItemOut
-from app.schemas.deliverable import MAX_COUNT, MAX_TYPES, DeliverableItemOut, DeliverablesOut, TypeSummary
+from app.schemas.deliverable import MAX_COUNT, MAX_TYPES, DeliverableItemOut, DeliverablesOut, StageOut, TypeSummary
 from app.services.projects import brief, load_users, unique
 from app.services.storage import get_storage
 
@@ -52,9 +52,30 @@ async def checklist_outs(items: list[ChecklistItem], sub: Subfolder, viewer: Use
     return out
 
 
-async def delete_files(file_ids: list[PydanticObjectId]) -> None:
+async def files_in_use(file_ids: list[PydanticObjectId], ignore_trash: PydanticObjectId | None = None) -> set[PydanticObjectId]:
+    """Which of these files something else still points at. A task made from a requirement shares the requirement's files
+    (and its links) instead of copying them, so one of the two going away must not take them with it."""
+    ids = unique(file_ids)
+    if not ids:
+        return set()
+    used: set[PydanticObjectId] = set()
+    for r in await Requirement.find({"$or": [{"attachment_ids": {"$in": ids}}, {"history.attachment_ids": {"$in": ids}}]}).to_list():
+        used.update(a for a in [*r.attachment_ids, *(x for v in r.history for x in v.attachment_ids)] if a in ids)
+    for t in await Task.find({"asset_ids": {"$in": ids}}).to_list():
+        used.update(a for a in t.asset_ids if a in ids)
+    waiting: dict = {"file_ids": {"$in": ids}}
+    if ignore_trash:
+        waiting["_id"] = {"$ne": ignore_trash}
+    for item in await TrashItem.find(waiting).to_list():
+        used.update(a for a in item.file_ids if a in ids)
+    return used
+
+
+async def delete_files(file_ids: list[PydanticObjectId], ignore_trash: PydanticObjectId | None = None) -> None:
+    """Delete the files nothing else uses."""
     storage = get_storage()
-    for f in await File.find({"_id": {"$in": unique(file_ids)}}).to_list():
+    keep = await files_in_use(file_ids, ignore_trash)
+    for f in await File.find({"_id": {"$in": [i for i in unique(file_ids) if i not in keep]}}).to_list():
         if f.storage_key:
             await storage.delete(f.storage_key)
         await f.delete()
@@ -79,16 +100,50 @@ def stages_of(sub: Subfolder) -> list[StageDef]:
     return list(sub.deliverable_stages) if sub.deliverable_stages else list(LEGACY_STAGES)
 
 
-def _done(items: list[DeliverableItem], keys: list[str]) -> int:
-    """An item is done once it reaches the last stage."""
-    return sum(1 for i in items if i.stage == keys[-1])
+def type_key(name: str) -> str:
+    return " ".join(name.split()).lower()
 
 
-def _pct(items: list[DeliverableItem], keys: list[str]) -> int:
+def type_stages_of(sub: Subfolder, type_name: str) -> list[StageDef] | None:
+    """Stages set for a whole type, if any."""
+    key = type_key(type_name)
+    return next((list(t.stages) for t in sub.deliverable_type_stages if t.type == key), None)
+
+
+def stages_for(sub: Subfolder, item: DeliverableItem) -> list[StageDef]:
+    """An item's own stages, else its type's, else the subfolder's."""
+    return list(item.stages) if item.stages else (type_stages_of(sub, item.type) or stages_of(sub))
+
+
+def default_stages(sub: Subfolder, type_name: str) -> list[StageDef]:
+    """The stages a new item of this type starts with: its type's default, else the subfolder's. The item gets its own copy."""
+    return type_stages_of(sub, type_name) or stages_of(sub)
+
+
+def first_stage(sub: Subfolder, type_name: str) -> StageDef:
+    """Where a new item of this type starts."""
+    return default_stages(sub, type_name)[0]
+
+
+def is_custom(sub: Subfolder, item: DeliverableItem) -> bool:
+    """Has this item's own copy of the stages been edited away from the default?"""
+    return bool(item.stages) and [s.model_dump() for s in item.stages] != [s.model_dump() for s in default_stages(sub, item.type)]
+
+
+def _done(items: list[DeliverableItem], sub: Subfolder) -> int:
+    """An item is done once it reaches the last of its own stages."""
+    return sum(1 for i in items if i.stage == stages_for(sub, i)[-1].key)
+
+
+def _pct(items: list[DeliverableItem], sub: Subfolder) -> int:
     if not items:
         return 0
-    top = len(keys) - 1
-    return round(100 * sum(keys.index(i.stage) if i.stage in keys else 0 for i in items) / (len(items) * top))
+    total = 0.0
+    for i in items:
+        keys = [s.key for s in stages_for(sub, i)]
+        top = len(keys) - 1
+        total += (keys.index(i.stage) / top) if top > 0 and i.stage in keys else 0
+    return round(100 * total / len(items))
 
 
 async def deliverables_out(sub: Subfolder, month: str, plan: DeliverablePlan | None, viewer: User) -> DeliverablesOut:
@@ -100,22 +155,39 @@ async def deliverables_out(sub: Subfolder, month: str, plan: DeliverablePlan | N
     for i in items:
         types.setdefault(i.type, []).append(i)
 
+    # Names for every key in play (a custom list can add keys the subfolder's own does not have), the subfolder's first.
+    labels = {s.key: s.label for s in stages}
+    for i in items:
+        for s in stages_for(sub, i):
+            labels.setdefault(s.key, s.label)
+    all_keys = list(labels)
+
     def by_stage(group: list[DeliverableItem]) -> dict[str, int]:
-        return {s: sum(1 for i in group if i.stage == s) for s in keys}
+        return {s: sum(1 for i in group if i.stage == s) for s in all_keys}
+
+    def out(lst: list[StageDef]) -> list[StageOut]:
+        return [StageOut(key=s.key, label=s.label) for s in lst]
 
     return DeliverablesOut(
         subfolder_id=sub.id,
         month=month,
         stages=keys,
-        stage_labels={s.key: s.label for s in stages},
+        stage_labels=labels,
         total=len(items),
-        done=_done(items, keys),
-        remaining=len(items) - _done(items, keys),
-        progress=_pct(items, keys),
+        done=_done(items, sub),
+        remaining=len(items) - _done(items, sub),
+        progress=_pct(items, sub),
         by_stage=by_stage(items),
         types=[
             TypeSummary(
-                type=t, total=len(g), by_stage=by_stage(g), done=_done(g, keys), remaining=len(g) - _done(g, keys), progress=_pct(g, keys)
+                type=t,
+                total=len(g),
+                by_stage=by_stage(g),
+                done=_done(g, sub),
+                remaining=len(g) - _done(g, sub),
+                progress=_pct(g, sub),
+                stages=out(type_stages_of(sub, t) or stages),
+                custom_stages=type_stages_of(sub, t) is not None,
             )
             for t, g in types.items()
         ],
@@ -126,13 +198,17 @@ async def deliverables_out(sub: Subfolder, month: str, plan: DeliverablePlan | N
                 number=i.number,
                 title=i.title,
                 stage=i.stage,
+                stages=out(stages_for(sub, i)),
+                custom_stages=is_custom(sub, i),
                 updated_by=brief(people[i.updated_by]) if i.updated_by in people else None,
                 updated_at=i.updated_at,
+                can_delete=can(viewer, "deliverable.delete", sub, creator_id=i.created_by),
             )
             for i in items
         ],
-        can_set_counts=can(viewer, "deliverable.edit", sub),
+        can_set_counts=can(viewer, "deliverable.add", sub),
         can_set_stage=can(viewer, "deliverable.stage", sub),
+        can_edit_stages=can(viewer, "deliverable.edit", sub),
     )
 
 
@@ -153,11 +229,13 @@ async def get_or_create_plan(sub_id: PydanticObjectId, month: str) -> Deliverabl
         return plan
 
 
-async def apply_counts(plan: DeliverablePlan, counts: dict[str, int], user: User, first: StageDef) -> list[str]:
+async def apply_counts(plan: DeliverablePlan, counts: dict[str, int], user: User, first: StageDef, may_remove=lambda item: True, first_of=None, stages_of_new=None) -> list[str]:
     """Grow or shrink each named type to the requested count. Returns a readable list of what changed.
 
     Growing adds the next numbers. Shrinking removes the highest numbers, but only items still in
     the first stage: work that has moved on is never deleted silently. Types not mentioned are left alone.
+    `may_remove(item)` says whether the caller may delete that item (a member only the ones they added).
+    `stages_of_new(type)` is the default stages every new item gets as its own copy.
     """
     now = datetime.now(timezone.utc)
     existing: dict[str, list[DeliverableItem]] = {}
@@ -171,22 +249,27 @@ async def apply_counts(plan: DeliverablePlan, counts: dict[str, int], user: User
         group = sorted(existing.get(name.lower(), []), key=lambda i: i.number)
         label = group[0].type if group else name  # keep the first spelling used
         have = len(group)
+        first_here = first_of(label) if first_of else first
         if n > have:
             top = group[-1].number if group else 0
             for k in range(1, n - have + 1):
                 add.append(
                     DeliverableItem(
-                        id=uuid.uuid4().hex, type=label, number=top + k, title=f"{label} {top + k}", stage=first.key, updated_by=user.id, updated_at=now
+                        id=uuid.uuid4().hex, type=label, number=top + k, title=f"{label} {top + k}", stage=first_here.key, created_by=user.id, updated_by=user.id, updated_at=now,
+                        stages=[StageDef(**s.model_dump()) for s in stages_of_new(label)] if stages_of_new else None,
                     ).model_dump()
                 )
         elif n < have:
             doomed = group[n:]
-            moved = [d.title for d in doomed if d.stage != first.key]
+            moved = [d.title for d in doomed if d.stage != first_here.key]
             if moved:
                 raise HTTPException(
                     status.HTTP_409_CONFLICT,
-                    f"Can't remove {', '.join(moved)}: already past {first.label.lower()}. Keep the count or move it back first.",
+                    f"Can't remove {', '.join(moved)}: already past {first_here.label.lower()}. Keep the count or move it back first.",
                 )
+            blocked = [d.title for d in doomed if not may_remove(d)]
+            if blocked:
+                raise HTTPException(status.HTTP_403_FORBIDDEN, "You can only remove deliverables you added. Not yours: " + ", ".join(blocked) + ".")
             drop.extend(d.id for d in doomed)
         if n != have:
             changes.append(f"{label}: {have} → {n}")
@@ -198,7 +281,7 @@ async def apply_counts(plan: DeliverablePlan, counts: dict[str, int], user: User
     return changes
 
 
-async def add_items(plan: DeliverablePlan, type_name: str, count: int, user: User, first: StageDef) -> str:
+async def add_items(plan: DeliverablePlan, type_name: str, count: int, user: User, first: StageDef, stages: list[StageDef] | None = None) -> str:
     """Append `count` items to a type (created if new), numbered after the highest existing one. Returns the type label."""
     group = [i for i in plan.items if i.type.lower() == type_name.lower()]
     label = group[0].type if group else type_name  # keep the first spelling used
@@ -210,7 +293,8 @@ async def add_items(plan: DeliverablePlan, type_name: str, count: int, user: Use
     now = datetime.now(timezone.utc)
     new = [
         DeliverableItem(
-            id=uuid.uuid4().hex, type=label, number=top + k, title=f"{label} {top + k}", stage=first.key, updated_by=user.id, updated_at=now
+            id=uuid.uuid4().hex, type=label, number=top + k, title=f"{label} {top + k}", stage=first.key, created_by=user.id, updated_by=user.id, updated_at=now,
+            stages=[StageDef(**s.model_dump()) for s in stages] if stages else None,  # its own copy: editing it never changes the default or other items
         ).model_dump()
         for k in range(1, count + 1)
     ]

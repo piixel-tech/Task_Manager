@@ -23,7 +23,7 @@ const readOpen = (): boolean => {
  * (above the page on a phone). Every tree action (create, rename, move, delete) lives in SidebarTree.
  */
 export const ProjectsPanel: React.FC = () => {
-  const { user } = useAuthStore();
+  const user = useAuthStore((s) => s.user);
   const { pathname } = useLocation();
   const [open, setOpen] = useState(readOpen);
 

@@ -25,7 +25,6 @@ export const RequirementFormModal: React.FC<Props> = ({ isOpen, onClose, project
   const confirm = useConfirm();
   const f = useFieldErrors<'title' | 'details'>();
   const [title, setTitle] = useState('');
-  const [details, setDetails] = useState('');
   const [files, setFiles] = useState<Asset[]>([]);
   const [subfolderId, setSubfolderId] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +34,6 @@ export const RequirementFormModal: React.FC<Props> = ({ isOpen, onClose, project
   useEffect(() => {
     if (!isOpen) return;
     setTitle(requirement?.title ?? '');
-    setDetails(requirement?.details ?? '');
     setFiles(requirement?.attachments ?? []);
     setSubfolderId(requirement?.subfolder?.id ?? '');
     setError(null);
@@ -59,11 +57,11 @@ export const RequirementFormModal: React.FC<Props> = ({ isOpen, onClose, project
     e.preventDefault();
     const problems: Parameters<typeof f.fail>[0] = {};
     if (!title.trim()) problems.title = 'Enter a title for the requirement';
-    if (!details.trim() && files.length === 0) problems.details = 'Write some details, or attach a file or link';
+    if (files.length === 0 && !requirement?.details.trim()) problems.details = 'Attach a file or link';
     if (Object.keys(problems).length > 0) return f.fail(problems);
     f.reset();
     setError(null);
-    const input = { title: title.trim(), details: details.trim(), attachment_ids: files.map((f) => f.id), subfolder_id: subfolderId || null };
+    const input = { title: title.trim(), details: requirement?.details ?? '', attachment_ids: files.map((f) => f.id), subfolder_id: subfolderId || null };
     const editing = !!requirement;
     const ok = await confirm({
       title: editing ? 'Save your changes?' : 'Add this requirement?',
@@ -102,23 +100,6 @@ export const RequirementFormModal: React.FC<Props> = ({ isOpen, onClose, project
           autoFocus
         />
         <FieldGroup name="details" error={f.errors.details} className="space-y-4">
-          <div>
-          <label htmlFor="req-details" className="mb-1.5 block text-[12.5px] font-bold text-[var(--tm-ink-soft)]">
-            Details
-          </label>
-          <textarea
-            id="req-details"
-            value={details}
-            rows={6}
-            maxLength={10000}
-            placeholder="Describe what is needed. You can also just attach a document."
-            onChange={(e) => {
-              setDetails(e.target.value);
-              f.clear('details');
-            }}
-            className="w-full resize-y rounded-[var(--tm-radius-md)] border border-[var(--tm-border)] bg-[var(--tm-card)] p-3 text-[14px] text-[var(--tm-ink)] outline-none focus:border-[var(--tm-primary)]"
-          />
-          </div>
           <AssetPicker
             value={files}
             onChange={(next) => {

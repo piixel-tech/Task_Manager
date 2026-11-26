@@ -139,22 +139,26 @@ def can(
         return admin or (staff and (head or target_id == user.id or creator_id == user.id or assigned_id == user.id))
     if action == "activity.post":  # a comment or a mid-way change: members, anyone on the team in an open subfolder, the task's assignee. Not view-only readers.
         return admin or (staff and (worker or target_id == user.id))
-    if action == "activity.delete":  # your own entry, or an admin
-        return admin or (staff and creator_id == user.id)
+    if action == "activity.delete":  # your own entry; the subfolder's heads and admins any
+        return admin or (staff and (head or creator_id == user.id))
     if action == "task.work":  # progress and timer: the assignee only
         return staff and target_id == user.id
     if action == "task.stop":  # stop your own running timer: always allowed
         return staff and target_id == user.id
     if action == "task.review":  # approve / request changes, only when picked as approver
         return admin or (staff and head and approver_id == user.id)
-    if action == "deliverable.edit":
+    if action == "deliverable.edit":  # the stages themselves: heads and admins
         return admin or (staff and head)
+    if action == "deliverable.add":  # set counts, add items: members (heads included) and admins. Not view-only readers.
+        return admin or (staff and member)
+    if action == "deliverable.delete":  # an item: heads and admins any, members the ones they added
+        return admin or (staff and (head or (member and creator_id == user.id)))
     if action == "deliverable.view":
         if client:
             return project is not None and user.id in (getattr(project, "client_ids", None) or [])
         return admin or visible
-    if action == "deliverable.stage":  # any member moves an item along the stages
-        return admin or worker
+    if action == "deliverable.stage":  # any member moves an item along the stages; view-only readers can't
+        return admin or (staff and member)
     if action == "checklist.view":
         return admin or visible
     if action == "checklist.write":  # add / edit own / attach
@@ -199,8 +203,12 @@ def can(
         return admin or worker
 
     # --- Everyone on the team ------------------------------------------------------
-    if action in ("status.set", "office.post", "office.view"):
+    if action in ("office.post", "office.view", "daily_tasks.view"):
         return staff
+    if action == "status.set":  # employees only: an admin has no daily status
+        return user.role == "employee"
+    if action == "status.edit":  # change anyone's daily status and login time (it is marked "edited by admin"): admins
+        return admin
     if action == "leave.request":  # ask for leave / work from home, and see and cancel your own requests: employees
         return user.role == "employee"
     if action == "leave.review":  # decide the requests sent to you: admins (the router also checks it was sent to this admin)

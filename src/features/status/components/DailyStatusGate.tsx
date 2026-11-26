@@ -2,12 +2,24 @@ import React, { useEffect, useState } from 'react';
 import { Check } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
+import { TimePicker } from '../../../components/ui/TimePicker';
 import { useAuthStore } from '../../../store/authStore';
 import { useDailyStatusStore } from '../../../store/useDailyStatusStore';
 import { socket } from '../../../services/socket';
 import { useWorkspaceStore } from '../../../store/useWorkspaceStore';
 import { dayOffOn, ymdOf } from '../../workspace/dayOff';
-import { DAY_STATUSES, type DayStatus } from '../statusMeta';
+import type { HalfOfDay } from '../../../services/http/calendarApi';
+import { DAY_STATUSES, slotText, type DayStatus } from '../statusMeta';
+
+/** From 1 pm a half day is most likely the second half (they joined after lunch). */
+const AFTER_LUNCH_HOUR = 13;
+const HALVES: { value: HalfOfDay; label: string; hint: string }[] = [
+  { value: 'first', label: 'First half', hint: 'Here in the morning, off after lunch' },
+  { value: 'second', label: 'Second half', hint: 'Joined after lunch' }
+];
+
+/** How long "Skip for now" hides the popup before it asks again. */
+const REMIND_MS = 5 * 60 * 1000;
 
 /**
  * Mount once in the app layouts. Loads today's status, asks for it with a popup
@@ -16,14 +28,17 @@ import { DAY_STATUSES, type DayStatus } from '../statusMeta';
  */
 export const DailyStatusGate: React.FC = () => {
   const user = useAuthStore((s) => s.user);
-  const { today, mineLoaded, editing, loadMine, loadOverview, setMine, closeEditor, reset } =
+  const { today, mineLoaded, editing, loadMine, loadOverview, setMine, setSlot, closeEditor, reset } =
     useDailyStatusStore();
   const isStaff = user?.role === 'admin' || user?.role === 'employee';
 
   const [choice, setChoice] = useState<DayStatus | null>(null);
+  const [half, setHalf] = useState<HalfOfDay>(() => (new Date().getHours() >= AFTER_LUNCH_HOUR ? 'second' : 'first'));
   const [saving, setSaving] = useState(false);
+  const [slotFrom, setSlotFrom] = useState('09:00');
+  const [slotTo, setSlotTo] = useState('18:00');
   const [error, setError] = useState<string | null>(null);
-  // "Skip for now" hides the first-login popup until the next page load.
+  // "Skip for now" hides the popup for REMIND_MS, then it comes back while no status is set.
   const [skipped, setSkipped] = useState(false);
 
   useEffect(() => {
@@ -36,19 +51,32 @@ export const DailyStatusGate: React.FC = () => {
     };
   }, [isStaff, loadMine, loadOverview, reset]);
 
+  // After "Skip for now", ask again every 5 minutes until a status is set.
+  useEffect(() => {
+    if (!skipped) return;
+    const t = window.setTimeout(() => setSkipped(false), REMIND_MS);
+    return () => window.clearTimeout(t);
+  }, [skipped]);
+
   // Holidays and weekly offs are not working days: nobody is asked how they are working.
   const workspace = useWorkspaceStore((s) => s.workspace);
   const offToday = !!dayOffOn(workspace, ymdOf(new Date()), user?.companyId);
-  const needsAnswer = isStaff && mineLoaded && today?.status === null && !skipped && !offToday;
-  const open = needsAnswer || editing;
+  // Admins don't set a daily status, so they are never asked.
+  const needsAnswer = user?.role === 'employee' && mineLoaded && today?.status === null && !skipped && !offToday;
+  const open = needsAnswer || (editing && user?.role !== 'admin');
 
   // Start from the current answer each time the popup opens.
   useEffect(() => {
     if (open) {
       setChoice(today?.status ?? null);
+      setHalf(today?.half ?? (new Date().getHours() >= AFTER_LUNCH_HOUR ? 'second' : 'first'));
       setError(null);
+      // The remaining hours: the half that is not leave / WFH (the afternoon after a morning off, the morning after an afternoon off).
+      const off = today?.restriction?.off_half;
+      setSlotFrom(today?.present_from ?? (off === 'second' ? '09:00' : off === 'first' ? '13:00' : '09:00'));
+      setSlotTo(today?.present_to ?? (off === 'second' ? '13:00' : '18:00'));
     }
-  }, [open, today?.status]);
+  }, [open, today?.status, today?.half, today?.restriction?.off_half, today?.present_from, today?.present_to]);
 
   if (!isStaff) return null;
 
@@ -60,9 +88,23 @@ export const DailyStatusGate: React.FC = () => {
     setSaving(true);
     setError(null);
     try {
-      await setMine(choice);
+      await setMine(choice, choice === 'half_day' ? half : undefined);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save your status');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const restriction = today?.restriction ?? null;
+  const saveSlot = async () => {
+    if (slotTo <= slotFrom) return setError('The end time must be after the start time.');
+    setSaving(true);
+    setError(null);
+    try {
+      await setSlot(slotFrom, slotTo);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save your hours');
     } finally {
       setSaving(false);
     }
@@ -123,7 +165,9 @@ export const DailyStatusGate: React.FC = () => {
               type="button"
               onClick={() => setChoice(s.value)}
               aria-pressed={selected}
-              className={`flex items-center justify-between gap-2 rounded-full px-4 py-3 text-left transition-all duration-200
+              disabled={s.value === 'present' && !!restriction}
+              title={s.value === 'present' && restriction ? restriction.message : undefined}
+              className={`flex items-center disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:translate-y-0 justify-between gap-2 rounded-full px-4 py-3 text-left transition-all duration-200
                 hover:-translate-y-px focus-visible:outline-none focus-visible:shadow-glow ${
                   selected
                     ? 'bg-[var(--tm-solid)] text-[var(--tm-solid-ink)] shadow-soft-sm'
@@ -140,6 +184,43 @@ export const DailyStatusGate: React.FC = () => {
         })}
       </div>
 
+      {restriction && (
+        <div className="mt-3 space-y-3 rounded-2xl bg-[var(--tm-card-muted)] p-4" role="group" aria-label="Present for the remaining hours">
+          <p className="text-[12.5px] font-semibold leading-snug text-[var(--tm-ink)]">{restriction.message}</p>
+          {restriction.allow_slot && (
+            <>
+              <p className="text-[11px] font-bold uppercase tracking-[0.1em] text-[var(--tm-ink-muted)]">Present for the remaining hours</p>
+              <div className="grid grid-cols-2 gap-2.5">
+                <TimePicker id="present-from" label="From" value={slotFrom} onChange={setSlotFrom} />
+                <TimePicker id="present-to" label="To" value={slotTo} onChange={setSlotTo} />
+              </div>
+              {slotText(today ?? {}) && <p className="text-[12px] text-[var(--tm-ink-muted)]">Saved: {slotText(today ?? {})}</p>}
+              <Button type="button" size="sm" onClick={() => void saveSlot()} isLoading={saving} disabled={!slotFrom || !slotTo}>
+                Save present hours
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+
+      {choice === 'half_day' && (
+        <div role="radiogroup" aria-label="Which half" className="mt-3 grid grid-cols-2 gap-2.5">
+          {HALVES.map((h) => (
+            <button
+              key={h.value}
+              type="button"
+              role="radio"
+              aria-checked={half === h.value}
+              onClick={() => setHalf(h.value)}
+              className={`rounded-2xl px-4 py-2.5 text-left transition-colors ${half === h.value ? 'bg-[var(--tm-solid)] text-[var(--tm-solid-ink)]' : 'bg-[var(--tm-card-muted)] text-[var(--tm-ink)] hover:bg-[var(--tm-bg-sunken)]'}`}
+            >
+              <span className="block text-[13px] font-bold">{h.label}</span>
+              <span className={`block text-[11.5px] ${half === h.value ? 'opacity-80' : 'text-[var(--tm-ink-muted)]'}`}>{h.hint}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {error && (
         <div className="mt-4 tm-error px-4 py-3 text-xs font-semibold">
           {error}
@@ -154,7 +235,7 @@ export const DailyStatusGate: React.FC = () => {
         >
           {editing ? 'Cancel' : 'Skip for now'}
         </button>
-        <Button onClick={save} isLoading={saving} disabled={!choice || choice === today?.status}>
+        <Button onClick={save} isLoading={saving} disabled={!choice || (choice === today?.status && (choice !== 'half_day' || half === today?.half))}>
           {editing ? 'Update status' : 'Confirm status'}
         </Button>
       </div>

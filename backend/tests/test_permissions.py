@@ -197,10 +197,14 @@ def test_checklist(who, expected):
 
 
 # --- Daily status, office board, calendars and booking -------------------------------
-@pytest.mark.parametrize("action", ["status.set", "office.post"])
 @pytest.mark.parametrize("who,expected", [(admin, True), (head_a, True), (member_a, True), (client, False)])
-def test_team_actions(action, who, expected):
-    assert can(who, action) is expected
+def test_team_actions(who, expected):
+    assert can(who, "office.post") is expected
+
+
+@pytest.mark.parametrize("who,expected", [(admin, False), (head_a, True), (member_a, True), (client, False)])
+def test_only_employees_set_a_daily_status(who, expected):
+    assert can(who, "status.set") is expected  # an admin has no daily status
 
 
 @pytest.mark.parametrize("action", ["calendar.view", "booking.create"])
@@ -229,7 +233,7 @@ def test_require_raises_403():
     with pytest.raises(HTTPException) as exc:
         require(client, "status.set")
     assert exc.value.status_code == 403
-    require(admin, "status.set")  # no error
+    require(member_a, "status.set")  # no error
 
 
 def test_head_is_per_subfolder_not_a_role():

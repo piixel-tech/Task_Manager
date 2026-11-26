@@ -224,8 +224,7 @@ async def test_subfolder_mid_way_changes(client, team):
     assert r.status_code == 201, r.text
     e = r.json()
     assert e["task_id"] is None and e["subfolder_id"] == str(team.design.id)
-    assert len(await notes("change_request", team.hana)) == 1  # the head
-    assert (await notes("change_request", team.hana))[0].link == f"/app/projects/{team.project.id}/subfolders/{team.design.id}?entry={e['id']}"
+    assert await notes("change_request", team.hana) == []  # a subfolder's own Mid-way changes are not announced
 
     # Design is private: Vic (head of Video, same project) cannot post or read here, and nor can anyone outside it
     assert (await client.post(changes(team.design), json={"kind": "change_request", "body": "<p>ok</p>"}, headers=team.vic.headers)).status_code == 403
@@ -242,6 +241,18 @@ async def test_subfolder_mid_way_changes(client, team):
     open_only = (await client.get(changes(team.design), params={"open_only": True}, headers=team.mia.headers)).json()
     assert len(open_only["items"]) == 0
     assert (await client.get(changes(team.video), headers=team.mia.headers)).status_code == 403  # per subfolder, and Video is private
+
+
+async def test_heads_delete_any_mid_way_change_members_only_their_own(client, team):
+    e = (await client.post(changes(team.design), json={"kind": "change_request", "body": "<p>Use the new logo</p>"}, headers=team.max.headers)).json()
+    mine = (await client.post(changes(team.design), json={"kind": "change_request", "body": "<p>Mine</p>"}, headers=team.mia.headers)).json()
+    listed = {i["id"]: i for i in (await client.get(changes(team.design), headers=team.mia.headers)).json()["items"]}
+    assert listed[mine["id"]]["can_delete"] is True and listed[e["id"]]["can_delete"] is False  # a member: only their own
+    assert (await client.delete(f"/activity/{e['id']}", headers=team.mia.headers)).status_code == 403
+    for who in (team.vic, team.ollie, team.cleo):  # view-only / outsiders
+        assert (await client.delete(f"/activity/{e['id']}", headers=who.headers)).status_code == 403, who
+    assert (await client.delete(f"/activity/{mine['id']}", headers=team.mia.headers)).status_code == 204
+    assert (await client.delete(f"/activity/{e['id']}", headers=team.hana.headers)).status_code == 204  # the head removes anyone's
 
 
 async def test_subfolder_changes_stay_apart_from_task_ones(client, team):
@@ -349,3 +360,17 @@ async def test_a_group_delete_leaves_tasks_alone(client, team):
     again = (await client.get(f"/tasks/{t['id']}", headers=team.mia.headers)).json()
     assert again["source"] is None  # the chat is gone, so there is nothing to jump to
     assert await ChatGroup.find_all().count() == 0
+
+
+async def test_subfolder_mid_way_changes_never_notify_while_task_activity_still_does(client, team):
+    await Notification.find_all().delete()
+    e = (await client.post(changes(team.design), json={"kind": "change_request", "body": "<p>Palette</p>"}, headers=team.max.headers)).json()
+    r = await client.post(changes(team.design), json={"kind": "change_request", "body": "<p>Agreed</p>", "parent_id": e["id"]}, headers=team.mia.headers)
+    assert r.status_code == 201
+    assert (await client.put(f"/activity/{e['id']}/resolved", json={"resolved": True}, headers=team.hana.headers)).status_code == 200
+    assert (await client.delete(f"/activity/{e['id']}", headers=team.hana.headers)).status_code == 204
+    assert await Notification.find_all().count() == 0  # new, reply, tick and delete: nothing for anyone
+    t = await make_task(client, team)  # task-level mid-way changes keep their notifications
+    await Notification.find_all().delete()
+    await post(client, team.max, t)
+    assert len(await notes("change_request", team.mia)) == 1

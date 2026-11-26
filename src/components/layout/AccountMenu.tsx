@@ -16,7 +16,8 @@ import { popoverVariants } from '../ui/motion';
 
 /** The avatar button and its menu, shared by every role's top bar. What it lists comes from `settingsMenu`, so roles never drift apart. */
 export const AccountMenu: React.FC<{ onSearch?: () => void }> = ({ onSearch }) => {
-  const { user, logout } = useAuthStore();
+  const user = useAuthStore((s) => s.user);
+  const logout = useAuthStore((s) => s.logout);
   const navigate = useNavigate();
   const { reduced } = useMotionPrefs();
   const [open, setOpen] = useState(false);
@@ -101,7 +102,7 @@ export const AccountMenu: React.FC<{ onSearch?: () => void }> = ({ onSearch }) =
                 <p className="flex items-center gap-2 px-3 pb-1 pt-1.5 text-[12px] font-semibold text-[var(--tm-ink-muted)]">
                   <Clock className="h-3.5 w-3.5" /> {formatDate(new Date().toISOString(), 'd MMM')}
                 </p>
-                {user.role !== 'client' && (
+                {user.role === 'employee' && (
                   <button
                     role="menuitem"
                     onClick={() => {

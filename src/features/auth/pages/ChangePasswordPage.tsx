@@ -1,11 +1,12 @@
+import { PasswordInput } from '../../../components/ui/PasswordInput';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Lock, ShieldAlert, CheckCircle2 } from 'lucide-react';
 import { useAuthStore } from '../../../store/authStore';
 import { Button } from '../../../components/ui/Button';
-import { Input } from '../../../components/ui/Input';
 import { Card, CardContent } from '../../../components/ui/Card';
 import { accountApi } from '../../../services/http/accountApi';
+import { homeForRole } from '../../../app/roleHome';
 
 export const ChangePasswordPage: React.FC = () => {
   const navigate = useNavigate();
@@ -36,7 +37,7 @@ export const ChangePasswordPage: React.FC = () => {
     try {
       await accountApi.changePassword(currentPassword, newPassword);
       useAuthStore.setState((s) => (s.user ? { user: { ...s.user, mustChangePassword: false } } : s));
-      navigate(user?.role === 'admin' ? '/admin/dashboard' : '/app/tasks');
+      navigate(user ? homeForRole(user.role) : '/login');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not change your password');
     } finally {
@@ -68,30 +69,27 @@ export const ChangePasswordPage: React.FC = () => {
                 </div>
               )}
 
-              <Input
+              <PasswordInput
                 label="Temporary Password"
-                type="password"
-                placeholder="The one you were given"
+                                placeholder="The one you were given"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 leftIcon={<Lock className="w-4 h-4" />}
                 required
               />
 
-              <Input
+              <PasswordInput
                 label="New Password"
-                type="password"
-                placeholder="Enter new password"
+                                placeholder="Enter new password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 leftIcon={<Lock className="w-4 h-4" />}
                 required
               />
 
-              <Input
+              <PasswordInput
                 label="Confirm New Password"
-                type="password"
-                placeholder="Re-enter new password"
+                                placeholder="Re-enter new password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 leftIcon={<Lock className="w-4 h-4" />}

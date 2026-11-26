@@ -20,11 +20,20 @@ export interface LeaveRequest {
   reason: string;
   /** The admin it was sent to. */
   admin: UserBrief;
+  /** Everyone it was sent to; any one of them can decide it. */
+  admins?: UserBrief[];
   status: LeaveStatus;
   reject_reason: string | null;
   created_at: string;
   decided_at: string | null;
   decided_by: UserBrief | null;
+  /** What it was when it was cancelled. */
+  cancelled_from?: 'pending' | 'approved' | null;
+}
+
+/** An admin a request can be sent to, with their company (the picker groups by it). */
+export interface LeaveApprover extends UserBrief {
+  company_name: string;
 }
 
 export interface LeaveRequestInput {
@@ -33,7 +42,8 @@ export interface LeaveRequestInput {
   end_date: string;
   duration: LeaveDuration;
   reason: string;
-  admin_id: string;
+  /** One or more admins; any one of them can decide. */
+  admin_ids: string[];
 }
 
 async function call<T>(fn: () => Promise<{ data: T }>, fallback: string): Promise<T> {
@@ -45,15 +55,15 @@ async function call<T>(fn: () => Promise<{ data: T }>, fallback: string): Promis
 }
 
 export const leaveApi = {
-  /** The active admins of my own company: the "send to" choices. */
-  admins: () => call<UserBrief[]>(() => api.get('/leave-requests/admins'), 'Could not load the admins'),
+  /** Every active admin, all companies, my own company first: the "send to" choices. */
+  admins: () => call<LeaveApprover[]>(() => api.get('/leave-requests/admins'), 'Could not load the admins'),
   create: (input: LeaveRequestInput) => call<LeaveRequest>(() => api.post('/leave-requests', input), 'Could not send the request'),
   /** My requests, newest first. */
   mine: () => call<LeaveRequest[]>(() => api.get('/leave-requests/mine'), 'Could not load your requests'),
   /** Admin: the requests sent to me, newest first. */
-  inbox: (filter: { status?: LeaveStatus; companyId?: string } = {}) =>
+  inbox: (filter: { status?: LeaveStatus; companyId?: string; limit?: number } = {}) =>
     call<LeaveRequest[]>(
-      () => api.get('/leave-requests', { params: { status: filter.status, company_id: filter.companyId } }),
+      () => api.get('/leave-requests', { params: { status: filter.status, company_id: filter.companyId, limit: filter.limit } }),
       'Could not load the leave requests'
     ),
   /** Admin: only the admin it was sent to, only while pending. */

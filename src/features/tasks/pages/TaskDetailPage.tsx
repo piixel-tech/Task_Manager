@@ -1,6 +1,6 @@
 import { FadeIn } from '../../../components/ui/FadeIn';
 import { InfoTile as Tile } from '../../../components/ui/InfoTile';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { CalendarClock, Eye, MessageSquare, ExternalLink, FileText, Link2, Pencil, Play, Send, Square, Trash2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/Card';
@@ -20,9 +20,9 @@ import { assetApi, taskApi, type ApiTask, type Asset } from '../../../services/h
 import { isJobCancelled } from '../../../services/jobs';
 import { reviewApi, type Review } from '../../../services/http/reviewApi';
 import { formatDate } from '../../../utils/time';
-import { formatDuration } from '../../../utils/format';
 import { isOverdue, progressTone, StatusDot } from '../components/TaskMeta';
 import { useReloadOnTimerChange } from '../components/TaskTimer';
+import { LiveTotal } from '../components/LiveTotal';
 import { useTimerStore } from '../../../store/useTimerStore';
 import { TaskFormModal } from '../components/TaskFormModal';
 import { ReviewActions } from '../../reviews/components/ReviewActions';
@@ -65,14 +65,12 @@ export const TaskDetailPage: React.FC = () => {
   const timerBusy = useTimerStore((s) => s.busy);
   const [previewing, setPreviewing] = useState<Asset | null>(null);
 
-  // Live timer display: seconds since the last fetch, added to the server total.
-  const [tick, setTick] = useState(0);
-  const fetchedAt = useRef(Date.now());
+  // Live timer display: seconds since the last fetch, added to the server total (by <LiveTotal>, so this page does not tick).
+  const [fetchedAt, setFetchedAt] = useState(() => Date.now());
 
   const apply = useCallback((t: ApiTask) => {
     setTask(t);
-    fetchedAt.current = Date.now();
-    setTick(0);
+    setFetchedAt(Date.now());
   }, []);
 
   const load = useCallback(async () => {
@@ -107,17 +105,12 @@ export const TaskDetailPage: React.FC = () => {
 
   useReloadOnTimerChange(load);
 
-  useEffect(() => {
-    if (!task?.timer_running) return;
-    const timer = setInterval(() => setTick(Math.floor((Date.now() - fetchedAt.current) / 1000)), 1000);
-    return () => clearInterval(timer);
-  }, [task?.timer_running]);
-
   if (loading) return <SkeletonGrid count={2} />;
   if (!task) {
+    const noAccess = !!error?.startsWith('Only people on this task');
     return (
       <EmptyState
-        title="Task unavailable"
+        title={noAccess ? 'Private task' : 'Task unavailable'}
         description={error ?? 'This task does not exist or you do not have access to it.'}
         actionLabel="Back to tasks"
         onAction={() => navigate(`${prefix}/tasks`)}
@@ -127,7 +120,6 @@ export const TaskDetailPage: React.FC = () => {
 
   const overdue = isOverdue(task);
   const progress = STATUS_PROGRESS[task.status];
-  const totalSeconds = task.total_seconds + (task.timer_running ? tick : 0);
 
   // Play / pause go through the shared timer (one running timer per person, toast on a switch); this page refreshes after.
   const startTimer = () => useTimerStore.getState().play(task);
@@ -360,7 +352,7 @@ export const TaskDetailPage: React.FC = () => {
           <div className="space-y-2.5">
             <div className="flex items-center gap-2">
               <StatusDot running={task.timer_running} />
-              <span className="text-xl font-black tabular-nums">{formatDuration(totalSeconds)}</span>
+              <span className="text-xl font-black tabular-nums"><LiveTotal base={task.total_seconds} running={!!task.timer_running} since={fetchedAt} /></span>
             </div>
             {task.can_work &&
               (task.timer_running ? (
@@ -394,6 +386,15 @@ export const TaskDetailPage: React.FC = () => {
                 <RichText html={task.description} className="text-[var(--tm-ink-soft)]" />
               ) : (
                 <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-[var(--tm-ink-soft)]">{task.description}</p>
+              )}
+              {task.requirement && (
+                <button
+                  type="button"
+                  onClick={() => navigate(`${prefix}/projects/${task.requirement!.project_id}?tab=requirements`)}
+                  className="mt-3 mr-2 inline-flex max-w-full items-center gap-1.5 rounded-full bg-[var(--tm-primary-soft)] px-3 py-1 text-[12px] font-bold text-[var(--tm-primary-dark)] hover:underline"
+                >
+                  <FileText className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">From requirement: {task.requirement.title}</span>
+                </button>
               )}
               {task.source && (
                 <button

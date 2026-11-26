@@ -1,3 +1,4 @@
+import { PasswordInput } from '../../../components/ui/PasswordInput';
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { AlertCircle, Building2, LogOut, MessageSquare } from 'lucide-react';
@@ -147,10 +148,9 @@ export const ClientJoinPage: React.FC = () => {
             <form noValidate onSubmit={mode === 'signup' ? signup : logIn} className="space-y-4">
               {mode === 'signup' && <Input label="Your name" autoComplete="name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} required />}
               <Input label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-              <Input
+              <PasswordInput
                 label="Password"
-                type="password"
-                autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                                autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                 helperText={mode === 'signup' ? 'At least 8 characters.' : undefined}
                 minLength={mode === 'signup' ? 8 : undefined}
                 value={password}

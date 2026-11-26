@@ -219,6 +219,13 @@ html[data-hints='off'] [data-hint] {
   animation: fadeIn var(--tm-dur) var(--tm-ease) forwards;
 }
 
+/* Rows of a long list (over ~50): the browser skips layout and paint for the ones off screen. `auto` remembers each row's real height
+   once it has been shown, so the scrollbar does not jump. */
+@utility tm-cv {
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--tm-cv-h, 72px);
+}
+
 /* ==========================================================================
    Glass — overlays only: sidebar, top bar, modals, popovers, dropdowns, toasts.
    Task lists, tables and cards stay solid for readability.

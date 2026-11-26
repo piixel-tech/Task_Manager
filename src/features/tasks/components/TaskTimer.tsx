@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { Pause, Play } from 'lucide-react';
 import type { ApiTask } from '../../../services/http/taskApi';
 import { useAuthStore } from '../../../store/authStore';
 import { ensureTimerLoaded as ensureLoaded, useTimerStore } from '../../../store/useTimerStore';
 import { formatDuration } from '../../../utils/format';
+import { useNow } from '../../../hooks/useNow';
 import { StatusDot } from './TaskMeta';
 
 /** Fetch a list again whenever the person's timer changes (played, paused, switched, or changed in another tab). */
@@ -38,13 +39,7 @@ export function useTaskTimer(task: ApiTask) {
   const running = own ? own.state === 'running' && here : task.timer_running;
   const paused = !!own && own.state === 'paused' && here;
 
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!running) return;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [running]);
+  const now = useNow(!!running); // one shared clock; only running timers subscribe
 
   // When the list answer arrived (for tasks the store does not cover).
   const listAnchor = useMemo(() => Date.now(), [task.id, task.total_seconds, task.timer_running]);

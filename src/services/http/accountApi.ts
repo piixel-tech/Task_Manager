@@ -25,7 +25,7 @@ export type Palette = BuiltInPalette | `custom:${string}`;
 export const coercePalette = (p: unknown): Palette =>
   (PALETTES as readonly unknown[]).includes(p) || (typeof p === 'string' && /^custom:[0-9a-f]{12,32}$/.test(p)) ? (p as Palette) : 'purple';
 
-export const ALERT_SOUNDS = ['chime', 'ding', 'pop', 'bell', 'drop', 'soft'] as const;
+export const ALERT_SOUNDS = ['chime', 'ding', 'pop', 'bell', 'drop', 'soft', 'marimba', 'woodtap', 'glass', 'harp', 'bubble', 'dewdrop', 'crystal', 'softpop'] as const;
 export type AlertSound = (typeof ALERT_SOUNDS)[number];
 
 /** The dashboard greeting choice: the greeting always uses the real name; this only switches the daily friendly opener on or off. */
@@ -64,9 +64,9 @@ export const DEFAULT_SETTINGS: UserSettings = {
   palette: 'purple',
   density: 'comfortable',
   sound: true,
-  alert_sound: 'chime',
+  alert_sound: 'soft',
   alert_sound_important: 'bell',
-  alert_volume: 70,
+  alert_volume: 80,
   alert_muted: false,
   desktop_popups: false,
   hints: true,

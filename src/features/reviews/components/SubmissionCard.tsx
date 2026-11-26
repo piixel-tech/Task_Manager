@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check } from 'lucide-react';
+import { Check, Trash2 } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
 import type { Review } from '../../../services/http/reviewApi';
 import { formatDate } from '../../../utils/time';
@@ -39,7 +39,9 @@ export const SubmissionCard: React.FC<{
   onOpen: () => void;
   /** "Fix & resubmit": opens the submit form for this task. */
   onResubmit?: () => void;
-}> = ({ review: r, onOpen, onResubmit }) => {
+  /** Take it off my list (the task and its history stay). */
+  onRemove?: () => void;
+}> = ({ review: r, onOpen, onResubmit, onRemove }) => {
   const sentBack = r.decision === 'changes_requested';
   return (
     <article className={`rounded-2xl bg-[var(--tm-card)] p-4 shadow-soft-xs ${sentBack ? 'border-2 border-[var(--tm-danger)]' : 'border border-[var(--tm-border)]/60'}`}>
@@ -66,7 +68,12 @@ export const SubmissionCard: React.FC<{
         <div className="mt-3 space-y-2.5">
           <SubmissionTracker decision={r.decision} />
           <p className="text-[12.5px] text-[var(--tm-ink-muted)]">
-            {r.decision === 'approved' ? (
+            {r.decision === 'approved' && r.no_review ? (
+              <>
+                Completed without review
+                {r.decided_at && ` · ${formatDate(r.decided_at, 'MMM d, h:mm a')}`}
+              </>
+            ) : r.decision === 'approved' ? (
               <>
                 Approved by <strong className="text-[var(--tm-ink)]">{r.decided_by?.name ?? 'someone'}</strong>
                 {r.decided_at && ` · ${formatDate(r.decided_at, 'MMM d, h:mm a')}`}
@@ -87,6 +94,11 @@ export const SubmissionCard: React.FC<{
       )}
 
       <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+        {onRemove && (
+          <Button size="sm" variant="ghost" onClick={onRemove} leftIcon={<Trash2 className="h-4 w-4" />} className="mr-auto">
+            Remove
+          </Button>
+        )}
         <Button size="sm" variant="ghost" onClick={onOpen}>
           Open
         </Button>

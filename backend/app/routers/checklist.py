@@ -8,30 +8,22 @@ from app.core.permissions import can, require
 from app.models import ChecklistItem, File, Subfolder, User
 from app.schemas.checklist import AttachBody, ChecklistItemCreate, ChecklistItemOut, ChecklistItemUpdate, ChecklistOut
 from app.services.checklist import checklist_outs, delete_files, team_of
-from app.services.projects import get_subfolder_or_404, notify_people, subfolders_of, unique
+from app.services.live import refresh
+from app.services.projects import get_subfolder_or_404, subfolders_of, unique
 from app.services.tasks import check_assets
 
 router = APIRouter(tags=["checklist"])
 
 
-async def _ping(sub: Subfolder, user: User, body: str) -> None:
-    """Tell the subfolder's team (not the actor) about a change."""
-    await notify_people(
-        team_of(sub),
-        type="checklist_updated",
-        title=f"Checklist: {sub.name}",
-        body=body,
-        project_id=sub.project_id,
-        subfolder_id=sub.id,
-        actor=user,
-        tab="checklist",
-    )
+async def _live(sub: Subfolder, user: User) -> None:
+    """Open Essentials screens of the team refresh. No notification: these changes are not announced."""
+    await refresh("checklist", team_of(sub), actor_id=user.id, subfolder_id=str(sub.id))
 
 
 async def _item_and_sub(item_id: PydanticObjectId) -> tuple[ChecklistItem, Subfolder]:
     item = await ChecklistItem.get(item_id)
     if item is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Checklist item not found")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Essentials item not found")
     return item, await get_subfolder_or_404(item.subfolder_id)
 
 
@@ -59,7 +51,7 @@ async def add_item(subfolder_id: PydanticObjectId, body: ChecklistItemCreate, us
     await check_assets(body.attachment_ids, user)
     item = ChecklistItem(subfolder_id=sub.id, text=body.text, created_by=user.id, attachment_ids=unique(body.attachment_ids))
     await item.insert()
-    await _ping(sub, user, f"{user.name} added “{item.text}”.")
+    await _live(sub, user)
     return await _one(item.id, sub, user)
 
 
@@ -72,7 +64,7 @@ async def edit_item(item_id: PydanticObjectId, body: ChecklistItemUpdate, user: 
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You can only edit your own items")
     if body.text != item.text:
         await ChecklistItem.find({"_id": item.id}).update({"$set": {"text": body.text, "updated_at": datetime.now(timezone.utc)}})
-        await _ping(sub, user, f"{user.name} edited “{item.text}” to “{body.text}”.")
+        await _live(sub, user)
     return await _one(item.id, sub, user)
 
 
@@ -83,7 +75,7 @@ async def toggle_pin(item_id: PydanticObjectId, user: User = Depends(get_current
     require(user, "checklist.write", sub)
     pinned = not item.pinned
     await ChecklistItem.find({"_id": item.id}).update({"$set": {"pinned": pinned}})
-    await _ping(sub, user, f"{user.name} {'pinned' if pinned else 'unpinned'} “{item.text}”.")
+    await _live(sub, user)
     return await _one(item.id, sub, user)
 
 
@@ -96,7 +88,7 @@ async def attach(item_id: PydanticObjectId, body: AttachBody, user: User = Depen
     await check_assets(new, user)
     if new:
         await ChecklistItem.find({"_id": item.id}).update({"$push": {"attachment_ids": {"$each": new}}})
-        await _ping(sub, user, f"{user.name} attached {len(new)} to “{item.text}”.")
+        await _live(sub, user)
     return await _one(item.id, sub, user)
 
 
@@ -112,7 +104,7 @@ async def detach(item_id: PydanticObjectId, file_id: PydanticObjectId, user: Use
         require(user, "deliverable.edit", sub)
     await ChecklistItem.find({"_id": item.id}).update({"$pull": {"attachment_ids": file_id}})
     await delete_files([file_id])
-    await _ping(sub, user, f"{user.name} removed an attachment from “{item.text}”.")
+    await _live(sub, user)
     return await _one(item.id, sub, user)
 
 
@@ -125,4 +117,4 @@ async def delete_item(item_id: PydanticObjectId, user: User = Depends(get_curren
         require(user, "deliverable.edit", sub)
     await delete_files(item.attachment_ids)
     await item.delete()
-    await _ping(sub, user, f"{user.name} deleted “{item.text}”.")
+    await _live(sub, user)

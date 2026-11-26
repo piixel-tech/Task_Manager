@@ -11,6 +11,7 @@ from app.models.email import EmailLog, EmailSender
 from app.models.password_reset import PasswordReset, ResetAttempt
 from app.models.integration import ExternalEvent, IntegrationConnection, IntegrationLink
 from app.models.invite import Invite
+from app.models.team_invite import TeamInvite
 from app.models.leave_request import LeaveRequest
 from app.models.monthly_report import MonthlyReport
 from app.models.notification import Notification
@@ -43,6 +44,7 @@ __all__ = [
     "IntegrationConnection",
     "IntegrationLink",
     "Invite",
+    "TeamInvite",
     "LeaveRequest",
     "MonthlyReport",
     "Notification",

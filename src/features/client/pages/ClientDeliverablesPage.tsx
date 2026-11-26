@@ -39,7 +39,7 @@ export const ClientDeliverablesPage: React.FC = () => {
   }, [load]);
 
   // The team moving an item along arrives live.
-  useEffect(() => socket.on('notification', (n: { type?: string }) => n?.type === 'deliverables_updated' && load()), [load]);
+  useEffect(() => socket.on('subfolder:changed', (n: { area?: string }) => n?.area === 'deliverables' && load()), [load]);
 
   return (
     <>

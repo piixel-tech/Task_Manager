@@ -21,6 +21,7 @@ class UserOut(BaseModel):
     birth_year: int | None = None  # only ever returned to the person themselves and to admins
     joined_on: str = ""  # empty = the day the account was made
     must_change_password: bool = False
+    external_email: bool = False
     settings: UserSettings = Field(default_factory=UserSettings)
     is_active: bool
     focus_until: datetime | None = None

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CheckCheck, ChevronDown, ClipboardCheck, Clock, Hourglass, RotateCcw, Send, ThumbsUp, Timer } from 'lucide-react';
+import { CheckCheck, ChevronDown, ClipboardCheck, Clock, Hourglass, RotateCcw, Send, ThumbsUp, Timer, Trash2 } from 'lucide-react';
 import { StatCard } from '../../../components/ui/StatCard';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
@@ -11,7 +11,7 @@ import { SkeletonGrid } from '../../../components/ui/Skeleton';
 import { useConfirm } from '../../../hooks/useConfirm';
 import { useAuthStore } from '../../../store/authStore';
 import { socket } from '../../../services/socket';
-import { reviewApi, type Review } from '../../../services/http/reviewApi';
+import { reviewApi, type Review, type ReviewScope } from '../../../services/http/reviewApi';
 import { taskApi, type ApiTask } from '../../../services/http/taskApi';
 import { FilterChips } from '../../tasks/components/TaskFilters';
 import { SubmitReviewModal } from '../components/SubmitReviewModal';
@@ -79,12 +79,11 @@ export const ReviewsPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [tab, setTab] = useState<'pending' | 'decided'>('pending');
-  const [mineTab, setMineTab] = useState<'open' | 'approved'>('open');
   const [quick, setQuick] = useState<Quick>('');
   const [person, setPerson] = useState('');
   const [project, setProject] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [folded, setFolded] = useState<Set<string>>(new Set());
+  const [folded, setFolded] = useState<Set<string>>(new Set(['completed'])); // "Completed" in My submissions starts closed
   const [resubmitting, setResubmitting] = useState<ApiTask | null>(null);
 
   const load = useCallback(async () => {
@@ -155,6 +154,35 @@ export const ReviewsPage: React.FC = () => {
     if (ok) load();
   };
 
+  /** Take one item off my list. Only the list changes: the task and its review history stay. */
+  const removeOne = async (r: Review, scope: ReviewScope) => {
+    const ok = await confirm({
+      title: 'Remove from your list?',
+      message: `“${r.task_title}” disappears from this list only. The task and its review history are not deleted.`,
+      confirmLabel: 'Remove',
+      danger: true,
+      action: () => reviewApi.hide(r.id, scope),
+      successTitle: 'Removed from your list'
+    });
+    if (ok) load();
+  };
+  const clearAll = async (scope: ReviewScope) => {
+    const ok = await confirm({
+      title: 'Clear all finished items?',
+      message: 'They disappear from this list only. Tasks and their review history are not deleted, and items still waiting are kept.',
+      confirmLabel: 'Clear all',
+      danger: true,
+      action: () => reviewApi.clearFinished(scope),
+      successTitle: 'List cleared'
+    });
+    if (ok) load();
+  };
+  const ClearAll: React.FC<{ scope: ReviewScope }> = ({ scope }) => (
+    <Button size="sm" variant="ghost" className="ml-auto" onClick={() => void clearAll(scope)} leftIcon={<Trash2 className="h-4 w-4" />}>
+      Clear all
+    </Button>
+  );
+
   const chips = [
     quick && { key: 'quick', label: QUICK_LABEL[quick], onRemove: () => setQuick('') },
     person && { key: 'person', label: persons.find((p) => p.value === person)?.label ?? person, onRemove: () => setPerson('') },
@@ -177,6 +205,7 @@ export const ReviewsPage: React.FC = () => {
                 onCheck={() => setPicked((p) => toggle(p, r.id))}
                 onOpen={() => open(r.task_id)}
                 onDone={load}
+                onRemove={() => void removeOne(r, 'inbox')}
               />
             ))}
         </div>
@@ -211,6 +240,7 @@ export const ReviewsPage: React.FC = () => {
           />
           <FilterPill label="Person" value={person} onChange={setPerson} options={[{ value: '', label: 'Everyone' }, ...persons]} />
           <FilterPill label="Project" value={project} onChange={setProject} options={[{ value: '', label: 'All projects' }, ...projects]} />
+          {tab === 'decided' && reviews.some((r) => r.decision !== 'pending') && <ClearAll scope="inbox" />}
         </div>
         <FilterChips chips={chips} />
 
@@ -250,7 +280,7 @@ export const ReviewsPage: React.FC = () => {
         ) : (
           <div className="space-y-2.5">
             {shown.map((r) => (
-              <ReviewCard key={r.id} review={r} selectable={false} checked={false} onCheck={() => undefined} onOpen={() => open(r.task_id)} onDone={load} />
+              <ReviewCard key={r.id} review={r} selectable={false} checked={false} onCheck={() => undefined} onOpen={() => open(r.task_id)} onDone={load} onRemove={() => void removeOne(r, 'inbox')} />
             ))}
           </div>
         )}
@@ -259,25 +289,31 @@ export const ReviewsPage: React.FC = () => {
   };
 
   const renderMine = () => {
-    const changes = latest.filter((r) => r.decision === 'changes_requested');
-    const waiting = latest.filter((r) => r.decision === 'pending');
-    const approved = latest.filter((r) => r.decision === 'approved');
+    const visible = latest.filter((r) => !r.hidden_in_mine);
+    // Under review: sent back first (it needs me), then the ones waiting on a head. Completed: approved, or done without review.
+    const under = [...visible.filter((r) => r.decision === 'changes_requested'), ...visible.filter((r) => r.decision === 'pending')];
+    const completed = visible.filter((r) => r.decision === 'approved');
     const card = (r: Review) => (
       <SubmissionCard
         key={r.id}
         review={r}
         onOpen={() => open(r.task_id)}
         onResubmit={myTasks.get(r.task_id) ? () => setResubmitting(myTasks.get(r.task_id)!) : undefined}
+        onRemove={() => void removeOne(r, 'mine')}
       />
     );
-    const group = (id: string, label: string, dot: string, list: Review[]) =>
+    const group = (id: string, label: string, dot: string, list: Review[], action?: React.ReactNode) =>
       list.length === 0 ? null : (
         <div key={id} className="space-y-2.5">
-          <GroupHeader label={label} count={list.length} dot={dot} folded={folded.has(id)} onToggle={() => setFolded((f) => toggle(f, id))} />
+          <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <GroupHeader label={label} count={list.length} dot={dot} folded={folded.has(id)} onToggle={() => setFolded((f) => toggle(f, id))} />
+            </div>
+            {action}
+          </div>
           {!folded.has(id) && list.map(card)}
         </div>
       );
-    const none = mineTab === 'open' ? changes.length + waiting.length === 0 : approved.length === 0;
     return (
       <>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -289,45 +325,28 @@ export const ReviewsPage: React.FC = () => {
             hint="Sent back to you"
             className={mineStats.changes > 0 ? 'bg-[var(--tm-danger-bg)]!' : ''}
             valueClassName={mineStats.changes > 0 ? 'text-[var(--tm-danger)]' : undefined}
-            onClick={() => setMineTab('open')}
           />
-          <StatCard label="Waiting for review" value={mineStats.waiting} icon={<Timer className="h-5 w-5" />} tone="warn" hint="With a head right now" onClick={() => setMineTab('open')} />
-          <StatCard label="Submitted" value={mineStats.submitted} icon={<Send className="h-5 w-5" />} tone="neutral" hint="Handed in this month" onClick={() => setMineTab('open')} />
-          <StatCard label="Approved this month" value={mineStats.approvedMonth} icon={<CheckCheck className="h-5 w-5" />} tone="ok" hint="Signed off" onClick={() => setMineTab('approved')} />
+          <StatCard label="Waiting for review" value={mineStats.waiting} icon={<Timer className="h-5 w-5" />} tone="warn" hint="With a head right now" />
+          <StatCard label="Submitted" value={mineStats.submitted} icon={<Send className="h-5 w-5" />} tone="neutral" hint="Handed in this month" />
+          <StatCard label="Approved this month" value={mineStats.approvedMonth} icon={<CheckCheck className="h-5 w-5" />} tone="ok" hint="Signed off" />
         </div>
 
-        <div className="flex">
-          <PillTabs
-            activeTab={mineTab}
-            onChange={(t) => setMineTab(t as 'open' | 'approved')}
-            tabs={[
-              { id: 'open', label: 'Open', count: changes.length + waiting.length },
-              { id: 'approved', label: 'Approved', count: approved.length }
-            ]}
-            showZero
-          />
-        </div>
-
-        {none ? (
+        {under.length + completed.length === 0 ? (
           <Card className="flex flex-col items-center px-6 py-14 text-center">
             <span className="grid h-14 w-14 place-items-center rounded-full bg-[var(--tm-primary-soft)] text-[var(--tm-primary-dark)]">
               <Clock className="h-6 w-6" strokeWidth={1.75} />
             </span>
-            <p className="mt-4 text-[16px] font-bold text-[var(--tm-ink)]">{mineTab === 'open' ? 'Nothing waiting on anyone' : 'Nothing approved yet'}</p>
-            <p className="mt-1 max-w-sm text-[13px] text-[var(--tm-ink-muted)]">
-              {mineTab === 'open' ? 'Work you hand in for review shows up here, with where it stands.' : 'Approved submissions appear here.'}
-            </p>
+            <p className="mt-4 text-[16px] font-bold text-[var(--tm-ink)]">Nothing waiting on anyone</p>
+            <p className="mt-1 max-w-sm text-[13px] text-[var(--tm-ink-muted)]">Work you hand in for review shows up here, with where it stands.</p>
             <Button className="mt-5" onClick={() => navigate(`${prefix}/tasks`)}>
               Go to My tasks
             </Button>
           </Card>
-        ) : mineTab === 'open' ? (
-          <div className="space-y-5">
-            {group('changes', 'Changes requested', 'var(--tp-red)', changes)}
-            {group('waiting', 'Waiting for review', 'var(--tm-warning)', waiting)}
-          </div>
         ) : (
-          <div className="space-y-5">{group('approved', 'Approved', 'var(--tm-success)', approved)}</div>
+          <div className="space-y-5">
+            {group('under', 'Under review', 'var(--tm-warning)', under)}
+            {group('completed', 'Completed', 'var(--tm-success)', completed, <ClearAll scope="mine" />)}
+          </div>
         )}
       </>
     );

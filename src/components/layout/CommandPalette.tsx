@@ -69,7 +69,7 @@ const teamPages = (prefix: string, isAdmin: boolean): Result[] =>
  * existing services and navigates — it never mutates anything.
  */
 export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose }) => {
-  const { user } = useAuthStore();
+  const user = useAuthStore((s) => s.user);
   const navigate = useNavigate();
   const { reduced } = useMotionPrefs();
   const [query, setQuery] = useState('');
@@ -216,7 +216,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
             animate="show"
             exit="exit"
             onClick={onClose}
-            className="absolute inset-0 bg-[var(--tm-scrim)] backdrop-blur-[6px]"
+            className="absolute inset-0 bg-[var(--tm-scrim)] backdrop-blur-[4px]"
           />
 
           <motion.div

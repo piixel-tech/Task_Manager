@@ -1,4 +1,4 @@
-import { CheckCircle2, Clock, Home, PartyPopper, Plane, type LucideIcon } from 'lucide-react';
+import { CheckCircle2, Clock, Home, PartyPopper, Plane, UserX, type LucideIcon } from 'lucide-react';
 import type { DayStatus } from '../status/statusMeta';
 
 /** The kinds of day the calendar shows. */
@@ -26,16 +26,17 @@ const meta = (kind: DayKind, label: string, long: string, icon: LucideIcon): Day
 });
 
 export const KIND_META: Record<DayKind, DayKindMeta> = {
-  present: meta('present', 'Office', 'In the office', CheckCircle2),
+  present: meta('present', 'Present', 'Present', CheckCircle2),
   wfh: meta('wfh', 'WFH', 'Working from home', Home),
   half_day: meta('half_day', 'Half day', 'Half day', Clock),
   leave: meta('leave', 'Leave', 'On leave', Plane),
+  absent: meta('absent', 'Absent', 'Absent: no status was set', UserX),
   holiday: meta('holiday', 'Holiday', 'Holiday', PartyPopper),
   weekend: meta('weekend', 'Weekend', 'Weekly off', Clock)
 };
 
 /** Person statuses in the order they are listed. */
-export const PERSON_KINDS: DayStatus[] = ['present', 'wfh', 'half_day', 'leave'];
+export const PERSON_KINDS: DayStatus[] = ['present', 'wfh', 'half_day', 'leave', 'absent'];
 
 /** The legend, in order. */
-export const LEGEND_KINDS: DayKind[] = ['present', 'wfh', 'half_day', 'leave', 'holiday', 'weekend'];
+export const LEGEND_KINDS: DayKind[] = ['present', 'wfh', 'half_day', 'leave', 'absent', 'holiday', 'weekend'];

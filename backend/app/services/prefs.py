@@ -41,15 +41,18 @@ def clean_stored(settings):
     return settings
 
 
+AlertSoundName = Literal["chime", "ding", "pop", "bell", "drop", "soft", "marimba", "woodtap", "glass", "harp", "bubble", "dewdrop", "crystal", "softpop"]  # the files in public/sounds
+
+
 class UserSettings(BaseModel):
     theme: Literal["light", "dark", "system"] = "light"  # light / dark mode (light unless the person picks otherwise)
     palette: str = "purple"  # colour theme: a built-in name, or "custom:<id>"
     density: Literal["comfortable", "compact"] = "comfortable"
     sound: bool = True
     # Notification alerts: which sound, how loud (0-100), muted, and OS popups when the tab is hidden.
-    alert_sound: Literal["chime", "ding", "pop", "bell", "drop", "soft"] = "chime"
-    alert_sound_important: Literal["chime", "ding", "pop", "bell", "drop", "soft"] = "bell"
-    alert_volume: int = Field(default=70, ge=0, le=100)
+    alert_sound: AlertSoundName = "soft"
+    alert_sound_important: AlertSoundName = "bell"
+    alert_volume: int = Field(default=80, ge=0, le=100)
     alert_muted: bool = False
     desktop_popups: bool = False
     notif_prefs: NotifPrefs = NotifPrefs()

@@ -1,12 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion, Reorder, useDragControls } from 'motion/react';
-import { AlertTriangle, Check, ChevronDown, GripVertical, Layers, ListOrdered, Plus, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { Check, ChevronDown, GripVertical, Layers, ListOrdered, Plus, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '../../../components/ui/Card';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { InfoTip } from '../../../components/ui/InfoTip';
 import { Modal } from '../../../components/ui/Modal';
-import { Select } from '../../../components/ui/Select';
 import { ProgressBar } from '../../../components/ui/ProgressRing';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { ZigzagTimeline } from '../../../components/ui/ZigzagTimeline';
@@ -22,56 +21,78 @@ import {
   deliverableApi,
   type DeliverableItem,
   type Deliverables,
-  type Stage
+  type Stage,
+  type StagesUsage
 } from '../../../services/http/deliverableApi';
 import { formatDate } from '../../../utils/time';
 import { FadeIn } from '../../../components/ui/FadeIn';
 
-/** Where an item is along the stages: done stages get a green tick, the current one is highlighted, the rest are grey. */
-export const StageStepper: React.FC<{ stages: Stage[]; stage: Stage; labels: Record<Stage, string> }> = ({ stages, stage, labels }) => {
+/**
+ * Where an item is along the stages, as one tracker: done = filled check, current = ring marked "Now", upcoming = grey outline.
+ * Every stage is named under its dot. Many stages wrap onto the next line, never a horizontal scrollbar. With `onPick` the dots are
+ * buttons that set the stage; without it they are plain markers.
+ */
+export const StageStepper: React.FC<{
+  stages: Stage[];
+  stage: Stage;
+  labels: Record<Stage, string>;
+  onPick?: (stage: Stage) => void;
+  disabled?: boolean;
+}> = ({ stages, stage, labels, onPick, disabled }) => {
   const current = stages.indexOf(stage);
   const finished = current === stages.length - 1; // the last stage is the finish line: tick it too
   return (
-    <div className="overflow-x-auto">
-      <ol className="flex min-w-[520px] items-start" aria-label={`Stage: ${labels[stage]}`}>
-        {stages.map((s, idx) => {
-          const state = idx < current || (idx === current && finished) ? 'done' : idx === current ? 'current' : 'todo';
-          return (
-            <li key={s} className="relative flex flex-1 flex-col items-center gap-1.5" aria-current={state === 'current' ? 'step' : undefined}>
-              {idx > 0 && (
-                <span
-                  aria-hidden
-                  className={`absolute right-1/2 top-[11px] h-0.5 w-full ${idx <= current ? 'bg-[var(--tm-success)]' : 'bg-[var(--tm-border)]'}`}
-                />
-              )}
-              <span
-                className={`relative z-10 grid h-6 w-6 place-items-center rounded-full text-[11px] font-bold ${
-                  state === 'done'
-                    ? 'bg-[var(--tm-success)] text-[var(--tm-on-primary)]'
-                    : state === 'current'
-                      ? 'bg-[var(--tm-primary)] text-[var(--tm-on-primary)] ring-4 ring-[var(--tm-primary-soft)]'
-                      : 'bg-[var(--tm-bg-sunken)] text-[var(--tm-ink-muted)]'
-                }`}
+    <ol className="flex flex-wrap gap-y-4" aria-label={`Stage: ${labels[stage]}`}>
+      {stages.map((s, idx) => {
+        const state = idx < current || (idx === current && finished) ? 'done' : idx === current ? 'current' : 'todo';
+        const dot = (
+          <span
+            className={`relative z-10 grid h-6 w-6 place-items-center rounded-full text-[11px] font-bold transition-colors ${
+              state === 'done'
+                ? 'bg-[var(--tm-success)] text-[var(--tm-on-primary)]'
+                : state === 'current'
+                  ? 'bg-[var(--tm-card)] text-[var(--tm-primary-dark)] ring-[3px] ring-[var(--tm-primary)]'
+                  : 'bg-[var(--tm-card)] text-[var(--tm-ink-muted)] ring-2 ring-[var(--tm-border)]'
+            }`}
+          >
+            {state === 'done' ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : idx + 1}
+          </span>
+        );
+        return (
+          <li key={s} className="relative flex min-w-[76px] flex-1 flex-col items-center gap-1.5" aria-current={state === 'current' ? 'step' : undefined}>
+            {idx > 0 && (
+              <span aria-hidden className={`absolute right-1/2 top-[11px] h-0.5 w-full ${idx <= current ? 'bg-[var(--tm-success)]' : 'bg-[var(--tm-border)]'}`} />
+            )}
+            {onPick ? (
+              <button
+                type="button"
+                disabled={disabled}
+                title={`Set stage to ${labels[s]}`}
+                aria-label={`Set stage to ${labels[s]}`}
+                aria-pressed={state === 'current'}
+                onClick={() => idx !== current && onPick(s)}
+                className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[var(--tm-primary)] enabled:cursor-pointer enabled:hover:scale-110 disabled:cursor-default"
               >
-                {state === 'done' ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : idx + 1}
-                <span className="sr-only">{state === 'done' ? ' (done)' : state === 'current' ? ' (current)' : ''}</span>
-              </span>
-              <span
-                className={`text-center text-[10.5px] leading-tight ${
-                  state === 'current'
-                    ? 'font-extrabold text-[var(--tm-primary-dark)]'
-                    : state === 'done'
-                      ? 'font-semibold text-[var(--tm-ink-soft)]'
-                      : 'text-[var(--tm-ink-muted)]'
-                }`}
-              >
-                {labels[s]}
-              </span>
-            </li>
-          );
-        })}
-      </ol>
-    </div>
+                {dot}
+              </button>
+            ) : (
+              dot
+            )}
+            <span
+              className={`text-center text-[11px] leading-tight ${
+                state === 'current' ? 'font-extrabold text-[var(--tm-primary-dark)]' : state === 'done' ? 'font-semibold text-[var(--tm-ink-soft)]' : 'text-[var(--tm-ink-muted)]'
+              }`}
+            >
+              {labels[s]}
+              <span className="sr-only">{state === 'done' ? ' (done)' : state === 'current' ? ' (current)' : ''}</span>
+            </span>
+            {state === 'current' && !finished && (
+              <span className="-mt-1 rounded-full bg-[var(--tm-primary-soft)] px-1.5 text-[9.5px] font-extrabold uppercase tracking-wide text-[var(--tm-primary-dark)]">Now</span>
+            )}
+          </li>
+        );
+      })}
+    </ol>
   );
 };
 
@@ -88,11 +109,10 @@ const newUid = () => `row-${++rowCounter}`;
 const StageRow: React.FC<{
   row: StageRowState;
   index: number;
-  count: number;
   canDelete: boolean;
   onLabel: (label: string) => void;
   onDelete: () => void;
-}> = ({ row, index, count, canDelete, onLabel, onDelete }) => {
+}> = ({ row, index, canDelete, onLabel, onDelete }) => {
   const controls = useDragControls();
   return (
     <Reorder.Item
@@ -122,139 +142,200 @@ const StageRow: React.FC<{
         />
         {canDelete && <HoldToDelete size="sm" onConfirm={onDelete} />}
       </div>
-      {count > 0 && canDelete && (
-        <p className="mt-2 flex items-start gap-1.5 pl-10 text-[12px] font-semibold text-[var(--tm-warning)]">
-          <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />
-          {count} {count === 1 ? 'deliverable is' : 'deliverables are'} on this stage. Deleting it moves {count === 1 ? 'it' : 'them'} to the stage before.
-        </p>
-      )}
     </Reorder.Item>
   );
 };
 
-/** Heads and admins: rename, add, delete (hold) and drag to reorder this subfolder's stages. Applies to every month's deliverables here. */
+/** What the Edit stages window edits: the stages of the item whose card it was opened from. */
+type StageTarget = { kind: 'item'; item: DeliverableItem };
+
+/**
+ * Heads and admins: rename, add, delete (hold) and drag to reorder an item's stages, from its card. On Save you choose between only
+ * that item and all items of its type (and new ones). Deleting the stage an item is on moves it back to the stage before, after a confirm.
+ */
 const StagesModal: React.FC<{
-  isOpen: boolean;
+  target: StageTarget | null;
   onClose: () => void;
   subfolderId: string;
   month: string;
-  data: Deliverables;
   onSaved: (d: Deliverables) => void;
-}> = ({ isOpen, onClose, subfolderId, month, data, onSaved }) => {
+}> = ({ target, onClose, subfolderId, month, onSaved }) => {
   const confirm = useConfirm();
   const [rows, setRows] = useState<StageRowState[]>([]);
   const [removed, setRemoved] = useState<{ row: StageRowState; at: number }[]>([]);
-  const [usage, setUsage] = useState<Record<string, number> | null>(null);
+  const [typeUsage, setTypeUsage] = useState<StagesUsage | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const [choice, setChoice] = useState<'item' | 'type'>('item');
+  const isOpen = target !== null;
+  const item = target?.item;
+  const start = item ? item.stages : [];
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!target) return;
     setError(null);
     setRemoved([]);
-    setUsage(null);
-    setRows(data.stages.map((key) => ({ uid: newUid(), key, label: data.stage_labels[key] ?? key })));
-    deliverableApi
-      .stagesUsage(subfolderId)
-      .then(setUsage)
-      .catch((err) => setError(err instanceof Error ? err.message : 'Could not check which stages are in use'));
+    setTypeUsage(null);
+    setChoosing(false);
+    setChoice('item');
+    setRows(target.item.stages.map(({ key, label }) => ({ uid: newUid(), key, label })));
+    deliverableApi.stagesUsage(subfolderId, { type: target.item.type }).then(setTypeUsage, () => setTypeUsage(null));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+  }, [target]);
 
-  const countOf = (r: StageRowState) => (r.key && usage ? (usage[r.key] ?? 0) : 0);
-  const moving = removed.reduce((n, x) => n + countOf(x.row), 0);
-  const original = data.stages.map((k) => `${k}|${data.stage_labels[k] ?? k}`).join('\n');
+  const original = start.map((s) => `${s.key}|${s.label}`).join('\n');
   const dirty = rows.map((r) => `${r.key ?? ''}|${r.label.trim()}`).join('\n') !== original;
+  const typeCount = typeUsage?.items ?? 1;
+  const typeLabel = `${typeCount} ${item?.type ?? ''} ${typeCount === 1 ? 'item' : 'items'}`;
 
   const drop = (row: StageRowState) => {
     const at = rows.findIndex((r) => r.uid === row.uid);
     setRows((cur) => cur.filter((r) => r.uid !== row.uid));
     if (row.key) setRemoved((cur) => [...cur, { row, at }]);
   };
-  const undo = (item: { row: StageRowState; at: number }) => {
-    setRemoved((cur) => cur.filter((x) => x !== item));
-    setRows((cur) => [...cur.slice(0, item.at), item.row, ...cur.slice(item.at)]);
+  const undo = (x: { row: StageRowState; at: number }) => {
+    setRemoved((cur) => cur.filter((y) => y !== x));
+    setRows((cur) => [...cur.slice(0, x.at), x.row, ...cur.slice(x.at)]);
   };
 
-  const submit = async () => {
+  /** The stage the item falls back to: the nearest one before its current stage that is kept (else the first). */
+  const fallbackLabel = () => {
+    if (!item) return '';
+    const kept = new Set(rows.map((r) => r.key).filter(Boolean));
+    const at = start.findIndex((s) => s.key === item.stage);
+    const before = start.slice(0, Math.max(at, 0)).reverse().find((s) => kept.has(s.key));
+    return before?.label ?? rows[0]?.label ?? '';
+  };
+
+  const submit = () => {
     const labels = rows.map((r) => r.label.trim());
     if (labels.some((l) => !l)) return setError('Every stage needs a name.');
     if (new Set(labels.map((l) => l.toLowerCase())).size !== labels.length) return setError('Two stages have the same name.');
     if (rows.length < 2) return setError('Keep at least two stages: a start and a finish.');
-    if (usage === null) return setError('Still checking which stages are in use. Try again in a moment.');
     setError(null);
+    setChoosing(true); // only this item, or all items of its type
+  };
 
+  const save = async (scope: 'item' | 'type') => {
+    if (!item) return;
+    const current = start.find((s) => s.key === item.stage)?.label ?? '';
+    const itemMoves = removed.some((x) => x.row.key === item.stage);
+    const typeMoves = removed.reduce((n, x) => n + (x.row.key ? (typeUsage?.counts[x.row.key] ?? 0) : 0), 0);
     const ok = await confirm({
       title: 'Save stages?',
       message:
-        (moving > 0
-          ? `${moving} ${moving === 1 ? 'deliverable moves' : 'deliverables move'} to the stage before the one you deleted. `
-          : '') + `Applies to every deliverable in this subfolder, in all months. The last stage counts as done. The team is notified.`,
+        (scope === 'item'
+          ? `Applies to ${item.title} only. Other ${item.type} items and the default stages stay as they are. `
+          : `Applies to all ${typeLabel} in every month, and to new ones. `) +
+        (scope === 'item' && itemMoves
+          ? `${item.title} is on ${current}, which you deleted, so it will move back to ${fallbackLabel()}. `
+          : scope === 'type' && typeMoves > 0
+            ? `${typeMoves} ${typeMoves === 1 ? 'item is' : 'items are'} on a stage you deleted and will move to the stage before it. `
+            : '') +
+        'The last stage counts as done.',
       confirmLabel: 'Save stages',
       action: async () => {
-        onSaved(await deliverableApi.setStages(subfolderId, month, rows.map((r) => ({ key: r.key, label: r.label.trim() })), moving > 0));
+        const stages = rows.map((r) => ({ key: r.key, label: r.label.trim() }));
+        const to = scope === 'item' ? { scope: 'item' as const, itemId: item.id } : { scope: 'type' as const, type: item.type };
+        onSaved(await deliverableApi.setStages(subfolderId, month, stages, removed.length > 0, to));
       },
       successTitle: 'Stages saved'
     });
-    if (ok) onClose();
+    if (ok) {
+      setChoosing(false);
+      onClose();
+    }
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Edit stages" description="Applies to every deliverable in this subfolder. Drag to reorder; the last stage is the finish line." maxWidth="lg">
-      <div className="space-y-4">
-        {error && <div className="tm-error px-4 py-3 text-xs font-semibold">{error}</div>}
+    <>
+      <Modal isOpen={isOpen} onClose={onClose} title={`Edit stages · ${item?.title ?? ''}`} description="Drag to reorder; the last stage is the finish line." maxWidth="lg">
+        <div className="space-y-4">
+          {error && <div className="tm-error px-4 py-3 text-xs font-semibold">{error}</div>}
 
-        <Reorder.Group axis="y" values={rows} onReorder={setRows} className="m-0 space-y-2 p-0" aria-label="Stages">
-          {rows.map((row, idx) => (
-            <StageRow
-              key={row.uid}
-              row={row}
-              index={idx}
-              count={countOf(row)}
-              canDelete={rows.length > 2}
-              onLabel={(label) => setRows((cur) => cur.map((r) => (r.uid === row.uid ? { ...r, label } : r)))}
-              onDelete={() => drop(row)}
-            />
-          ))}
-        </Reorder.Group>
+          <Reorder.Group axis="y" values={rows} onReorder={setRows} className="m-0 space-y-2 p-0" aria-label="Stages">
+            {rows.map((row, idx) => (
+              <StageRow
+                key={row.uid}
+                row={row}
+                index={idx}
+                canDelete={rows.length > 2}
+                onLabel={(label) => setRows((cur) => cur.map((r) => (r.uid === row.uid ? { ...r, label } : r)))}
+                onDelete={() => drop(row)}
+              />
+            ))}
+          </Reorder.Group>
 
-        {removed.length > 0 && (
-          <div className="rounded-[var(--tm-radius-md)] bg-[var(--tm-danger-bg)] px-4 py-3 text-[12.5px] text-[var(--tm-danger)]">
-            <p className="font-bold">Will be deleted when you save</p>
-            <ul className="mt-1.5 flex flex-wrap gap-2">
-              {removed.map((x) => (
-                <li key={x.row.uid} className="flex items-center gap-1.5 rounded-full bg-[var(--tm-card)] py-1 pl-3 pr-1 text-[12px] font-semibold text-[var(--tm-ink)]">
-                  {x.row.label}
-                  {countOf(x.row) > 0 && <span className="text-[var(--tm-ink-muted)]">({countOf(x.row)} move)</span>}
-                  <button type="button" onClick={() => undo(x)} className="rounded-full px-2 py-0.5 text-[11px] font-bold text-[var(--tm-primary-dark)] hover:bg-[var(--tm-bg-sunken)]">
-                    Undo
-                  </button>
-                </li>
-              ))}
-            </ul>
+          {removed.length > 0 && (
+            <div className="rounded-[var(--tm-radius-md)] bg-[var(--tm-danger-bg)] px-4 py-3 text-[12.5px] text-[var(--tm-danger)]">
+              <p className="font-bold">Will be deleted when you save</p>
+              <ul className="mt-1.5 flex flex-wrap gap-2">
+                {removed.map((x) => (
+                  <li key={x.row.uid} className="flex items-center gap-1.5 rounded-full bg-[var(--tm-card)] py-1 pl-3 pr-1 text-[12px] font-semibold text-[var(--tm-ink)]">
+                    {x.row.label}
+                    {x.row.key === item?.stage && <span className="text-[var(--tm-ink-muted)]">(current: moves back)</span>}
+                    <button type="button" onClick={() => undo(x)} className="rounded-full px-2 py-0.5 text-[11px] font-bold text-[var(--tm-primary-dark)] hover:bg-[var(--tm-bg-sunken)]">
+                      Undo
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={rows.length >= 12}
+            onClick={() => setRows((cur) => [...cur, { uid: newUid(), label: '' }])}
+            leftIcon={<Plus className="h-4 w-4" />}
+          >
+            Add stage
+          </Button>
+
+          <div className="flex justify-end gap-3 border-t border-[var(--tm-border)] pt-5">
+            <Button variant="outline" type="button" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="button" onClick={submit} disabled={!dirty}>
+              Save stages
+            </Button>
           </div>
-        )}
-
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={rows.length >= 12}
-          onClick={() => setRows((cur) => [...cur, { uid: newUid(), label: '' }])}
-          leftIcon={<Plus className="h-4 w-4" />}
-        >
-          Add stage
-        </Button>
-
-        <div className="flex justify-end gap-3 border-t border-[var(--tm-border)] pt-5">
-          <Button variant="outline" type="button" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="button" onClick={() => void submit()} disabled={!dirty}>
-            Save stages
-          </Button>
         </div>
-      </div>
-    </Modal>
+      </Modal>
+
+      <Modal isOpen={choosing && !!item} onClose={() => setChoosing(false)} title="Where should these stages apply?" maxWidth="md">
+        <div className="space-y-4">
+          <div role="radiogroup" aria-label="Apply stages to" className="space-y-2">
+            {(
+              [
+                ['item', `Only ${item?.title ?? ''}`],
+                ['type', `All ${item?.type ?? ''} (${typeLabel}) + new items`]
+              ] as const
+            ).map(([value, label]) => (
+              <label
+                key={value}
+                className={`flex cursor-pointer items-center gap-3 rounded-[var(--tm-radius-md)] border px-4 py-3 text-[13.5px] font-semibold text-[var(--tm-ink)] ${
+                  choice === value ? 'border-[var(--tm-primary)] bg-[var(--tm-primary-soft)]' : 'border-[var(--tm-border)] bg-[var(--tm-card)]'
+                }`}
+              >
+                <input type="radio" name="stages-scope" checked={choice === value} onChange={() => setChoice(value)} className="h-4 w-4 accent-[var(--tm-primary)]" />
+                {label}
+              </label>
+            ))}
+          </div>
+          <div className="flex justify-end gap-3 border-t border-[var(--tm-border)] pt-5">
+            <Button variant="outline" type="button" onClick={() => setChoosing(false)}>
+              Back
+            </Button>
+            <Button type="button" onClick={() => void save(choice)}>
+              Save stages
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    </>
   );
 };
 
@@ -268,7 +349,7 @@ export const DeliverablesTab: React.FC<{ subfolderId: string }> = ({ subfolderId
   /** null = closed; '' = pick a type; otherwise the type to add more to. */
   const [adding, setAdding] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [editingStages, setEditingStages] = useState(false);
+  const [editingStages, setEditingStages] = useState<StageTarget | null>(null);
   const load = useCallback(async () => {
     try {
       setData(await deliverableApi.get(subfolderId, month));
@@ -286,10 +367,7 @@ export const DeliverablesTab: React.FC<{ subfolderId: string }> = ({ subfolderId
   // Teammates' changes arrive live.
   useEffect(
     () =>
-      socket.on(
-        'notification',
-        (n: { type?: string; link?: string }) => n?.type === 'deliverables_updated' && n.link?.includes(subfolderId) && load()
-      ),
+      socket.on('subfolder:changed', (n: { area?: string; subfolder_id?: string }) => n?.area === 'deliverables' && n.subfolder_id === subfolderId && load()),
     [subfolderId, load]
   );
 
@@ -315,6 +393,17 @@ export const DeliverablesTab: React.FC<{ subfolderId: string }> = ({ subfolderId
         setData(await deliverableApi.removeItem(subfolderId, month, item.id));
       },
       successTitle: 'Item deleted'
+    });
+
+  const resetStages = (item: DeliverableItem) =>
+    confirm({
+      title: `Reset ${item.title} to the default stages?`,
+      message: `It gets a fresh copy of the default stages. If it is on a stage the default doesn't have, it moves to the stage before.`,
+      confirmLabel: 'Reset stages',
+      action: async () => {
+        setData(await deliverableApi.resetItemStages(subfolderId, month, item.id));
+      },
+      successTitle: 'Stages reset'
     });
 
   const removeType = (type: string, count: number) =>
@@ -344,12 +433,12 @@ export const DeliverablesTab: React.FC<{ subfolderId: string }> = ({ subfolderId
           Deliverables
           <InfoTip topic="sub-deliverables">The things this subfolder must produce each month, like reels or posts. Each one moves through stages until it is done.</InfoTip>
         </h2>
-        <p data-hint className="mt-1 text-[13px] text-[var(--tm-ink-muted)]">Each month's counts and where every item stands.</p>
+        <p data-hint className="mt-1 text-[13px] text-[var(--tm-ink-muted)]">Track each deliverable through its stages. Tap the next-step button to move it forward.</p>
       </div>
-      {/* Composer: month, and (heads and admins) the buttons that add or set items */}
-      <ComposerCard>
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="w-full sm:w-56">
+      {/* Top row: month and the buttons that add or set items (left), progress of every type (right). Stacked on tablet and phone. */}
+      <div className={`grid items-stretch gap-5 ${data && data.total > 0 ? 'lg:grid-cols-[2fr_3fr]' : ''}`}>
+        <ComposerCard className="h-full">
+          <div className="w-full sm:w-56 lg:w-full">
             <Input label="Month" type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} />
           </div>
           {data?.can_set_counts && (
@@ -362,8 +451,22 @@ export const DeliverablesTab: React.FC<{ subfolderId: string }> = ({ subfolderId
               </Button>
             </div>
           )}
-        </div>
-      </ComposerCard>
+        </ComposerCard>
+        {data && data.total > 0 && (
+            <Card className="h-full">
+              <CardContent className="flex h-full flex-col justify-center space-y-3 pt-6">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <p className="text-base font-extrabold text-[var(--tm-ink)]">
+                    All types · {data.done} done / {data.remaining} remaining
+                  </p>
+                  <span className="text-2xl font-black tabular-nums text-[var(--tm-ink)]">{donePct}%</span>
+                </div>
+                <ProgressBar value={donePct} tone={data.remaining === 0 ? 'ok' : 'primary'} height={12} />
+                <p className="text-[12px] text-[var(--tm-ink-muted)]">An item is done once it is posted.</p>
+              </CardContent>
+            </Card>
+        )}
+      </div>
 
       {error && <div className="tm-error px-4 py-3 text-xs font-semibold">{error}</div>}
 
@@ -376,25 +479,13 @@ export const DeliverablesTab: React.FC<{ subfolderId: string }> = ({ subfolderId
           description={
             data.can_set_counts
               ? 'Set how many of each type (for example 12 Reels, 8 Creatives) to start tracking them.'
-              : 'A head of this subfolder sets the monthly counts.'
+              : 'A member of this subfolder sets the monthly counts.'
           }
           actionLabel={data.can_set_counts ? 'Set counts' : undefined}
           onAction={data.can_set_counts ? () => setSetting(true) : undefined}
         />
       ) : (
         <FadeIn className="space-y-5">
-          <Card>
-            <CardContent className="space-y-3 pt-6">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <p className="text-base font-extrabold text-[var(--tm-ink)]">
-                  All types · {data.done} done / {data.remaining} remaining
-                </p>
-                <span className="text-2xl font-black tabular-nums text-[var(--tm-ink)]">{donePct}%</span>
-              </div>
-              <ProgressBar value={donePct} tone={data.remaining === 0 ? 'ok' : 'primary'} height={12} />
-              <p className="text-[12px] text-[var(--tm-ink-muted)]">An item is done once it is posted.</p>
-            </CardContent>
-          </Card>
 
           {groups.map(([type, items]) => (
             <TypeSection
@@ -408,14 +499,15 @@ export const DeliverablesTab: React.FC<{ subfolderId: string }> = ({ subfolderId
               onRemoveType={() => removeType(type, items.length)}
               onMove={move}
               onDelete={removeItem}
-              onEditStages={() => setEditingStages(true)}
+              onEditStages={(item) => setEditingStages({ kind: 'item', item })}
+              onResetStages={resetStages}
             />
           ))}
         </FadeIn>
       )}
 
 
-      {data && <StagesModal isOpen={editingStages} onClose={() => setEditingStages(false)} subfolderId={subfolderId} month={month} data={data} onSaved={setData} />}
+      {data && <StagesModal target={editingStages} onClose={() => setEditingStages(null)} subfolderId={subfolderId} month={month} onSaved={setData} />}
       {data && <CountsModal isOpen={setting} onClose={() => setSetting(false)} subfolderId={subfolderId} month={month} data={data} onSaved={setData} />}
       {data && (
         <AddItemsModal
@@ -425,9 +517,6 @@ export const DeliverablesTab: React.FC<{ subfolderId: string }> = ({ subfolderId
           month={month}
           existingTypes={data.types.map((t) => t.type)}
           items={data.items}
-          stages={data.stages}
-          labels={data.stage_labels}
-          canDelete={data.can_set_counts}
           onRemove={removeItem}
           onSaved={setData}
         />
@@ -447,8 +536,9 @@ const TypeSection: React.FC<{
   onRemoveType: () => void;
   onMove: (itemId: string, stage: Stage) => void;
   onDelete: (item: DeliverableItem) => void;
-  onEditStages: () => void;
-}> = ({ type, items, summary, data, busyId, onAdd, onRemoveType, onMove, onDelete, onEditStages }) => {
+  onEditStages: (item: DeliverableItem) => void;
+  onResetStages: (item: DeliverableItem) => void;
+}> = ({ type, items, summary, data, busyId, onAdd, onRemoveType, onMove, onDelete, onEditStages, onResetStages }) => {
   const { reduced } = useMotionPrefs();
   const [open, setOpen] = useState(false);
   const done = summary?.done ?? 0;
@@ -493,19 +583,23 @@ const TypeSection: React.FC<{
             </span>
           </button>
           {data.can_set_counts && (
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={onAdd} leftIcon={<Plus className="h-4 w-4" />}>
-                Add more
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label={`Remove all ${type}`}
-                onClick={onRemoveType}
-                leftIcon={<Trash2 className="h-4 w-4 text-[var(--tm-danger)]" />}
-              >
-                <span className="text-[var(--tm-danger)]">Remove type</span>
-              </Button>
+            <div className="flex flex-wrap gap-2">
+              {data.can_set_counts && (
+                <Button variant="outline" size="sm" onClick={onAdd} leftIcon={<Plus className="h-4 w-4" />}>
+                  Add more
+                </Button>
+              )}
+              {data.can_set_counts && items.every((x) => x.can_delete) && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Remove all ${type}`}
+                  onClick={onRemoveType}
+                  leftIcon={<Trash2 className="h-4 w-4 text-[var(--tm-danger)]" />}
+                >
+                  <span className="text-[var(--tm-danger)]">Remove type</span>
+                </Button>
+              )}
             </div>
           )}
         </div>
@@ -535,7 +629,8 @@ const TypeSection: React.FC<{
                     busy={busyId === i.id}
                     onMove={(stage) => onMove(i.id, stage)}
                     onDelete={() => onDelete(i)}
-                    onEditStages={onEditStages}
+                    onEditStages={() => onEditStages(i)}
+                    onReset={() => onResetStages(i)}
                   />
                 )}
               />
@@ -547,49 +642,15 @@ const TypeSection: React.FC<{
   );
 };
 
-/** Compact row of ticks along the stages: done stages are ticked, the current one is highlighted. */
-const StageTicks: React.FC<{ stages: Stage[]; stage: Stage; labels: Record<Stage, string> }> = ({ stages, stage, labels }) => {
-  const current = stages.indexOf(stage);
-  const last = stages.length - 1;
-  return (
-    <ol className="flex items-center" aria-label={`Stage: ${labels[stage]}`}>
-      {stages.map((s, idx) => {
-        const done = idx < current || (idx === current && current === last);
-        const now = idx === current && !done;
-        return (
-          <li key={s} className={`flex items-center ${idx < last ? 'flex-1' : ''}`} title={labels[s]}>
-            <span
-              className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[10px] font-bold ${
-                done
-                  ? 'bg-[var(--tm-success)] text-[var(--tm-on-primary)]'
-                  : now
-                    ? 'bg-[var(--tm-primary)] text-[var(--tm-on-primary)] ring-2 ring-[var(--tm-primary-soft)]'
-                    : 'bg-[var(--tm-bg-sunken)] text-[var(--tm-ink-muted)]'
-              }`}
-            >
-              {done ? <Check className="h-3 w-3" strokeWidth={3} /> : idx + 1}
-              <span className="sr-only">
-                {' '}
-                {labels[s]}
-                {done ? ' (done)' : now ? ' (current)' : ''}
-              </span>
-            </span>
-            {idx < last && <span aria-hidden className={`mx-1 h-0.5 flex-1 rounded ${idx < current ? 'bg-[var(--tm-success)]' : 'bg-[var(--tm-border)]'}`} />}
-          </li>
-        );
-      })}
-    </ol>
-  );
-};
-
 /** A completed card glows in the theme accent. */
 const DONE_GLOW =
   'border-[color-mix(in_srgb,var(--tm-accent)_60%,transparent)] shadow-[0_0_0_1px_color-mix(in_srgb,var(--tm-accent)_45%,transparent),0_14px_36px_-10px_color-mix(in_srgb,var(--tm-accent)_75%,transparent)]';
 
 /**
- * One deliverable as a numbered card on the timeline, and its own dropdown. Collapsed it shows the coloured pin, the number, the
- * name, the current stage, a small progress bar and a chevron; opened it shows the stage ticks, who changed it last, the stage
- * picker and, for heads and admins, Edit stages and delete. Every card starts collapsed and several can be open at once.
+ * One deliverable as a numbered card on the timeline, and its own dropdown. Collapsed it shows the number, the name, a status pill
+ * (Not started, In progress, Done), one line ("2 of 3 stages done · Next: Posting"), a thin progress bar and a chevron. Opened it
+ * shows the single stage tracker (the dots set the stage), "Now: … · Next: …", the button that completes the current stage, who
+ * changed it last and, for heads and admins, Edit stages and delete. Every card starts collapsed; several can be open at once.
  */
 const DeliverableCard: React.FC<{
   item: DeliverableItem;
@@ -598,15 +659,25 @@ const DeliverableCard: React.FC<{
   onMove: (stage: Stage) => void;
   onDelete: () => void;
   onEditStages: () => void;
-}> = ({ item: i, data, busy, onMove, onDelete, onEditStages }) => {
+  onReset: () => void;
+}> = ({ item: i, data, busy, onMove, onDelete, onEditStages, onReset }) => {
   const { reduced } = useMotionPrefs();
   const [open, setOpen] = useState(false);
-  const [showStages, setShowStages] = useState(false);
-  const labels = data.stage_labels;
-  const last = data.stages.length - 1;
-  const current = data.stages.indexOf(i.stage);
+  // The item's own stages (its own copy; older items still follow the default), each with its own finish line.
+  const own = i.stages?.length ? i.stages : data.stages.map((key) => ({ key, label: data.stage_labels[key] ?? key }));
+  const stageKeys = own.map((s) => s.key);
+  const labels: Record<Stage, string> = Object.fromEntries(own.map((s) => [s.key, s.label]));
+  const total = stageKeys.length;
+  const last = total - 1;
+  const current = stageKeys.indexOf(i.stage);
   const finished = current === last;
+  const name = (k: Stage | undefined) => (k ? (labels[k] ?? k) : '');
+  const nowLabel = name(i.stage);
+  const next = finished ? undefined : stageKeys[current + 1];
+  const doneCount = finished ? total : Math.max(current, 0);
   const pct = last > 0 ? Math.round((100 * current) / last) : 0;
+  const status = finished ? 'Done' : current > 0 ? 'In progress' : 'Not started';
+  const summary = `${doneCount} of ${total} stages done${next ? ` · Next: ${name(next)}` : ''}`;
   const pin = finished ? 'bg-[var(--tm-success)]' : current > 0 ? 'bg-[var(--tm-primary)]' : 'bg-[var(--tm-ink-muted)]';
   const panel = `deliverable-${i.id}`;
   return (
@@ -636,11 +707,18 @@ const DeliverableCard: React.FC<{
             <span className="block truncate text-[15px] font-semibold text-[var(--tm-ink)]">{i.title}</span>
             <span
               className={`mt-1 inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                finished ? 'bg-[var(--tm-success-bg)] text-[var(--tm-success)]' : 'bg-[var(--tm-bg-sunken)] text-[var(--tm-ink-soft)]'
+                finished
+                  ? 'bg-[var(--tm-success-bg)] text-[var(--tm-success)]'
+                  : current > 0
+                    ? 'bg-[var(--tm-primary-soft)] text-[var(--tm-primary-dark)]'
+                    : 'bg-[var(--tm-bg-sunken)] text-[var(--tm-ink-soft)]'
               }`}
             >
-              {labels[i.stage] ?? i.stage}
+              {status}
             </span>
+            {i.custom_stages && (
+              <span className="ml-1.5 mt-1 inline-block rounded-full border border-[var(--tm-border)] px-2 py-0.5 text-[10.5px] font-bold text-[var(--tm-ink-muted)]">Custom stages</span>
+            )}
           </span>
           <motion.span
             aria-hidden
@@ -651,11 +729,9 @@ const DeliverableCard: React.FC<{
             <ChevronDown className="h-4 w-4" />
           </motion.span>
         </span>
-        <span className="mt-3 flex items-center gap-2">
-          <span className="flex-1">
-            <ProgressBar value={pct} tone={finished ? 'ok' : 'primary'} height={6} />
-          </span>
-          <span className="w-9 text-right text-[11.5px] font-semibold tabular-nums text-[var(--tm-ink-soft)]">{pct}%</span>
+        <span className="mt-2 block text-[12.5px] text-[var(--tm-ink-soft)]">{summary}</span>
+        <span className="mt-2 block">
+          <ProgressBar value={pct} tone={finished ? 'ok' : 'primary'} height={4} />
         </span>
       </button>
 
@@ -672,11 +748,48 @@ const DeliverableCard: React.FC<{
             transition={{ duration: reduced ? 0 : 0.3, ease: EASE_OUT }}
             style={{ overflow: 'hidden' }}
           >
-            <div className="space-y-3 border-t border-[var(--tm-border)] pt-4 mt-4">
-              <StageTicks stages={data.stages} stage={i.stage} labels={labels} />
-              <p className="text-[12.5px] text-[var(--tm-ink-soft)]">
-                {i.type} · {finished ? 'Posted, all done' : `Now in ${labels[i.stage] ?? i.stage}`}
+            <div className="mt-4 space-y-4 border-t border-[var(--tm-border)] pt-4">
+              <p className="text-[13px] font-semibold text-[var(--tm-ink)]">
+                {finished ? (
+                  'All stages done'
+                ) : (
+                  <>
+                    Now: <span className="text-[var(--tm-primary-dark)]">{nowLabel}</span>
+                    {next && <span className="font-medium text-[var(--tm-ink-soft)]"> · Next: {name(next)}</span>}
+                  </>
+                )}
               </p>
+
+              <StageStepper stages={stageKeys} stage={i.stage} labels={labels} onPick={data.can_set_stage ? onMove : undefined} disabled={busy} />
+
+              {data.can_set_stage && (
+                <div className="flex flex-wrap items-center gap-3">
+                  {finished ? (
+                    <>
+                      <span className="inline-flex items-center gap-1.5 text-[13px] font-bold text-[var(--tm-success)]">
+                        <Check className="h-4 w-4" strokeWidth={3} /> All stages done
+                      </span>
+                      {current > 0 && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => onMove(stageKeys[current - 1])}
+                          className="text-[12.5px] font-semibold text-[var(--tm-primary-dark)] underline-offset-2 hover:underline disabled:opacity-50"
+                        >
+                          Undo last stage
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    next && (
+                      <Button size="sm" disabled={busy} onClick={() => onMove(next)}>
+                        Mark {nowLabel} done →
+                      </Button>
+                    )
+                  )}
+                </div>
+              )}
+
               <div>
                 {i.updated_by ? (
                   <AuthorStamp person={i.updated_by} date={i.updated_at} />
@@ -685,37 +798,27 @@ const DeliverableCard: React.FC<{
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                {data.can_set_stage && (
-                  <div className="w-40">
-                    <Select
-                      aria-label={`Stage of ${i.title}`}
-                      value={i.stage}
-                      disabled={busy}
-                      onChange={(e) => onMove(e.target.value as Stage)}
-                      options={data.stages.map((s) => ({ value: s, label: labels[s] ?? s }))}
-                    />
-                  </div>
-                )}
-                <Button variant="ghost" size="sm" aria-expanded={showStages} onClick={() => setShowStages((v) => !v)}>
-                  {showStages ? 'Hide stages' : 'Show stages'}
-                </Button>
-              </div>
-
-              {showStages && (
-                <div className="border-t border-[var(--tm-border)] pt-3">
-                  <StageStepper stages={data.stages} stage={i.stage} labels={labels} />
-                </div>
-              )}
-
-              {data.can_set_counts && (
+              {(data.can_edit_stages || i.can_delete) && (
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--tm-border)] pt-3">
-                  <Button variant="outline" size="sm" onClick={onEditStages} leftIcon={<ListOrdered className="h-4 w-4" />}>
-                    Edit stages
-                  </Button>
-                  <Button variant="ghost" size="sm" aria-label={`Delete ${i.title}`} onClick={onDelete}>
-                    <Trash2 className="h-4 w-4 text-[var(--tm-danger)]" />
-                  </Button>
+                  {data.can_edit_stages ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button variant="outline" size="sm" aria-label={`Edit stages of ${i.title}`} onClick={onEditStages} leftIcon={<ListOrdered className="h-4 w-4" />}>
+                        Edit stages
+                      </Button>
+                      {i.custom_stages && (
+                        <Button variant="ghost" size="sm" onClick={onReset}>
+                          Reset to default stages
+                        </Button>
+                      )}
+                    </div>
+                  ) : (
+                    <span />
+                  )}
+                  {i.can_delete && (
+                    <Button variant="ghost" size="sm" aria-label={`Delete ${i.title}`} onClick={onDelete}>
+                      <Trash2 className="h-4 w-4 text-[var(--tm-danger)]" />
+                    </Button>
+                  )}
                 </div>
               )}
             </div>
@@ -735,12 +838,9 @@ const AddItemsModal: React.FC<{
   existingTypes: string[];
   /** Everything already tracked this month, listed in the panel so it can be deleted from there. */
   items: DeliverableItem[];
-  stages: Stage[];
-  labels: Record<Stage, string>;
-  canDelete: boolean;
   onRemove: (item: DeliverableItem) => Promise<boolean>;
   onSaved: (d: Deliverables) => void;
-}> = ({ type, onClose, subfolderId, month, existingTypes, items, stages, labels, canDelete, onRemove, onSaved }) => {
+}> = ({ type, onClose, subfolderId, month, existingTypes, items, onRemove, onSaved }) => {
   const confirm = useConfirm();
   const { reduced } = useMotionPrefs();
   const [name, setName] = useState('');
@@ -820,12 +920,12 @@ const AddItemsModal: React.FC<{
                       <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-[var(--tm-ink)]">{i.title}</span>
                       <span
                         className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                          i.stage === stages[stages.length - 1] ? 'bg-[var(--tm-success-bg)] text-[var(--tm-success)]' : 'bg-[var(--tm-bg-sunken)] text-[var(--tm-ink-soft)]'
+                          i.stage === i.stages?.[i.stages.length - 1]?.key ? 'bg-[var(--tm-success-bg)] text-[var(--tm-success)]' : 'bg-[var(--tm-bg-sunken)] text-[var(--tm-ink-soft)]'
                         }`}
                       >
-                        {labels[i.stage]}
+                        {i.stages?.find((s) => s.key === i.stage)?.label ?? i.stage}
                       </span>
-                      {canDelete && (
+                      {i.can_delete && (
                         <button
                           type="button"
                           aria-label={`Delete ${i.title}`}

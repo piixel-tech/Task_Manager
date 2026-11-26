@@ -8,6 +8,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from app.core.config import settings
 from app.core.timeutil import tz
 from app.integrations.runner import run_integration_sync
+from app.services.attendance import fill_yesterday
 from app.services.alerts import run_digest, run_late_timers, run_meeting_reminders, run_snoozed
 from app.services.approvals import run_approval_reminders
 from app.services.celebrations import run_celebration_notifications
@@ -50,6 +51,10 @@ async def _daily_summary_job() -> None:
 
 async def _celebrations_job() -> None:
     await _safely("Celebration notifications", run_celebration_notifications)
+
+
+async def _absent_job() -> None:
+    await _safely("Absent marked", fill_yesterday)
 
 
 async def _month_end_job() -> None:
@@ -125,6 +130,10 @@ def start_scheduler() -> None:
     # 9:30 IST (TIMEZONE): the morning summary email. A restart up to 3 hours late still sends it; each person gets at most one a day.
     scheduler.add_job(
         _daily_summary_job, DAILY_SUMMARY_TRIGGER, id="daily_summary_email", replace_existing=True, coalesce=True, misfire_grace_time=3 * 3600
+    )
+    # Just after midnight: yesterday's working days nobody set a status on become Absent (a missed run is made up on the next read).
+    scheduler.add_job(
+        _absent_job, CronTrigger(hour=0, minute=5), id="mark_absent", replace_existing=True, coalesce=True, misfire_grace_time=6 * 3600
     )
     # On the 1st, last month's reports are frozen. A later request makes any that were missed (server down), once.
     scheduler.add_job(

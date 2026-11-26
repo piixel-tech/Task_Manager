@@ -33,12 +33,21 @@ MIN_STAGES = 2
 MAX_STAGES = 12
 
 
+class TypeStages(BaseModel):
+    """Stages for one type of a subfolder (`type` is the lowercased name): they replace the subfolder's for that type's items."""
+
+    type: str
+    stages: list[StageDef]
+
+
 class DeliverableItem(BaseModel):
     id: str  # stable handle for the stage dropdown
     type: str  # e.g. "Reels"
     number: int  # 1-based within the type
     title: str  # e.g. "Reels 3"
-    stage: str = "writing"  # a StageDef.key of the subfolder
+    stage: str = "writing"  # a StageDef.key of this item's stages
+    stages: list[StageDef] | None = None  # this item's own stages (None = its type's, else the subfolder's)
+    created_by: PydanticObjectId | None = None  # who added it (None on older items: only heads and admins can delete those)
     updated_by: PydanticObjectId | None = None
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 

@@ -1,5 +1,5 @@
 import { formatDate } from '../../../utils/time';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FolderKanban, Plus } from 'lucide-react';
 import { FolderCard } from '../../../components/ui/FolderCard';
@@ -8,11 +8,15 @@ import { Badge } from '../../../components/ui/Badge';
 import { PageHeader } from '../../../components/ui/PageHeader';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { SkeletonGrid } from '../../../components/ui/Skeleton';
+import { useApiQuery } from '../../../hooks/useApiQuery';
 import { useAuthStore } from '../../../store/authStore';
 import { useAppStore } from '../../../store/useAppStore';
 import { fetchCompanies, type ApiCompany } from '../../../services/http/mappers';
 import { projectApi, type Project } from '../../../services/http/projectApi';
 import { ProjectFormModal } from '../components/ProjectFormModal';
+
+const NO_PROJECTS: Project[] = [];
+const NO_COMPANIES: ApiCompany[] = [];
 
 export const ProjectsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -21,28 +25,17 @@ export const ProjectsPage: React.FC = () => {
   const isAdmin = user?.role === 'admin';
   const prefix = isAdmin ? '/admin' : '/app';
 
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [companies, setCompanies] = useState<ApiCompany[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      const [list, cs] = await Promise.all([projectApi.list(), fetchCompanies()]);
-      setProjects(list);
-      setCompanies(cs);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load projects');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  // Through the data cache: a revisit shows the last list at once and refreshes it in the background.
+  const query = useApiQuery(['projects', 'list', 'with-companies'], async () => {
+    const [list, cs] = await Promise.all([projectApi.list(), fetchCompanies()]);
+    return { list, cs };
+  });
+  const projects: Project[] = query.data?.list ?? NO_PROJECTS;
+  const companies: ApiCompany[] = query.data?.cs ?? NO_COMPANIES;
+  const loading = query.loading;
+  const error = query.error;
 
   const companyName = (id: string) => companies.find((c) => c.id === id)?.name ?? '';
   const visible = projects.filter(

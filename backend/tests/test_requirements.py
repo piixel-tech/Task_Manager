@@ -72,22 +72,12 @@ async def test_input_rules(client, team):
     assert (await made(client, team.cleo, team))["subfolder"] is None
 
 
-async def test_a_new_requirement_notifies_project_heads_and_admins_only(client, team):
+async def test_adding_a_requirement_creates_no_notification(client, team):
     await put_client_on_project(team)
     await Notification.find_all().delete()
     await made(client, team.cleo, team, title="Logo on dark backgrounds")
-    notes = await Notification.find(Notification.type == "requirement_added").to_list()
-    assert {n.user_id for n in notes} == {team.hana.user.id, team.vic.user.id, team.admin.user.id}  # heads + admin; not members, not the client
-    by = {n.user_id: n for n in notes}
-    assert by[team.admin.user.id].link == f"/admin/projects/{team.project.id}?tab=requirements"
-    assert by[team.hana.user.id].link == f"/app/projects/{team.project.id}?tab=requirements"
-    assert "Logo on dark backgrounds" in notes[0].title and "Cleo Client" in notes[0].body
-
-    await Notification.find_all().delete()
-    await made(client, team.hana, team)  # a head adds: the other head and the admin hear, not herself
-    assert {n.user_id for n in await Notification.find(Notification.type == "requirement_added").to_list()} == {team.vic.user.id, team.admin.user.id}
-    await Notification.find_all().delete()
-    await add(client, team.mia, team)  # refused: nobody is told
+    await made(client, team.hana, team)
+    await add(client, team.mia, team)  # refused too
     assert await Notification.find_all().count() == 0
 
 
@@ -193,14 +183,12 @@ async def test_a_change_that_changes_nothing_adds_no_history_and_no_notice(clien
     assert await Notification.find_all().count() == 0
 
 
-async def test_editing_notifies_heads_and_admins(client, team):
+async def test_editing_a_requirement_creates_no_notification(client, team):
     await put_client_on_project(team)
     req = await made(client, team.cleo, team)
     await Notification.find_all().delete()
     await client.patch(f"/requirements/{req['id']}", json={"details": "Changed my mind"}, headers=team.cleo.headers)
-    notes = await Notification.find(Notification.type == "requirement_updated").to_list()
-    assert {n.user_id for n in notes} == {team.hana.user.id, team.vic.user.id, team.admin.user.id}
-    assert "Cleo Client" in notes[0].body and notes[0].link.endswith("?tab=requirements")
+    assert await Notification.find_all().count() == 0
 
 
 async def test_a_client_removed_from_the_project_loses_access(client, team):
@@ -237,8 +225,7 @@ async def test_admins_delete_any_requirement_and_staff_only_their_own_and_it_wai
     assert await File.find_all().count() == 2  # soft delete: the files stay until the trash is purged
     trashed = await TrashItem.find(TrashItem.kind == "requirement", TrashItem.title == "Doomed").to_list()
     assert len(trashed) == 1
-    notes = await Notification.find(Notification.type == "requirement_deleted").to_list()
-    assert {n.user_id for n in notes} == {team.hana.user.id, team.vic.user.id, team.cleo.user.id}  # heads and the author; the admin did it
+    assert await Notification.find(Notification.type == "requirement_deleted").count() == 0  # deleting is not announced
     assert (await client.delete(one, headers=team.admin.headers)).status_code == 404
     assert (await client.get(one, headers=team.admin.headers)).status_code == 404
 
@@ -255,19 +242,47 @@ async def test_deleting_a_project_removes_its_requirements_and_files(client, tea
     assert await File.find_all().count() == 1
 
 
-async def test_a_task_made_from_a_requirement_gets_its_own_copies_of_the_files(client, team):
+async def test_a_task_made_from_a_requirement_shares_its_files_and_links(client, team):
     await put_client_on_project(team)
     f = await upload(client, team.cleo)
-    req = await made(client, team.cleo, team, title="Logo files", attachment_ids=[f["id"]])
+    link = (await client.post("/files/link", json={"title": "Brief", "url": "https://example.com/brief"}, headers=team.cleo.headers)).json()
+    req = await made(client, team.cleo, team, title="Logo files", details="Use the blue one", attachment_ids=[f["id"], link["id"]])
     body = {
         "subfolder_id": str(team.design.id),
         "title": "Prepare logo",
         "description": "From the client",
         "assignee_id": team.hana.id,
         "from_requirement_id": req["id"],
+        "asset_ids": [f["id"], link["id"]],
     }
     r = await client.post("/tasks", json=body, headers=team.hana.headers)
     assert r.status_code == 201, r.text
-    assets = r.json()["assets"]
-    assert len(assets) == 1 and assets[0]["id"] != f["id"] and assets[0]["name"] == f["name"]
+    task = r.json()
+    assert [a["id"] for a in task["assets"]] == [f["id"], link["id"]]  # the same stored records: nothing copied or re-uploaded
+    assert await File.find_all().count() == 2
+    assert task["requirement"]["id"] == req["id"] and task["requirement"]["title"] == "Logo files"
+    listed = (await client.get(url(team), headers=team.hana.headers)).json()["items"]
+    assert listed[0]["task"] == {"id": task["id"], "title": "Prepare logo"}  # "Task created" on the requirement
     assert (await client.post("/tasks", json={**body, "from_requirement_id": "0" * 24}, headers=team.hana.headers)).status_code == 404
+    # Someone else's file that is not part of the requirement is still refused.
+    other = await upload(client, team.cleo, "other.pdf", b"%PDF")
+    assert (await client.post("/tasks", json={**body, "asset_ids": [other["id"]]}, headers=team.hana.headers)).status_code == 422
+
+
+async def test_shared_requirement_files_survive_either_side_going_away(client, team):
+    await put_client_on_project(team)
+    f = await upload(client, team.cleo)
+    req = await made(client, team.cleo, team, title="Logo files", attachment_ids=[f["id"]])
+    body = {
+        "subfolder_id": str(team.design.id), "title": "Prepare logo", "description": "x",
+        "assignee_id": team.hana.id, "from_requirement_id": req["id"], "asset_ids": [f["id"]],
+    }
+    task = (await client.post("/tasks", json=body, headers=team.hana.headers)).json()
+    # Dropping it from the task and deleting the task leave the requirement's file in place.
+    assert (await client.patch(f"/tasks/{task['id']}", json={"asset_ids": []}, headers=team.hana.headers)).status_code == 200
+    assert (await client.delete(f"/files/{f['id']}", headers=team.cleo.headers)).status_code == 204
+    assert await File.find_all().count() == 1
+    again = (await client.post("/tasks", json=body, headers=team.hana.headers)).json()
+    assert (await client.delete(f"/tasks/{again['id']}", headers=team.admin.headers)).status_code == 204
+    assert await File.find_all().count() == 1
+    assert (await client.get(url(team), headers=team.cleo.headers)).json()["items"][0]["attachments"][0]["id"] == f["id"]

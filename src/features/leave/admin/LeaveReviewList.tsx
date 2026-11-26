@@ -6,7 +6,7 @@ import { Button } from '../../../components/ui/Button';
 import { StatusChip, type ChipTone } from '../../../components/ui/StatusChip';
 import { useConfirm } from '../../../hooks/useConfirm';
 import { leaveApi, type LeaveRequest, type LeaveStatus } from '../../../services/http/leaveApi';
-import { datesText, STATUS_LABEL, TYPE_LABEL } from '../leaveUtils';
+import { calendarDays, datesText, STATUS_LABEL, TYPE_LABEL } from '../leaveUtils';
 import { RejectLeaveModal } from './RejectLeaveModal';
 
 const TONE: Record<LeaveStatus, ChipTone> = { pending: 'warn', approved: 'ok', rejected: 'bad', cancelled: 'neutral' };
@@ -48,7 +48,7 @@ export const LeaveReviewList: React.FC<{ requests: LeaveRequest[]; onChanged: ()
                   )}
                 </div>
                 <div className="mt-0.5 text-[13px] font-semibold text-[var(--tm-ink)]">
-                  {TYPE_LABEL[r.type]} <span className="font-medium text-[var(--tm-ink-soft)]">· {datesText(r)}</span>
+                  {TYPE_LABEL[r.type]} <span className="font-medium text-[var(--tm-ink-soft)]">· {datesText(r)} · {calendarDays(r.start_date, r.end_date, r.duration)} {calendarDays(r.start_date, r.end_date, r.duration) === 1 ? 'day' : 'days'}</span>
                 </div>
                 <p className="mt-0.5 line-clamp-2 text-[12.5px] text-[var(--tm-ink-soft)]">{r.reason}</p>
                 <p className="mt-0.5 text-[11.5px] text-[var(--tm-ink-muted)]" title={format(parseISO(r.created_at), 'd MMM yyyy, h:mm a')}>

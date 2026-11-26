@@ -117,4 +117,42 @@ describe('the Reviews page', () => {
     const empty = await screen.findByText('Nothing waiting on anyone');
     expect(within(empty.closest('div')!).getByRole('button', { name: 'Go to My tasks' })).toBeTruthy();
   });
+
+  it('groups my submissions into Under review and Completed, and Clear all keeps the task', async () => {
+    useAuthStore.setState({ user: { id: 'e1', role: 'employee', name: 'Eva' } as never });
+    const tasks = [
+      { ...task, id: 't1', title: 'Sent back' },
+      { ...task, id: 't2', title: 'Finished work' },
+      { ...task, id: 't3', title: 'Cleared before' }
+    ] as unknown as ApiTask[];
+    vi.spyOn(reviewApi, 'list').mockResolvedValue([]);
+    vi.spyOn(taskApi, 'list').mockResolvedValue(tasks);
+    vi.spyOn(reviewApi, 'rounds').mockImplementation(async (id: string) =>
+      id === 't1'
+        ? [review({ id: 'a', task_id: 't1', task_title: 'Sent back', decision: 'changes_requested', comments: 'Fix it', decided_by: hal, decided_at: days(1), can_decide: false })]
+        : id === 't2'
+          ? [review({ id: 'b', task_id: 't2', task_title: 'Finished work', decision: 'approved', decided_by: hal, decided_at: days(1), can_decide: false })]
+          : [review({ id: 'c', task_id: 't3', task_title: 'Cleared before', decision: 'approved', decided_at: days(1), can_decide: false, hidden_in_mine: true })]
+    );
+    const clear = vi.spyOn(reviewApi, 'clearFinished').mockResolvedValue({ cleared: 1 });
+    open();
+    expect(await screen.findByText('Sent back')).toBeTruthy();
+    expect(screen.getByText(/Under review/)).toBeTruthy();
+    expect(screen.getByText(/Completed/)).toBeTruthy();
+    expect(screen.getByText('Finished work')).toBeTruthy();
+    expect(screen.queryByText('Cleared before')).toBeNull(); // cleared from my list earlier
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    await waitFor(() => expect(clear).toHaveBeenCalledWith('mine'));
+  });
+
+  it('removes one item from my list without touching the task', async () => {
+    useAuthStore.setState({ user: { id: 'e1', role: 'employee', name: 'Eva' } as never });
+    vi.spyOn(reviewApi, 'list').mockResolvedValue([]);
+    vi.spyOn(taskApi, 'list').mockResolvedValue([task]);
+    vi.spyOn(reviewApi, 'rounds').mockResolvedValue([review({ id: 'z', decision: 'approved', decided_by: hal, decided_at: days(1), can_decide: false })]);
+    const hide = vi.spyOn(reviewApi, 'hide').mockResolvedValue({ ok: true });
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: /Remove/ }));
+    await waitFor(() => expect(hide).toHaveBeenCalledWith('z', 'mine'));
+  });
 });

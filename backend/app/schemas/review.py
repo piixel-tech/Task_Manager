@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from beanie import PydanticObjectId
 from pydantic import BaseModel, Field, field_validator
@@ -19,7 +20,8 @@ def _text(value: str | None) -> str | None:
 
 class ReviewSubmit(BaseModel):
     note: str  # required: say what was done
-    approver_id: PydanticObjectId
+    approver_id: PydanticObjectId | None = None  # required unless mode == "done"
+    mode: Literal["review", "done"] = "review"
     file_ids: list[PydanticObjectId] = Field(default_factory=list, max_length=MAX_FILES)
 
     @field_validator("note")
@@ -65,8 +67,14 @@ class ReviewOut(BaseModel):
     note: str
     files: list[FileOut]
     decision: ReviewDecision
+    no_review: bool = False
     comments: str | None
     decided_by: UserBrief | None
     decided_at: datetime | None
     created_at: datetime
     can_decide: bool  # pending, and the viewer is the picked approver (or an admin)
+    hidden_in_mine: bool = False  # the viewer cleared this from their "My submissions" list
+
+
+class HideBody(BaseModel):
+    scope: Literal["inbox", "mine"]  # which of the viewer's lists to clear it from

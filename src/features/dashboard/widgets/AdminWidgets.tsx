@@ -1,11 +1,9 @@
 import { InfoTip } from '../../../components/ui/InfoTip';
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, CalendarClock, ClipboardCheck, FolderKanban, ShieldQuestion, Users } from 'lucide-react';
+import { AlertTriangle, CalendarClock, ClipboardCheck, FolderKanban, ShieldQuestion } from 'lucide-react';
 import { StatCard } from '../../../components/ui/StatCard';
 import { ProgressBar } from '../../../components/ui/ProgressRing';
-import { Avatar } from '../../../components/ui/Avatar';
 import { StaggerItem } from '../../../components/ui/Stagger';
-import { CountUp } from '../../../components/ui/CountUp';
 import { socket } from '../../../services/socket';
 import { dashboardApi, type AdminDashboard } from '../../../services/http/dashboardApi';
 import { formatTimeAgo } from '../../../utils/time';
@@ -110,7 +108,7 @@ export const AdminWidgets: React.FC = () => {
       </StaggerItem>
 
       {/* Project health */}
-      <StaggerItem className="lg:col-span-7">
+      <StaggerItem className="lg:col-span-12">
         <DashboardCard animate={false} icon={<FolderKanban className="h-5 w-5" />} title="Project health" description="How each project is doing." to="/admin/projects" cta="All projects" className="h-full">
           {loading ? (
             <WidgetSkeleton />
@@ -139,41 +137,6 @@ export const AdminWidgets: React.FC = () => {
           )}
         </DashboardCard>
       </StaggerItem>
-
-      {/* Team workload */}
-      <StaggerItem className="lg:col-span-5">
-        <DashboardCard animate={false} icon={<Users className="h-5 w-5" />} title="Team workload" description="Open tasks for each person." to="/admin/tasks" cta="Open tasks" className="h-full">
-          {loading ? (
-            <WidgetSkeleton />
-          ) : data.workload.length === 0 ? (
-            <WidgetEmpty title="No open tasks" actionLabel="Open tasks" to="/admin/tasks">Open tasks for each person show up here.</WidgetEmpty>
-          ) : (
-            <ul>
-              {data.workload.map((w) => {
-                const max = Math.max(...data.workload.map((x) => x.open), 1);
-                return (
-                  <li key={w.user.id}>
-                    <RowLink to={`/admin/people/${w.user.id}`}>
-                      <Avatar name={w.user.name} src={w.user.avatar_url ?? undefined} size="sm" />
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-baseline justify-between gap-2">
-                          <span className="truncate text-[13px] font-bold text-[var(--tm-ink)]">{w.user.name}</span>
-                          <span className="shrink-0 text-[12px] font-bold tabular-nums text-[var(--tm-ink-soft)]">
-                            <CountUp value={w.open} />
-                            {w.overdue > 0 && <span className="text-[var(--tm-danger)]"> · {w.overdue} late</span>}
-                          </span>
-                        </span>
-                        <ProgressBar value={(100 * w.open) / max} tone={w.overdue > 0 ? 'bad' : 'primary'} height={5} className="mt-1.5" />
-                      </span>
-                    </RowLink>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </DashboardCard>
-      </StaggerItem>
-
     </>
   );
 };

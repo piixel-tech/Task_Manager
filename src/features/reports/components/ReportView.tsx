@@ -251,12 +251,13 @@ const AttendanceSummary: React.FC<{ report: MonthlyReport; sheet: Sheet }> = ({ 
     ['WFH', s.wfh],
     ['Half day', s.halfDay],
     ['Leave', s.leave],
+    ['Absent', s.absent],
     ['No status', s.noStatus],
     ['Remaining', s.remaining]
   ];
   return (
     <SectionCard id="report-attendance" n={1} title="Attendance summary" subtitle="How the month's working days were spent" chip={`${s.present} / ${s.working - s.remaining} present`}>
-      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-[var(--tm-border)] bg-[var(--tm-border)] sm:grid-cols-4 xl:grid-cols-7">
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-[var(--tm-border)] bg-[var(--tm-border)] sm:grid-cols-4 xl:grid-cols-8">
         {cells.map(([label, n]) => (
           <div key={label} className={`px-3 py-2.5 ${label === 'Working days' ? 'bg-[var(--tm-primary-soft)]' : 'bg-[var(--tm-card)]'}`}>
             <dt className="text-[11.5px] font-medium text-[var(--tm-ink-muted)]">{label}</dt>
@@ -275,17 +276,17 @@ const AttendanceSummary: React.FC<{ report: MonthlyReport; sheet: Sheet }> = ({ 
   );
 };
 
-const LoginRecord: React.FC<{ report: MonthlyReport; sheet: Sheet }> = ({ report, sheet }) => {
+const LoginRecord: React.FC<{ report: MonthlyReport; sheet: Sheet; open: boolean; onToggle: () => void }> = ({ report, sheet, open, onToggle }) => {
   const usual = report.attendance.avg_login;
   const t = sheet.totals;
   const up = sheet.upcoming;
   return (
-    <SectionCard id="report-login" n={2} title="Daily login record" subtitle="One line per day, set against the usual login" chip={usual ? `Usual login ${clock12(usual)}` : undefined}>
+    <SectionCard id="report-login" n={2} title="Daily login record" subtitle="One line per day, set against the usual login" chip={usual ? `Usual login ${clock12(usual)}` : undefined} open={open} onToggle={onToggle}>
       <div className="overflow-x-auto rounded-2xl border border-[var(--tm-border)]/60" aria-label="Login by day">
         <table className="tm-stack w-full min-w-[520px]">
           <thead className="bg-[var(--tm-card-muted)]">
             <tr>
-              {['Date', 'Day', 'Status', 'Login time', 'vs usual'].map((h) => (
+              {['Date', 'Day', 'Status', 'Login time', report.attendance.work_start ? 'vs start time' : 'vs usual'].map((h) => (
                 <th key={h} scope="col" className={TH}>
                   {h}
                 </th>
@@ -325,14 +326,24 @@ const LoginLine: React.FC<{ d: DayRow }> = ({ d }) => {
       <td className={TD}>{d.weekday}</td>
       <td className={`${TD} whitespace-nowrap`}>
         {d.status ? (
-          <span className={`${PILL} ${DAY_PILL[d.status]}`}>{STATUS_WORD[d.status]}</span>
+          <span className={`${PILL} ${DAY_PILL[d.status]}`}>
+            {STATUS_WORD[d.status]}
+            {d.status === 'half_day' && d.half ? ` · ${d.half} half` : ''}
+          </span>
         ) : d.off ? (
           <span className="italic text-[var(--tm-ink-muted)]">{d.off}</span>
         ) : (
           <span className={`${PILL} ${DAY_PILL.none}`}>No status</span>
         )}
       </td>
-      <td className={`${TD} whitespace-nowrap tabular-nums`}>{d.login ?? dash}</td>
+      <td className={`${TD} whitespace-nowrap tabular-nums`}>
+        {d.login ?? dash}
+        {d.edited && (
+          <span title={d.editedBy ? `Edited by ${d.editedBy}` : undefined} className="ml-2 rounded-full bg-[var(--tm-info-bg)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--tm-info)]">
+            Edited by admin
+          </span>
+        )}
+      </td>
       <td className={`${TD} whitespace-nowrap ${d.vs ? VS_CLASS[d.vs.tone] : ''}`}>{d.vs ? d.vs.text : dash}</td>
     </tr>
   );
@@ -500,10 +511,13 @@ const GROUP_OF_ID: Record<string, GroupKey> = { 'report-done': 'done', 'report-o
 export const ReportView: React.FC<{ report: MonthlyReport; onOpenTask?: (taskId: string) => void; admin?: boolean; controls?: React.ReactNode; backTo?: string }> = ({ report, onOpenTask, admin, controls, backTo }) => {
   const sheet = buildSheet(report);
   const p = report.person;
-  // The task report folds, and so does each of its three groups (Done and Overdue start open). The PDF always has everything open.
+  // The daily login record starts closed. The task report folds, and so does each of its three groups (Done starts closed, Overdue and
+  // Remaining open). The PDF always has everything open.
+  const [loginOpen, setLoginOpen] = useState(false);
   const [tasksOpen, setTasksOpen] = useState(true);
-  const [groups, setGroups] = useState<Record<GroupKey, boolean>>({ done: true, overdue: true, remaining: false });
+  const [groups, setGroups] = useState<Record<GroupKey, boolean>>({ done: false, overdue: true, remaining: true });
   const reveal = (id: string) => {
+    if (id === 'report-login') setLoginOpen(true);
     if (id === 'report-tasks' || id in GROUP_OF_ID) setTasksOpen(true);
     if (id in GROUP_OF_ID) setGroups((g) => ({ ...g, [GROUP_OF_ID[id]]: true }));
     setTimeout(() => jump(id), 0);
@@ -544,7 +558,7 @@ export const ReportView: React.FC<{ report: MonthlyReport; onOpenTask?: (taskId:
         </header>
 
         <AttendanceSummary report={report} sheet={sheet} />
-        <LoginRecord report={report} sheet={sheet} />
+        <LoginRecord report={report} sheet={sheet} open={loginOpen} onToggle={() => setLoginOpen((o) => !o)} />
         <TaskReport report={report} sheet={sheet} open={tasksOpen} onToggle={() => setTasksOpen((o) => !o)} groups={groups} onToggleGroup={(g) => setGroups((x) => ({ ...x, [g]: !x[g] }))} onOpenTask={onOpenTask} />
 
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--tm-border)] px-1 pt-4 text-[12px] text-[var(--tm-ink-muted)]">

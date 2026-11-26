@@ -4,6 +4,8 @@ import { ChevronDown } from 'lucide-react';
 export interface SelectOption {
   value: string;
   label: string;
+  /** Options with the same group, next to each other, sit under one heading. */
+  group?: string;
 }
 
 export interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
@@ -42,11 +44,26 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
               } ${className}`}
             {...props}
           >
-            {options.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
+            {options.map((opt, i) => {
+              const el = (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              );
+              if (!opt.group) return el;
+              if (options[i - 1]?.group === opt.group) return null; // already inside this group's heading
+              const members = [];
+              for (let j = i; options[j]?.group === opt.group; j++) members.push(options[j]);
+              return (
+                <optgroup key={`group-${opt.group}`} label={opt.group}>
+                  {members.map((m) => (
+                    <option key={m.value} value={m.value}>
+                      {m.label}
+                    </option>
+                  ))}
+                </optgroup>
+              );
+            })}
           </select>
           <ChevronDown className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--tm-ink-muted)]" />
         </div>

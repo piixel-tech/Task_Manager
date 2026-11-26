@@ -23,11 +23,14 @@ export function useActivity(load: () => Promise<ActivityList>, linkPart: string)
 
   useEffect(() => {
     reload();
-    const off = socket.on('notification', (n: { link?: string }) => n?.link?.includes(linkPart) && reload());
+    const offNote = socket.on('notification', (n: { link?: string }) => n?.link?.includes(linkPart) && reload());
+    // A subfolder's own Mid-way changes are not announced: they arrive as a silent event instead of a notification.
+    const offMidway = socket.on('subfolder:changed', (n: { area?: string; link?: string }) => n?.area === 'midway' && n.link?.includes(linkPart) && reload());
     const onVisible = () => document.visibilityState === 'visible' && reload();
     document.addEventListener('visibilitychange', onVisible);
     return () => {
-      off();
+      offNote();
+      offMidway();
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [reload, linkPart]);

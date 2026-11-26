@@ -2,21 +2,25 @@ from beanie import init_beanie
 from motor.motor_asyncio import AsyncIOMotorClient
 
 from app.core.config import settings
-from app.models import Booking, ChatGroup, ChatMessage, ChecklistItem, ClientApproval, Company, DailyStatus, DeliverablePlan, EmailLog, EmailSender, ExternalEvent, File, IntegrationConnection, IntegrationLink, Invite, LeaveRequest, MonthlyReport, Notification, OfficePost, PasswordReset, Project, PushSubscription, Requirement, ResetAttempt, ScheduledMessage, Subfolder, Task, TaskActivity, TaskReview, TimeLog, TrashItem, User, Workspace
+from app.models import Booking, ChatGroup, ChatMessage, ChecklistItem, ClientApproval, Company, DailyStatus, DeliverablePlan, EmailLog, EmailSender, ExternalEvent, File, IntegrationConnection, IntegrationLink, Invite, LeaveRequest, MonthlyReport, Notification, OfficePost, PasswordReset, Project, PushSubscription, Requirement, ResetAttempt, ScheduledMessage, Subfolder, Task, TaskActivity, TaskReview, TeamInvite, TimeLog, TrashItem, User, Workspace
 from app.models import Session
 
 client: AsyncIOMotorClient | None = None
 
 # Register Beanie document classes here as models are added.
-DOCUMENT_MODELS: list = [Booking, ChatGroup, ChatMessage, ChecklistItem, ClientApproval, Company, DailyStatus, DeliverablePlan, EmailLog, EmailSender, ExternalEvent, File, IntegrationConnection, IntegrationLink, Invite, LeaveRequest, MonthlyReport, Notification, OfficePost, PasswordReset, Project, PushSubscription, Requirement, ResetAttempt, ScheduledMessage, Subfolder, Task, TaskActivity, TaskReview, TimeLog, TrashItem, User, Workspace, Session]
+DOCUMENT_MODELS: list = [Booking, ChatGroup, ChatMessage, ChecklistItem, ClientApproval, Company, DailyStatus, DeliverablePlan, EmailLog, EmailSender, ExternalEvent, File, IntegrationConnection, IntegrationLink, Invite, LeaveRequest, MonthlyReport, Notification, OfficePost, PasswordReset, Project, PushSubscription, Requirement, ResetAttempt, ScheduledMessage, Subfolder, Task, TaskActivity, TaskReview, TeamInvite, TimeLog, TrashItem, User, Workspace, Session]
 
 
 async def init_db() -> None:
     global client
-    client = AsyncIOMotorClient(settings.MONGO_URL)
+    # tz_aware: Mongo stores UTC; without this it hands datetimes back naive, the API then sends them with no "Z",
+    # and the browser reads them as local time (hours off). Aware UTC serializes as "...Z".
+    client = AsyncIOMotorClient(settings.MONGO_URL, tz_aware=True)
     await init_beanie(database=client[settings.DB_NAME], document_models=DOCUMENT_MODELS)
     await migrate_subfolders()
     await migrate_remove_custom_greeting()
+    await migrate_leaked_item_stages()
+    await migrate_checklist_to_essentials()
 
 
 async def migrate_subfolders() -> None:
@@ -46,6 +50,72 @@ async def migrate_remove_custom_greeting() -> int:
         {"$unset": {"settings.greeting.name": "", "settings.greeting.line": ""}},
     )
     return result.modified_count
+
+
+async def migrate_leaked_item_stages() -> int:
+    """An old bug copied one item's custom stages onto the other items of its type. A stage an item added gets a random key, so the same
+    random key on several items of one type can only be a copy. The earliest item (by month, then number) keeps it; the others lose it
+    (an item sitting on a lost stage moves to the one before it), and an item whose list is then the same as its type's follows the
+    type again. Safe to run on every start: it does nothing once the data is clean. Returns how many items it fixed."""
+    from app.models.deliverable import DeliverablePlan
+    from app.models.project import Subfolder
+
+    subs = {s.id: s for s in await Subfolder.find({}).to_list()}
+    plans = await DeliverablePlan.find({}).to_list()
+    by_group: dict = {}
+    for plan in sorted(plans, key=lambda p: p.month):
+        for item in sorted(plan.items, key=lambda i: i.number):
+            if item.stages:
+                by_group.setdefault((plan.subfolder_id, " ".join(item.type.split()).lower()), []).append((plan, item))
+    fixed, touched = 0, {}
+    for (sub_id, type_name), group in by_group.items():
+        sub = subs.get(sub_id)
+        base = list(sub.deliverable_stages) if sub and sub.deliverable_stages else None
+        typed = next((list(t.stages) for t in sub.deliverable_type_stages if t.type == type_name), None) if sub else None
+        follows = typed or base
+        # Every new item now starts with its own copy of the default stages, so a generated key that belongs to the default is shared on
+        # purpose and is never a leak.
+        shared = {s.key for s in (follows or [])}
+        owner: dict[str, str] = {}  # generated stage key -> id of the item that keeps it
+        for _, item in group:
+            for s in item.stages:
+                if s.key.startswith("s_") and s.key not in shared:
+                    owner.setdefault(s.key, item.id)
+        for plan, item in group:
+            kept = [s for s in item.stages if not (s.key.startswith("s_") and s.key not in shared and owner[s.key] != item.id)]
+            if len(kept) == len(item.stages):
+                continue
+            if item.stage not in {s.key for s in kept}:
+                at = next((i for i, s in enumerate(item.stages) if s.key == item.stage), 0)
+                item.stage = next((s.key for s in reversed(item.stages[:at]) if s in kept), kept[0].key)
+            item.stages = None if follows and [s.model_dump() for s in kept] == [s.model_dump() for s in follows] else kept
+            touched[plan.id] = plan
+            fixed += 1
+    for plan in touched.values():
+        await plan.save()
+    return fixed
+
+
+async def migrate_checklist_to_essentials() -> int:
+    """The subfolder's "Checklist" is called "Essentials": rewrite the word in notifications that were already sent.
+    Safe to run on every start; it does nothing once they are rewritten. Returns how many notifications changed."""
+    import re
+
+    from app.models.notification import Notification
+
+    word = re.compile(r"check-?lists?", re.IGNORECASE)
+
+    def fix(text: str) -> str:
+        return word.sub(lambda m: "Essentials" if m.group(0)[0].isupper() else "essentials", text)
+
+    coll = Notification.get_motor_collection()
+    changed = 0
+    async for doc in coll.find({"$or": [{"title": {"$regex": "check-?list", "$options": "i"}}, {"body": {"$regex": "check-?list", "$options": "i"}}]}):
+        update = {k: fix(doc[k]) for k in ("title", "body") if isinstance(doc.get(k), str) and word.search(doc[k])}
+        if update:
+            await coll.update_one({"_id": doc["_id"]}, {"$set": update})
+            changed += 1
+    return changed
 
 
 async def close_db() -> None:

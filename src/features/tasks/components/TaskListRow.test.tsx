@@ -26,3 +26,22 @@ describe('a sent-back task in the list', () => {
     expect(select).toHaveBeenCalled();
   });
 });
+
+describe('who a task is for (the admin views)', () => {
+  const open = (assignee: { id: string; name: string }) =>
+    ({ id: 't2', title: 'Logo', project_name: 'Acme', subfolder_name: 'Design', priority: 'low', status: 'todo', review_rounds: 0, due_date: null, can_work: false, timer_running: false, assignee: { ...assignee, role: 'employee' } }) as unknown as ApiTask;
+
+  it('shows the assignee, and a You tag only on the viewer\u2019s own task', () => {
+    const { rerender } = render(<TaskListRow task={open({ id: 'u1', name: 'Mia Maker' })} selected={false} heat={null} onSelect={() => undefined} showAssignee meId="admin1" />);
+    expect(screen.getByText('Mia Maker')).toBeTruthy();
+    expect(screen.queryByText('You')).toBeNull();
+    rerender(<TaskListRow task={open({ id: 'admin1', name: 'Ada Admin' })} selected={false} heat={null} onSelect={() => undefined} showAssignee meId="admin1" />);
+    expect(screen.getByText('Ada Admin')).toBeTruthy();
+    expect(screen.getByText('You')).toBeTruthy();
+  });
+
+  it('shows no assignee line unless asked to', () => {
+    render(<TaskListRow task={open({ id: 'u1', name: 'Mia Maker' })} selected={false} heat={null} onSelect={() => undefined} />);
+    expect(screen.queryByText('Mia Maker')).toBeNull();
+  });
+});

@@ -10,7 +10,7 @@ import { AppearanceSection, FocusSection, HelpSection, NotificationsSection, Pas
 import { FestivalSection } from './sections/FestivalSection';
 import { EmailSection } from './sections/EmailSection';
 import { FestivalGreetingsSection } from './sections/FestivalGreetingsSection';
-import { CompaniesSection, ExportSection, PeopleSection, SecuritySection, TrashSection, WorkspaceSection } from './sections/AdminSections';
+import { CompaniesSection, PeopleSection, SecuritySection, TrashSection, WorkspaceSection } from './sections/AdminSections';
 
 const RENDER: Record<string, () => React.ReactNode> = {
   profile: () => <ProfileSection />,
@@ -28,7 +28,6 @@ const RENDER: Record<string, () => React.ReactNode> = {
   'festival-greetings': () => <FestivalGreetingsSection />,
   email: () => <EmailSection />,
   trash: () => <TrashSection />,
-  export: () => <ExportSection />,
   security: () => <SecuritySection />
 };
 

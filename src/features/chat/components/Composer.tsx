@@ -1,8 +1,8 @@
+import { DateTimeInput } from '../../../components/ui/DateTimeInput';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { SendFlight } from '../../../components/ui/SendButton';
 import { CalendarClock, Mic, Send, ShieldQuestion, Square, Trash2, X } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
-import { Input } from '../../../components/ui/Input';
 import { Modal } from '../../../components/ui/Modal';
 import { RichEditor, type MentionPerson, type RichEditorHandle } from '../../../components/editor/RichEditor';
 import { useConfirm } from '../../../hooks/useConfirm';
@@ -385,7 +385,7 @@ export const Composer: React.FC<Props> = ({ group, meId, replyTo, onCancelReply,
 
       <Modal isOpen={custom} onClose={() => setCustom(false)} title="Send later" description="Pick when this message should go out." maxWidth="sm">
         <div className="space-y-4">
-          <Input label="Send at" type="datetime-local" value={customWhen} min={toLocalInput(new Date(Date.now() + 60_000))} onChange={(e) => setCustomWhen(e.target.value)} />
+          <DateTimeInput label="Send at" value={customWhen} min={toLocalInput(new Date(Date.now() + 60_000))} onChange={setCustomWhen} />
           <div className="flex justify-end gap-3">
             <Button variant="outline" onClick={() => setCustom(false)}>
               Cancel

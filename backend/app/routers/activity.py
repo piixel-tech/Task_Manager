@@ -18,6 +18,7 @@ from app.services.activity import (
 )
 from app.services.trash import trash_activity
 from app.services.projects import get_subfolder_or_404, subfolders_of, unique
+from app.services.task_access import require_task_access
 from app.services.tasks import check_assets, get_task_or_404
 
 router = APIRouter(tags=["activity"])
@@ -30,6 +31,7 @@ async def _task_scope(task_id: PydanticObjectId, user: User) -> tuple[Subfolder,
     task = await get_task_or_404(task_id)
     sub = await get_subfolder_or_404(task.subfolder_id)
     require(user, "task.view", sub, siblings=await subfolders_of(task.project_id), target_id=task.assignee_id)
+    await require_task_access(task, user)  # comments, mid-way changes and the log are for the people on the task only
     return sub, task
 
 

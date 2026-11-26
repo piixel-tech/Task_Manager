@@ -275,7 +275,7 @@ export const Conversation: React.FC<{ group: ChatGroup; onBack: () => void; onIn
                   <span className="text-[11px] font-medium text-[var(--tm-ink-muted)]">{dayLabel(m.created_at)}</span>
                 </div>
               )}
-              <div className={showSender ? 'pt-3' : 'pt-1'}>
+              <div className={`${showSender ? 'pt-3' : 'pt-1'} ${items.length > 50 ? 'tm-cv [--tm-cv-h:64px]' : ''}`}>
               <MessageBubble
                 message={m}
                 group={group}
@@ -289,6 +289,7 @@ export const Conversation: React.FC<{ group: ChatGroup; onBack: () => void; onIn
                 onPin={togglePin}
                 onCreateTask={isClient ? undefined : setTaskFrom}
                 flash={flash === m.id}
+                animate={items.length <= 50}
               />
               </div>
             </React.Fragment>

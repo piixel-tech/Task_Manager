@@ -48,6 +48,8 @@ class PasswordChange(BaseModel):
 async def update_profile(body: ProfileUpdate, user: User = Depends(get_current_user)) -> User:
     """Your name, job title, phone, bio and photo. Role, email and company are changed by an admin."""
     data = body.model_dump(exclude_unset=True)
+    if "title" in data and user.role != "admin" and (data["title"] or "") != (user.title or ""):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only an admin can change a job title (from Team)")
     if data.get("name") == "":
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Your name can't be empty")
     if "avatar_url" in data:

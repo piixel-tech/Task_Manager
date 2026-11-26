@@ -124,7 +124,7 @@ export const TourHost: React.FC = () => {
   return createPortal(
     <div className="fixed inset-0 z-[140]" role="dialog" aria-modal="true" aria-label="Quick tour">
       {/* Blocks clicks on the page behind. With a ring the dimming comes from its shadow, without one from this layer. */}
-      <div className={`absolute inset-0 ${p.rect ? '' : 'bg-[var(--tm-ink)]/55 backdrop-blur-[1px]'}`} />
+      <div className={`absolute inset-0 ${p.rect ? '' : 'bg-[var(--tm-ink)]/55'}`} />
       {p.rect && (
         <div
           aria-hidden

@@ -32,11 +32,11 @@ def when_text(r: LeaveRequest) -> str:
 
 
 async def admins_of(company_id: PydanticObjectId | None) -> list[User]:
-    """The active admins of a company: who an employee of that company can send a request to."""
-    if company_id is None:
-        return []
-    admins = await User.find({"role": "admin", "is_active": True, "company_id": company_id}).to_list()
-    return sorted(admins, key=lambda a: a.name.lower())
+    """Every active admin, from all companies: who a request can be sent to. The person's own company comes first, then the
+    others (companies by name), and admins by name inside each."""
+    admins = await User.find({"role": "admin", "is_active": True}).to_list()
+    names = {c.id: c.name.lower() for c in await Company.find_all().to_list()}
+    return sorted(admins, key=lambda a: (a.company_id != company_id, names.get(a.company_id, "~"), a.name.lower()))
 
 
 def _overlaps(a: LeaveRequest | LeaveRequestCreate, b: LeaveRequest) -> bool:
@@ -49,10 +49,16 @@ def _overlaps(a: LeaveRequest | LeaveRequestCreate, b: LeaveRequest) -> bool:
     return True
 
 
-async def tell_admin(admin_id: PydanticObjectId, request_id: PydanticObjectId, state: str) -> None:
+def recipients(r: LeaveRequest) -> list[PydanticObjectId]:
+    """Every admin the request was sent to (older requests only have admin_id)."""
+    return list(r.admin_ids) or [r.admin_id]
+
+
+async def tell_admin(admin_id: PydanticObjectId | list[PydanticObjectId], request_id: PydanticObjectId, state: str) -> None:
     """Live update for the admin's open screens (the badge, the dashboard card, the page): something about a request changed. Never raises."""
     try:
-        await manager.send_to_users([admin_id], "leave_requests", {"id": str(request_id), "state": state})
+        ids = admin_id if isinstance(admin_id, list) else [admin_id]
+        await manager.send_to_users(ids, "leave_requests", {"id": str(request_id), "state": state})
     except Exception:  # noqa: BLE001
         pass
 
@@ -73,8 +79,8 @@ async def create_request(user: User, body: LeaveRequestCreate) -> LeaveRequest:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Your account is not assigned to a company yet")
     if body.start_date < today_local().isoformat():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "You cannot ask for a date in the past")
-    if body.admin_id not in {a.id for a in await admins_of(user.company_id)}:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Pick an admin of your company")
+    if not set(body.admin_ids) <= {a.id for a in await admins_of(user.company_id)}:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Pick an admin to send it to")
 
     open_ones = await LeaveRequest.find(
         {"user_id": user.id, "status": {"$in": ["pending", "approved"]}, "start_date": {"$lte": body.end_date}, "end_date": {"$gte": body.start_date}, "deleted_at": None}
@@ -90,24 +96,26 @@ async def create_request(user: User, body: LeaveRequestCreate) -> LeaveRequest:
         end_date=body.end_date,
         duration=body.duration,
         reason=body.reason,
-        admin_id=body.admin_id,
+        admin_id=body.admin_ids[0],
+        admin_ids=body.admin_ids,
     )
     await req.insert()
     await notify(
-        [req.admin_id],
+        recipients(req),
         type="leave_request",
         title=f"{user.name} asked for {TYPE_LABEL[req.type]}",
         body=f"{when_text(req)}. {req.reason}",
         link=ADMIN_LINK,
         actor_id=user.id,
     )
-    await tell_admin(req.admin_id, req.id, "created")
-    await _email(
-        req.admin_id, "leave_requested", f"{user.name} asked for {TYPE_LABEL[req.type]}: {when_text(req)}",
+    await tell_admin(recipients(req), req.id, "created")
+    for admin_id in recipients(req):
+      await _email(
+        admin_id, "leave_requested", f"{user.name} asked for {TYPE_LABEL[req.type]}: {when_text(req)}",
         f"New {TYPE_LABEL[req.type]} request",
         f"{user.name} asked for {TYPE_LABEL[req.type]}.\nDates: {when_text(req)}\nReason: {req.reason}",
         "Review request", ADMIN_LINK,
-    )
+      )
     return req
 
 
@@ -131,7 +139,7 @@ async def decide(req: LeaveRequest, admin: User, *, approve: bool, reason: str |
     else:
         title, text = f"Your {word} request was rejected", f"{admin.name} rejected {when_text(req)}. Reason: {reason}"
     await notify([req.user_id], type="leave_decision", title=title, body=text, link=EMPLOYEE_LINK, actor_id=admin.id)
-    await tell_admin(req.admin_id, req.id, req.status)  # the admin's other open tabs
+    await tell_admin(recipients(req), req.id, req.status)  # every addressed admin's open tabs
     details = f"Type: {_word(req)}\nDates: {when_text(req)}\nStatus: {req.status.capitalize()}"
     if not approve:
         details += f"\nReason: {reason}"
@@ -173,7 +181,7 @@ async def cancel_request(req: LeaveRequest, user: User) -> LeaveRequest:
             f"{user.name} cancelled a request you approved.\nType: {_word(req)}\nDates: {when_text(req)}",
             "Open leave requests", ADMIN_LINK,
         )
-    await tell_admin(req.admin_id, req.id, "cancelled")  # it leaves the admin's lists at once
+    await tell_admin(recipients(req), req.id, "cancelled")  # it leaves the admin's lists at once
     return req
 
 
@@ -187,13 +195,13 @@ async def delete_request(req: LeaveRequest, user: User) -> None:
     result = await LeaveRequest.find({"_id": req.id, "status": req.status, "deleted_at": None}).update({"$set": {"deleted_at": now}})
     if not result or result.modified_count != 1:
         raise HTTPException(status.HTTP_409_CONFLICT, "This request just changed. Refresh and try again")
-    await tell_admin(req.admin_id, req.id, "deleted")  # it leaves the admin's lists (and the Pending badge) at once
+    await tell_admin(recipients(req), req.id, "deleted")  # it leaves the admin's lists (and the Pending badge) at once
 
 
 async def outs(requests: Iterable[LeaveRequest]) -> list[LeaveRequestOut]:
     """Requests as the API returns them, with the people and the company filled in."""
     requests = list(requests)
-    people = await load_users([i for r in requests for i in (r.user_id, r.admin_id, r.decided_by) if i])
+    people = await load_users([i for r in requests for i in (r.user_id, *recipients(r), r.decided_by) if i])
     companies = {c.id: c.name for c in await Company.find({"_id": {"$in": list({r.company_id for r in requests})}}).to_list()} if requests else {}
     out = []
     for r in requests:
@@ -211,12 +219,14 @@ async def outs(requests: Iterable[LeaveRequest]) -> list[LeaveRequestOut]:
                 duration=r.duration,
                 reason=r.reason,
                 admin=brief(people[r.admin_id]),
+                admins=[brief(people[i]) for i in recipients(r) if i in people],
                 status=r.status,
                 reject_reason=r.reject_reason,
                 created_at=as_utc(r.created_at),
                 decided_at=as_utc(r.decided_at) if r.decided_at else None,
                 decided_by=brief(people[r.decided_by]) if r.decided_by in people else None,
                 cancelled_at=as_utc(r.cancelled_at) if r.cancelled_at else None,
+                cancelled_from=r.cancelled_from,
             )
         )
     return out

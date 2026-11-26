@@ -1,20 +1,43 @@
+import io
 import mimetypes
 from pathlib import PurePath
 
 from beanie import PydanticObjectId
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile, status
 from fastapi import File as FormFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
+from PIL import Image, ImageOps
 
 from app.core.config import settings
 from app.core.deps import get_current_user
 from app.models import File, User
 from app.schemas.file import FileOut, LinkCreate
+from app.services.checklist import files_in_use
+from app.services.task_access import NO_ACCESS, task_files_hidden
 from app.services.storage import FileTooLarge, Storage, get_storage, safe_filename
 
 router = APIRouter(prefix="/files", tags=["files"], dependencies=[Depends(get_current_user)])
 
 BLOCKED_EXTENSIONS = {".exe", ".bat", ".sh", ".msi"}
+THUMB_MIMES = {"image/jpeg", "image/png", "image/webp"}  # gifs may be animated and svgs are vectors: those are always sent as they are
+
+
+def _thumbnail(path, width: int) -> bytes | None:
+    """The image scaled down to `width` px (never up), as WebP. None when it cannot be read or is already smaller."""
+    try:
+        with Image.open(path) as img:
+            img = ImageOps.exif_transpose(img)
+            if img.width <= width:
+                return None
+            img.thumbnail((width, width * 4))
+            if img.mode not in ("RGB", "RGBA"):
+                img = img.convert("RGBA" if "transparency" in img.info else "RGB")
+            out = io.BytesIO()
+            img.save(out, "WEBP", quality=80)
+            return out.getvalue()
+    except Exception:
+        return None
 
 
 async def _get_or_404(file_id: PydanticObjectId) -> File:
@@ -84,20 +107,32 @@ async def create_link(body: LinkCreate, user: User = Depends(get_current_user)) 
 
 
 @router.get("/{file_id}", response_model=FileOut)
-async def get_file(file_id: PydanticObjectId) -> File:
-    return await _get_or_404(file_id)
+async def get_file(file_id: PydanticObjectId, user: User = Depends(get_current_user)) -> File:
+    file = await _get_or_404(file_id)
+    if await task_files_hidden(file, user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, NO_ACCESS)
+    return file
 
 
 @router.get("/{file_id}/download")
 async def download_file(
-    file_id: PydanticObjectId, storage: Storage = Depends(get_storage)
-) -> FileResponse:
+    file_id: PydanticObjectId,
+    w: int | None = Query(default=None, ge=32, le=1600, description="Photos only: a smaller copy this many px wide, for thumbnails"),
+    storage: Storage = Depends(get_storage),
+    user: User = Depends(get_current_user),
+) -> Response:
     file = await _get_or_404(file_id)
+    if await task_files_hidden(file, user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, NO_ACCESS)
     if file.kind != "upload" or not file.storage_key:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Links have nothing to download")
     path = storage.get_path(file.storage_key)
     if not path.is_file():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "File is missing from storage")
+    if w and file.mime in THUMB_MIMES:
+        thumb = await run_in_threadpool(_thumbnail, path, w)
+        if thumb is not None:
+            return Response(thumb, media_type="image/webp", headers={"Cache-Control": "private, max-age=86400"})
     return FileResponse(path, media_type=file.mime, filename=file.name)
 
 
@@ -110,6 +145,8 @@ async def delete_file(
     file = await _get_or_404(file_id)
     if file.owner_id != user.id and user.role != "admin":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the owner or an admin can delete this file")
+    if file.id in await files_in_use([file.id]):
+        return  # a requirement or another task still shares it: dropping it from one place must not delete it from the others
     if file.storage_key:
         await storage.delete(file.storage_key)
     await file.delete()

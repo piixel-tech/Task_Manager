@@ -7,6 +7,7 @@ import type { ApiPriority, ApiTask, ApiTaskStatus } from '../../../services/http
 import { formatDate } from '../../../utils/time';
 import { formatDuration } from '../../../utils/format';
 import { isOverdue, StatusDot } from './TaskMeta';
+import { LiveTotal } from './LiveTotal';
 
 const CHIP = 'inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-semibold leading-none';
 const CHIP_SOFT = `${CHIP} bg-[var(--tp-chip)] text-[var(--tp-chip-ink)]`;
@@ -74,18 +75,19 @@ export const TaskDetailPanel: React.FC<{
   /** Shown in a box above the facts (the reviewer's comments on a task sent back). */
   requestedChanges?: string | null;
   busy: boolean;
-  /** Seconds the running timer has added since the task was loaded. */
-  tick: number;
+  /** Seconds the running timer has added since the task was loaded (used when `since` is not given). */
+  tick?: number;
+  /** When the task was loaded (ms). With it, only the time figure re-renders each second and the page need not tick. */
+  since?: number;
   onToggleTimer: () => void;
   onSubmit: () => void;
   onOpen: () => void;
-}> = ({ task, meId, requestedChanges, busy, tick, onToggleTimer, onSubmit, onOpen }) => {
+}> = ({ task, meId, requestedChanges, busy, tick = 0, since, onToggleTimer, onSubmit, onOpen }) => {
   const late = isOverdue(task);
   const lateDays = late && task.due_date ? differenceInCalendarDays(new Date(), parseISO(task.due_date)) : 0;
   const prio = PRIORITY_LOOK[task.priority];
   const step = reviewStep(task.status);
   const byOther = !!meId && task.assignee?.id === meId && !!task.created_by && task.created_by.id !== meId;
-  const total = task.total_seconds + (task.timer_running ? tick : 0);
 
   return (
     <article
@@ -181,7 +183,7 @@ export const TaskDetailPanel: React.FC<{
             <StatusDot running={task.timer_running} />
             {task.timer_running ? 'Stop timer' : 'Start timer'} · Total tracked
           </p>
-          <p className="mt-0.5 text-[30px] font-bold leading-tight tabular-nums">{formatDuration(total)}</p>
+          <p className="mt-0.5 text-[30px] font-bold leading-tight tabular-nums">{since === undefined ? formatDuration(task.total_seconds + (task.timer_running ? tick : 0)) : <LiveTotal base={task.total_seconds} running={!!task.timer_running} since={since} />}</p>
         </div>
         {task.can_work && (
           <button

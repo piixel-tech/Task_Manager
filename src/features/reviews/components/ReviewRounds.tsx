@@ -75,13 +75,21 @@ export const ReviewRounds: React.FC<{ rounds: Review[] }> = ({ rounds }) => (
 
         <div className="space-y-2 text-[13px]">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[var(--tm-ink-muted)]">
-            <Person who={r.submitted_by} /> submitted on {when(r.created_at)} to <Person who={r.approver} />
+            {r.no_review ? (
+              <>
+                Completed by <Person who={r.submitted_by} /> (head, no review) on {when(r.created_at)}
+              </>
+            ) : (
+              <>
+                <Person who={r.submitted_by} /> submitted on {when(r.created_at)} to <Person who={r.approver} />
+              </>
+            )}
           </p>
           <p className="whitespace-pre-wrap leading-relaxed text-[var(--tm-ink-bg)]">{r.note}</p>
           <SubmissionFiles files={r.files} />
         </div>
 
-        {r.decision !== 'pending' && (
+        {r.decision !== 'pending' && !r.no_review && (
           <div
             className={`space-y-1 rounded-[var(--tm-radius-md)] p-3 text-[13px] ${
               r.decision === 'changes_requested' ? 'bg-[var(--tm-danger-bg)]' : 'bg-[var(--tm-success-bg)]'

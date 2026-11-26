@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useCallback, useMemo, useState } from 'react';
+import { useNavigate, type NavigateFunction } from 'react-router-dom';
 import { AlertTriangle, ArrowUpRight, CalendarClock, CheckCircle2, CheckSquare, ChevronDown, Clock, Timer } from 'lucide-react';
 import { Avatar } from '../../../components/ui/Avatar';
 import { Button } from '../../../components/ui/Button';
@@ -11,13 +11,15 @@ import { StatCard } from '../../../components/ui/StatCard';
 import { StatusChip } from '../../../components/ui/StatusChip';
 import { ItemCardSkeletons } from '../../../components/ui/ItemCard';
 import { useAuthStore } from '../../../store/authStore';
-import { socket } from '../../../services/socket';
+import { toast } from '../../../store/useToastStore';
+import { useApiQuery } from '../../../hooks/useApiQuery';
 import { taskApi, type ApiTask } from '../../../services/http/taskApi';
 import type { UserBrief } from '../../../services/http/projectApi';
 import { formatDate } from '../../../utils/time';
 import { formatDuration } from '../../../utils/format';
+import { useNow } from '../../../hooks/useNow';
 import { isOverdue, StatusDot } from '../../tasks/components/TaskMeta';
-import { TaskTimerButton, useReloadOnTimerChange } from '../../tasks/components/TaskTimer';
+import { TaskTimerButton } from '../../tasks/components/TaskTimer';
 import { useSubfolderPresence } from './useSubfolderPresence';
 import { WorkingAvatars } from './WorkingAvatars';
 
@@ -59,50 +61,21 @@ const COMPLETED_SHOWN = 8;
  * and ticks once a second while a timer is running.
  */
 export const useSubfolderTasks = (subfolderId: string) => {
-  const [tasks, setTasks] = useState<ApiTask[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [now, setNow] = useState(() => Date.now());
-  const fetchedAt = useRef(Date.now());
+  // Through the data cache. Task notifications, timer changes and task writes mark it stale (services/realtimeCache.ts); the poll
+  // is for teammates' timers, which send no notification.
+  const query = useApiQuery(['tasks', 'subfolder', subfolderId], () => taskApi.list({ subfolder_id: subfolderId }), { refetchInterval: REFRESH_MS });
+  const tasks: ApiTask[] | null = query.data ?? null;
+  const error = tasks ? null : query.error;
+  const fetchedAt = query.fetchedAt;
 
-  const load = useCallback(async () => {
-    try {
-      const list = await taskApi.list({ subfolder_id: subfolderId });
-      fetchedAt.current = Date.now();
-      setNow(Date.now());
-      setTasks(list);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load the tasks');
-    }
-  }, [subfolderId]);
-
-  useEffect(() => {
-    setTasks(null);
-    load();
-  }, [load]);
-
-  useEffect(() => socket.on('notification', (n: { type?: string }) => n?.type?.startsWith('task_') && load()), [load]);
-  useReloadOnTimerChange(load);
-
-  useEffect(() => {
-    const t = setInterval(() => document.visibilityState === 'visible' && load(), REFRESH_MS);
-    return () => clearInterval(t);
-  }, [load]);
-
-  const anyRunning = !!tasks?.some((t) => t.timer_running);
-  useEffect(() => {
-    if (!anyRunning) return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [anyRunning]);
-
-  /** Total tracked time, counting the running session as it grows. */
-  const spent = (t: ApiTask) => t.total_seconds + (t.timer_running ? Math.max(0, (now - fetchedAt.current) / 1000) : 0);
-  /** How long the current session has been running. */
-  const sessionSeconds = (t: ApiTask) => {
+  // The page itself never ticks: the small <LiveSpent> / <LiveSession> below each own the one-second clock.
+  /** Total tracked time at `now`, counting the running session as it grows. */
+  const spent = useCallback((t: ApiTask, now: number) => t.total_seconds + (t.timer_running ? Math.max(0, (now - fetchedAt) / 1000) : 0), [fetchedAt]);
+  /** How long the current session has been running at `now`. */
+  const sessionSeconds = useCallback((t: ApiTask, now: number) => {
     const start = t.timer_started_at ? Date.parse(t.timer_started_at) : NaN;
     return Number.isNaN(start) ? 0 : Math.max(0, (now - start) / 1000);
-  };
+  }, []);
 
   // Who has a timer running, live (the same websocket as chat).
   const { workersOn, activeIds } = useSubfolderPresence(subfolderId);
@@ -111,6 +84,12 @@ export const useSubfolderTasks = (subfolderId: string) => {
 };
 
 export type SubfolderTasksData = ReturnType<typeof useSubfolderTasks>;
+
+type Seconds = (t: ApiTask, now: number) => number;
+
+/** Only these re-render every second, and only while the task's timer runs. */
+const LiveSpent: React.FC<{ task: ApiTask; spent: Seconds }> = ({ task, spent }) => <>{formatDuration(spent(task, useNow(!!task.timer_running)))}</>;
+const LiveSession: React.FC<{ task: ApiTask; seconds: Seconds; format: (s: number) => string }> = ({ task, seconds, format }) => <>{format(seconds(task, useNow(!!task.timer_running)))}</>;
 
 const byDue = (a: ApiTask, b: ApiTask) => (a.due_date ?? '9999-12-31').localeCompare(b.due_date ?? '9999-12-31') || b.created_at.localeCompare(a.created_at);
 
@@ -121,6 +100,11 @@ const useTaskPath = () => {
   return (id: string) => `${role === 'admin' ? '/admin' : '/app'}/tasks/${id}`;
 };
 
+/** Everyone sees the card, but only the people on a task can open it. */
+export const NO_TASK_ACCESS = 'Only people on this task can see its details';
+const openTask = (navigate: NavigateFunction, taskPath: (id: string) => string, t: ApiTask) =>
+  t.can_open === false ? toast.info(NO_TASK_ACCESS) : navigate(taskPath(t.id));
+
 const counts = (tasks: ApiTask[]) => ({
   in_progress: tasks.filter((t) => groupOf(t) === 'in_progress').length,
   upcoming: tasks.filter((t) => groupOf(t) === 'upcoming').length,
@@ -129,7 +113,7 @@ const counts = (tasks: ApiTask[]) => ({
 });
 
 /** Avatars of everyone with a running timer, with the task and how long this session has run. */
-const WorkingNow: React.FC<{ tasks: ApiTask[]; sessionSeconds: (t: ApiTask) => number; taskPath: (id: string) => string }> = ({ tasks, sessionSeconds, taskPath }) => {
+const WorkingNow: React.FC<{ tasks: ApiTask[]; sessionSeconds: Seconds; taskPath: (id: string) => string }> = ({ tasks, sessionSeconds, taskPath }) => {
   const navigate = useNavigate();
   const running = tasks.filter((t) => t.timer_running);
   if (running.length === 0) return null;
@@ -144,7 +128,7 @@ const WorkingNow: React.FC<{ tasks: ApiTask[]; sessionSeconds: (t: ApiTask) => n
           <li key={t.id}>
             <button
               type="button"
-              onClick={() => navigate(taskPath(t.id))}
+              onClick={() => openTask(navigate, taskPath, t)}
               className="flex max-w-[320px] items-center gap-2.5 rounded-full bg-[var(--tm-card-muted)] py-1.5 pl-1.5 pr-4 text-left transition-colors hover:bg-[var(--tm-bg-sunken)]"
             >
               <Avatar name={t.assignee?.name ?? '?'} src={t.assignee?.avatar_url ?? undefined} size="sm" />
@@ -152,7 +136,7 @@ const WorkingNow: React.FC<{ tasks: ApiTask[]; sessionSeconds: (t: ApiTask) => n
                 <span className="block truncate text-[12.5px] font-bold text-[var(--tm-ink)]">{t.title}</span>
                 <span className="block truncate text-[11.5px] text-[var(--tm-ink-muted)]">
                   {t.assignee?.name ?? 'Someone'} ·{' '}
-                  <span className="font-semibold tabular-nums text-[var(--tm-success)]">{formatDuration(sessionSeconds(t))}</span>
+                  <span className="font-semibold tabular-nums text-[var(--tm-success)]"><LiveSession task={t} seconds={sessionSeconds} format={formatDuration} /></span>
                 </span>
               </span>
             </button>
@@ -163,7 +147,7 @@ const WorkingNow: React.FC<{ tasks: ApiTask[]; sessionSeconds: (t: ApiTask) => n
   );
 };
 
-const TaskRow: React.FC<{ task: ApiTask; spent: number; sessionSeconds: number; workers: UserBrief[]; onOpen: () => void }> = ({
+const TaskRow: React.FC<{ task: ApiTask; spent: Seconds; sessionSeconds: Seconds; workers: UserBrief[]; onOpen: () => void }> = ({
   task: t,
   spent,
   sessionSeconds,
@@ -202,11 +186,11 @@ const TaskRow: React.FC<{ task: ApiTask; spent: number; sessionSeconds: number; 
       </span>
       <span className="flex w-20 items-center gap-1.5 text-[12.5px] font-semibold tabular-nums text-[var(--tm-ink-soft)]" title="Time spent">
         <Clock className="h-4 w-4 shrink-0" />
-        {formatDuration(spent)}
+        <LiveSpent task={t} spent={spent} />
       </span>
       {t.timer_running && (
         <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--tm-success-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--tm-success)]">
-          <StatusDot running /> Running {minutes(sessionSeconds)}
+          <StatusDot running /> Running <LiveSession task={t} seconds={sessionSeconds} format={minutes} />
         </span>
       )}
     </button>
@@ -313,7 +297,7 @@ export const SubfolderTasksTab: React.FC<TabProps> = ({ data, filter, onFilter }
                 {!collapsed && (
                 <Stagger className="space-y-3" role="list">
                   {rows.map((t) => (
-                    <TaskRow key={t.id} task={t} spent={spent(t)} sessionSeconds={sessionSeconds(t)} workers={workersOn(t.id)} onOpen={() => navigate(taskPath(t.id))} />
+                    <TaskRow key={t.id} task={t} spent={spent} sessionSeconds={sessionSeconds} workers={workersOn(t.id)} onOpen={() => openTask(navigate, taskPath, t)} />
                   ))}
                 </Stagger>
                 )}
@@ -389,7 +373,7 @@ export const SubfolderTaskSummary: React.FC<{ data: SubfolderTasksData; onOpen: 
                   <li key={t.id} className="relative">
                     <button
                       type="button"
-                      onClick={() => navigate(taskPath(t.id))}
+                      onClick={() => openTask(navigate, taskPath, t)}
                       className={`flex w-full items-center gap-3 rounded-[var(--tm-radius-md)] px-2 py-1.5 text-left transition-colors hover:bg-[var(--tm-card-muted)] ${t.can_work ? 'pr-12' : ''} ${
                         t.timer_running ? 'bg-[var(--tm-success-bg)]' : ''
                       }`}
@@ -400,7 +384,7 @@ export const SubfolderTaskSummary: React.FC<{ data: SubfolderTasksData; onOpen: 
                       {t.timer_running && (
                         <span className="inline-flex items-center gap-1 text-[11.5px] font-bold text-[var(--tm-success)]">
                           <Timer className="h-3.5 w-3.5" />
-                          {formatDuration(spent(t))}
+                          <LiveSpent task={t} spent={spent} />
                         </span>
                       )}
                     </button>

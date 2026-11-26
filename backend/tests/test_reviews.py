@@ -340,3 +340,61 @@ async def test_a_submission_emails_the_chosen_head_with_a_button_to_the_task(cli
     box.clear()
     await client.post(f"/reviews/{r.json()['id']}/changes", json={"comment": "Please fix"}, headers=team.hana.headers)
     assert not box
+
+
+# --- Times: stored in UTC, always sent with a timezone ---------------------------------------------------------------
+async def test_review_times_are_sent_as_utc_with_a_timezone(client, team):
+    _, rv = await submitted(client, team)
+    got = (await client.get("/reviews", headers=team.hana.headers)).json()[0]
+    assert got["created_at"].endswith("Z") or got["created_at"].endswith("+00:00")  # never a bare, zone-less time
+    await client.post(f"/reviews/{rv['id']}/approve", headers=team.hana.headers)
+    done = (await client.get(f"/tasks/{rv['task_id']}/reviews", headers=team.mia.headers)).json()[0]
+    assert done["decided_at"].endswith("Z") or done["decided_at"].endswith("+00:00")
+
+
+# --- Clearing from my own list ---------------------------------------------------------------------------------------
+async def test_hiding_from_to_review_only_changes_my_list(client, team):
+    t, rv = await submitted(client, team)
+    await client.post(f"/reviews/{rv['id']}/approve", headers=team.hana.headers)
+
+    assert (await client.post(f"/reviews/{rv['id']}/hide", json={"scope": "inbox"}, headers=team.hana.headers)).status_code == 200
+    assert (await client.get("/reviews", headers=team.hana.headers)).json() == []
+    assert len((await client.get("/reviews", headers=team.admin.headers)).json()) == 1  # an admin's own list is separate
+    hist = (await client.get(f"/tasks/{t['id']}/reviews", headers=team.mia.headers)).json()
+    assert len(hist) == 1 and hist[0]["hidden_in_mine"] is False  # the history and the submitter's list are untouched
+    assert (await get_task(client, team.mia, t))["status"] == "approved"
+
+
+async def test_cannot_hide_someone_elses_review(client, team):
+    _, rv = await submitted(client, team)
+    assert (await client.post(f"/reviews/{rv['id']}/hide", json={"scope": "inbox"}, headers=team.vic.headers)).status_code == 403
+    assert (await client.post(f"/reviews/{rv['id']}/hide", json={"scope": "mine"}, headers=team.hana.headers)).status_code == 403
+    assert (await client.post(f"/reviews/{rv['id']}/hide", json={"scope": "inbox"}, headers=team.cleo.headers)).status_code == 403
+
+
+async def test_hiding_my_submission_keeps_the_round_and_a_resubmission_returns(client, team):
+    t, rv = await submitted(client, team)
+    await client.post(f"/reviews/{rv['id']}/request-changes", json={"comments": "Fix it"}, headers=team.hana.headers)
+    assert (await client.post(f"/reviews/{rv['id']}/hide", json={"scope": "mine"}, headers=team.mia.headers)).status_code == 200
+    rounds = (await client.get(f"/tasks/{t['id']}/reviews", headers=team.mia.headers)).json()
+    assert len(rounds) == 1 and rounds[0]["hidden_in_mine"] is True
+
+    again = await submit(client, team.mia, t, team.hana)
+    assert again.status_code == 201 and again.json()["hidden_in_mine"] is False  # the new round shows up again
+
+
+async def test_clear_all_only_clears_finished_items(client, team):
+    _, done = await submitted(client, team)
+    await client.post(f"/reviews/{done['id']}/approve", headers=team.hana.headers)
+    _, waiting = await submitted(client, team)
+
+    r = await client.post("/reviews/clear", json={"scope": "inbox"}, headers=team.hana.headers)
+    assert r.status_code == 200 and r.json() == {"cleared": 1}
+    assert [x["id"] for x in (await client.get("/reviews", headers=team.hana.headers)).json()] == [waiting["id"]]
+    assert (await client.get("/reviews/pending-count", headers=team.hana.headers)).json() == {"count": 1}
+
+    r = await client.post("/reviews/clear", json={"scope": "mine"}, headers=team.mia.headers)
+    assert r.json() == {"cleared": 1}
+    flags = {x["id"]: x["hidden_in_mine"] for x in (await client.get(f"/tasks/{waiting['task_id']}/reviews", headers=team.mia.headers)).json()}
+    assert flags == {waiting["id"]: False}  # still waiting: kept
+    assert (await client.post("/reviews/clear", json={"scope": "inbox"}, headers=team.cleo.headers)).status_code == 403

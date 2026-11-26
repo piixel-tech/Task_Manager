@@ -1,8 +1,8 @@
+import { DateTimeInput } from '../../../components/ui/DateTimeInput';
 import React, { useCallback, useEffect, useState } from 'react';
 import { CalendarClock, FileText, Pencil, X } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
 import { Skeleton } from '../../../components/ui/Skeleton';
-import { Input } from '../../../components/ui/Input';
 import { Modal } from '../../../components/ui/Modal';
 import { RichEditor, type RichEditorHandle } from '../../../components/editor/RichEditor';
 import { RichText } from '../../../components/editor/RichText';
@@ -101,7 +101,7 @@ export const ScheduledModal: React.FC<Props> = ({ group, onClose, onChanged }) =
         <div className="space-y-4">
           <RichEditor key={editing.id} ref={editor} initialHtml={editing.body} onChange={({ empty: e }) => setEmpty(e)} maxHeightClass="max-h-60" label="Scheduled message" />
           {editing.files.length > 0 && <p className="text-[12px] text-[var(--tm-ink-muted)]">Attachments: {editing.files.map((f) => f.name).join(', ')}</p>}
-          <Input label="Send at" type="datetime-local" value={when} min={toLocalInput(new Date(Date.now() + 60_000))} onChange={(e) => setWhen(e.target.value)} />
+          <DateTimeInput label="Send at" value={when} min={toLocalInput(new Date(Date.now() + 60_000))} onChange={setWhen} />
           <div className="flex justify-end gap-3">
             <Button variant="outline" onClick={() => setEditing(null)}>
               Back

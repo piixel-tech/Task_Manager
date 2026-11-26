@@ -77,7 +77,7 @@ export const HeroCard: React.FC<HeroCardProps> = ({
       <div className="relative flex flex-col gap-4 p-5 sm:p-6 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0 flex-1">
           {eyebrow && (
-            <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-[var(--tm-on-primary)]/12 px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--tm-on-primary)]/85 backdrop-blur-sm">
+            <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-[var(--tm-on-primary)]/12 px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--tm-on-primary)]/85">
               {icon}
               {eyebrow}
             </div>

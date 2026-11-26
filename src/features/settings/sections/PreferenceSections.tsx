@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, Play, Plus } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/Card';
 import { Switch } from '../../../components/ui/Switch';
+import { Select } from '../../../components/ui/Select';
 import { Button } from '../../../components/ui/Button';
 import { StatusChip } from '../../../components/ui/StatusChip';
 import { ChangePasswordCard } from '../../../components/settings/ChangePasswordCard';
@@ -36,7 +37,7 @@ export const NotificationsSection: React.FC = () => {
     <div className="space-y-6">
     <Card>
       <CardHeader>
-        <CardTitle>Notifications</CardTitle>
+        <CardTitle>Notifications and sound</CardTitle>
         <CardDescription>
           Choose which kinds of updates you get.
         </CardDescription>
@@ -66,7 +67,7 @@ export const NotificationsSection: React.FC = () => {
 };
 
 const AlertRow: React.FC<{ title: string; note: string; children: React.ReactNode }> = ({ title, note, children }) => (
-  <div className="flex items-center justify-between gap-4 rounded-[var(--tm-radius-sm)] px-1 py-3">
+  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-[var(--tm-radius-sm)] px-1 py-3">
     <div className="min-w-0">
       <p className="text-[14px] font-bold text-[var(--tm-ink)]">{title}</p>
       <p className="text-[12.5px] text-[var(--tm-ink-muted)]">{note}</p>
@@ -75,9 +76,10 @@ const AlertRow: React.FC<{ title: string; note: string; children: React.ReactNod
   </div>
 );
 
+/** The sounds as a dropdown, with a play button to hear the one shown. */
 const SoundPicker: React.FC<{ label: string; value: AlertSound; volume: number; disabled?: boolean; onPick: (id: AlertSound) => void }> = ({ label, value, volume, disabled, onPick }) => (
-  <div className="flex items-center gap-2">
-    <select
+  <div className="flex w-full items-center gap-2 sm:w-64">
+    <Select
       aria-label={label}
       value={value}
       disabled={disabled}
@@ -86,21 +88,16 @@ const SoundPicker: React.FC<{ label: string; value: AlertSound; volume: number; 
         onPick(id);
         playAlertSound(id, volume);
       }}
-      className="rounded-[var(--tm-radius-sm)] border border-[var(--tm-border)] bg-[var(--tm-card)] px-3 py-1.5 text-[13px] font-semibold text-[var(--tm-ink)] disabled:opacity-50"
-    >
-      {SOUND_OPTIONS.map((o) => (
-        <option key={o.id} value={o.id}>
-          {o.label}
-        </option>
-      ))}
-    </select>
+      options={SOUND_OPTIONS.map((o) => ({ value: o.id, label: o.label }))}
+    />
     <button
       type="button"
-      aria-label={`Preview ${label.toLowerCase()}`}
+      aria-label={`Preview ${label}`}
+      disabled={disabled}
       onClick={() => playAlertSound(value, volume)}
-      className="grid h-8 w-8 place-items-center rounded-full border border-[var(--tm-border)] text-[var(--tm-primary-dark)] hover:bg-[var(--tm-bg-sunken)]"
+      className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-[var(--tm-border)] bg-[var(--tm-card)] text-[var(--tm-primary-dark)] transition-colors hover:bg-[var(--tm-bg-sunken)] disabled:cursor-not-allowed disabled:opacity-50"
     >
-      <Play className="h-3.5 w-3.5" />
+      <Play className="h-4 w-4" />
     </button>
   </div>
 );

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, ChevronLeft, ClipboardList, Download, History, Link2, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ChevronLeft, ClipboardList, Download, History, Link2, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { Avatar } from '../../../components/ui/Avatar';
 import { AssetDownloadButton } from '../../../components/ui/AssetDownloadButton';
 import { AuthImage } from '../../../components/ui/AuthImage';
@@ -11,7 +11,7 @@ import { useMasterSelection } from '../../../components/ui/MasterDetail';
 import { Input } from '../../../components/ui/Input';
 import { PillTabs } from '../../../components/ui/PillTabs';
 import { InfoTip } from '../../../components/ui/InfoTip';
-import { SkeletonRows } from '../../../components/ui/Skeleton';
+import { SkeletonCard, SkeletonRows } from '../../../components/ui/Skeleton';
 import { useConfirm } from '../../../hooks/useConfirm';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../../store/authStore';
@@ -35,48 +35,33 @@ const BADGE: Record<RequirementBadge, { label: string; className: string }> = {
 const date = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
-type Kind = 'pdf' | 'file' | 'link' | 'note';
-type KindFilter = 'all' | 'files' | 'links' | 'notes';
+type Kind = 'pdf' | 'file' | 'link' | 'other';
+type KindFilter = 'all' | 'files' | 'links';
 
-const URL_IN_TEXT = /https?:\/\/\S+/i;
-
-/** What a requirement is, read from what is already on it: its files, link attachments and any address in the text. */
+/** What a requirement is, read from what is already on it: its files and link attachments. */
 const kindOf = (r: Requirement): Kind => {
   if (r.attachments.some((a) => a.mime === 'application/pdf' || a.name.toLowerCase().endsWith('.pdf'))) return 'pdf';
   if (r.attachments.some((a) => a.kind === 'upload')) return 'file';
-  if (r.attachments.some((a) => a.kind === 'link') || URL_IN_TEXT.test(r.details)) return 'link';
-  return 'note';
+  if (r.attachments.some((a) => a.kind === 'link')) return 'link';
+  return 'other';
 };
 
 const matchesKind = (r: Requirement, f: KindFilter) => {
   if (f === 'all') return true;
   const k = kindOf(r);
   if (f === 'files') return k === 'pdf' || k === 'file';
-  if (f === 'links') return r.attachments.some((a) => a.kind === 'link') || URL_IN_TEXT.test(r.details);
-  return k === 'note';
+  return r.attachments.some((a) => a.kind === 'link');
 };
 
 const filesOf = (r: Requirement) => r.attachments.filter((a) => a.kind !== 'link');
 const linksOf = (r: Requirement) => r.attachments.filter((a) => a.kind === 'link');
 
-/** NOTE, LINK or "2 FILES": the small badge on a list row. */
+/** LINK or "2 FILES": the small badge on a list row. */
 const badgeLabel = (r: Requirement): string => {
   const n = filesOf(r).length;
   if (n > 0) return `${n} ${n === 1 ? 'FILE' : 'FILES'}`;
-  return kindOf(r) === 'link' ? 'LINK' : 'NOTE';
+  return kindOf(r) === 'link' ? 'LINK' : 'ITEM';
 };
-
-/**
- * The notes as shown: blank lines squeezed and list markers with nothing after them ("1.", "2.", "-")
- * dropped, so an empty note never turns into a row of empty numbers or bullets. Empty gives "".
- */
-export const cleanNotes = (details: string): string =>
-  details
-    .split('\n')
-    .filter((line) => !/^\s*(\d+[.)]|[-*•])\s*$/.test(line))
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
 
 const sizeOf = (bytes: number): string => (bytes >= 1_048_576 ? `${(bytes / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 const extOf = (name: string): string => {
@@ -91,7 +76,6 @@ const hostOf = (url: string): string => {
   }
 };
 
-const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 const dashed =
   'inline-flex items-center gap-1.5 rounded-full border border-dashed border-[var(--tm-border)] px-3 py-1.5 text-[12.5px] font-semibold text-[var(--tm-ink-soft)] transition-colors hover:bg-[var(--tm-bg-sunken)] hover:text-[var(--tm-ink)] disabled:opacity-60';
@@ -157,8 +141,8 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders }) =>
   // Teammates' and the client's changes arrive live.
   useEffect(
     () =>
-      socket.on('notification', (n: { type?: string; link?: string }) => {
-        if (n?.type?.startsWith('requirement_') && n.link?.includes(projectId)) load();
+      socket.on('subfolder:changed', (n: { area?: string; project_id?: string }) => {
+        if (n?.area === 'requirements' && n.project_id === projectId) load();
       }),
     [projectId, load]
   );
@@ -227,15 +211,15 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders }) =>
   };
 
   const makeTask = (r: Requirement) => {
-    const notes = cleanNotes(r.details);
     const files = r.attachments.length;
     setTaskFrom({
       title: r.title.slice(0, 200),
-      description: notes ? notes.split(/\n+/).map((l) => `<p>${escapeHtml(l)}</p>`).join('') : '<p>See the attached requirement files.</p>',
+      description: '<p>See the attached files and links from the requirement.</p>',
       projectId: r.project_id,
       subfolderId: r.subfolder?.id,
       requirementId: r.id,
-      filesNote: files ? `The ${files} ${files === 1 ? 'file or link' : 'files and links'} from this requirement ${files === 1 ? 'is' : 'are'} attached to the task as copies.` : undefined
+      attachments: r.attachments,
+      filesNote: files ? `The ${files} ${files === 1 ? 'file or link' : 'files and links'} from this requirement ${files === 1 ? 'is' : 'are'} attached below: the same stored ${files === 1 ? 'item' : 'items'}, not copies. Remove any you don't need.` : undefined
     });
   };
 
@@ -287,7 +271,6 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders }) =>
     const badge = BADGE[r.author_badge];
     const files = filesOf(r);
     const links = linksOf(r);
-    const notes = cleanNotes(r.details);
     return (
       <article className="rounded-[var(--tm-radius-card)] border border-[var(--tm-border)] bg-[var(--tm-card)] p-5 shadow-soft-sm sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -335,14 +318,15 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders }) =>
           {r.edited && <span title={`Last edited ${date(r.updated_at)}`}>· Edited</span>}
         </div>
 
-        <section className="mt-6" aria-label="Notes">
-          <h3 className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-[var(--tm-ink-muted)]">Notes</h3>
-          {notes ? (
-            <p className="whitespace-pre-wrap break-words text-[14px] leading-relaxed text-[var(--tm-ink)]">{notes}</p>
-          ) : (
-            <p className="text-[13.5px] italic text-[var(--tm-ink-muted)]">No notes…</p>
-          )}
-        </section>
+        {r.task && (
+          <button
+            type="button"
+            onClick={() => navigate(`${prefix}/tasks/${r.task!.id}`)}
+            className="mt-3 inline-flex max-w-full items-center gap-1.5 rounded-full bg-[var(--tm-success-bg)] px-3 py-1 text-[12px] font-bold text-[var(--tm-success)] hover:underline"
+          >
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">Task created · {r.task.title}</span>
+          </button>
+        )}
 
         {files.length > 0 && (
           <section className="mt-6" aria-label="Files">
@@ -359,7 +343,7 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders }) =>
                 <li key={f.id} className="overflow-hidden rounded-[var(--tm-radius-md)] border border-[var(--tm-border)] bg-[var(--tm-card)]">
                   <button type="button" onClick={() => void assetApi.open(f, files)} aria-label={`Preview ${f.name}`} className="block w-full text-left">
                     {f.mime.startsWith('image/') ? (
-                      <AuthImage url={f.url} alt={f.name} className="h-28 w-full object-cover" />
+                      <AuthImage url={f.url} thumb={480} alt={f.name} className="h-28 w-full object-cover" />
                     ) : (
                       <div className="grid h-28 w-full place-items-center bg-[var(--tm-card-muted)]">
                         <span className="rounded-[var(--tm-radius-sm)] bg-[var(--tm-primary-soft)] px-3 py-1.5 text-[13px] font-extrabold tracking-wide text-[var(--tm-primary-dark)]">{extOf(f.name)}</span>
@@ -486,8 +470,7 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders }) =>
               tabs={[
                 { id: 'all', label: 'All' },
                 { id: 'files', label: 'Files' },
-                { id: 'links', label: 'Links' },
-                { id: 'notes', label: 'Notes' }
+                { id: 'links', label: 'Links' }
               ]}
             />
             {subfolders.length > 0 && (
@@ -535,7 +518,7 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders }) =>
           >
             <ChevronLeft className="h-4 w-4" /> All
           </button>
-          {loading ? null : !selected ? (
+          {loading ? <SkeletonCard lines={6} /> : !selected ? (
             <EmptyState
               icon={<ClipboardList className="h-6 w-6 text-[var(--tm-primary-dark)]" />}
               title={filtered ? 'No requirements match' : 'No requirements yet'}

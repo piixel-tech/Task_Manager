@@ -13,6 +13,11 @@ MAX_DETAILS = 10_000
 Badge = Literal["client", "head", "admin", "member"]
 
 
+class TaskRef(BaseModel):
+    id: PydanticObjectId
+    title: str
+
+
 def _title(v: str) -> str:
     v = " ".join(v.split())
     if not v:
@@ -59,6 +64,7 @@ class RequirementOut(BaseModel):
     title: str
     details: str
     attachments: list[FileOut]
+    task: TaskRef | None = None  # the task made from it, if any (only if the viewer can open that task)
     author: UserBrief | None
     author_badge: Badge
     created_at: datetime

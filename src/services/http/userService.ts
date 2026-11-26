@@ -67,6 +67,11 @@ export class HttpUserService implements IUserService {
     await wrap(() => api.delete(`/users/${id}`), 'Failed to deactivate user');
   }
 
+  /** Permanent: only for an inactive member; their tasks, time logs and messages stay as history. */
+  async deletePermanently(id: string): Promise<void> {
+    await wrap(() => api.delete(`/users/${id}/permanent`), 'Failed to delete user');
+  }
+
   async resetPassword(id: string, newPassword?: string): Promise<User> {
     return this.updateUser(id, { password: newPassword });
   }

@@ -78,7 +78,7 @@ async def build_sections(user: User) -> list[tuple[str, int, Section]]:
     )
 
     if user.role == "admin":
-        pending = await LeaveRequest.find({"admin_id": user.id, "status": "pending", "deleted_at": None}).sort("created_at").to_list()
+        pending = await LeaveRequest.find({"$or": [{"admin_id": user.id}, {"admin_ids": user.id}], "status": "pending", "deleted_at": None}).sort("created_at").to_list()
         if pending:
             who = {p.id: p for p in await User.find({"_id": {"$in": [r.user_id for r in pending]}}).to_list()}
             from app.services.leave_requests import TYPE_LABEL, when_text

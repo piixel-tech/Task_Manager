@@ -72,7 +72,7 @@ export const TeamMonthlyGoalBar: React.FC = () => {
       <div className="relative">
         <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3.5">
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[14px] bg-[var(--tm-on-primary)]/15 backdrop-blur-sm">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[14px] bg-[var(--tm-on-primary)]/15">
               <Target className="h-5 w-5" />
             </span>
 
@@ -133,7 +133,7 @@ export const TeamMonthlyGoalBar: React.FC = () => {
                 <button
                   onClick={() => setIsEditing(true)}
                   className="inline-flex items-center gap-1.5 rounded-full bg-[var(--tm-on-primary)]/12 px-4 py-2
-                    text-[12.5px] font-bold text-[var(--tm-on-primary)] backdrop-blur-sm transition-colors hover:bg-[var(--tm-on-primary)]/22"
+                    text-[12.5px] font-bold text-[var(--tm-on-primary)] transition-colors hover:bg-[var(--tm-on-primary)]/22"
                 >
                   <Edit2 className="h-3.5 w-3.5" /> Edit target
                 </button>

@@ -8,7 +8,19 @@ from pymongo.errors import DuplicateKeyError
 from app.core.deps import get_current_user, require_role
 from app.core.security import hash_password
 from app.core.timeutil import today_local
-from app.models import Company, User
+from app.models import (
+    Company,
+    DailyStatus as _DailyStatus,
+    IntegrationConnection,
+    LeaveRequest,
+    Notification,
+    PushSubscription,
+    Project,
+    Session,
+    Subfolder,
+    TimeLog,
+    User,
+)
 from app.models.daily_status import DailyStatus
 from app.services.celebrations import apply_dates, joined_on
 from app.schemas.user import PersonProfile, TeamMember, UserCreate, UserOut, UserUpdate
@@ -75,7 +87,7 @@ async def profile(user_id: PydanticObjectId, viewer: User = Depends(get_current_
         raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
     company = await Company.get(person.company_id) if person.company_id else None
     record = None
-    if person.role != "client":
+    if person.role == "employee":  # admins and clients have no daily status
         record = await DailyStatus.find_one(DailyStatus.user_id == person.id, DailyStatus.date == today_local().isoformat())
     focus = person.focus_until
     return PersonProfile(
@@ -197,3 +209,27 @@ async def deactivate_user(user_id: PydanticObjectId, admin: User = Depends(admin
     user.is_active = False
     await user.save()
     return user
+
+
+@router.delete("/{user_id}/permanent", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_user_permanently(user_id: PydanticObjectId, admin: User = Depends(admin_only)) -> None:
+    """Remove an inactive member for good, whatever they have done. Their sign-ins, notifications and personal settings go with them,
+    their running timer is stopped, and they leave every subfolder and project. Tasks, time logs and chat messages stay as history and
+    show without a name (the API already allows a missing person there)."""
+    if admin.id == user_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "You cannot delete yourself")
+    user = await _get_or_404(user_id)
+    if user.is_active:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Deactivate this member first")
+    now = datetime.now(timezone.utc)
+    async for log in TimeLog.find({"user_id": user_id, "running": True}):
+        log.running = False
+        log.ended_at = now
+        log.seconds = max(0, int((now - log.started_at.replace(tzinfo=timezone.utc)).total_seconds())) if log.started_at.tzinfo is None else max(0, int((now - log.started_at).total_seconds()))
+        await log.save()
+    for model, fields in ((Subfolder, ("head_ids", "member_ids", "viewer_ids")), (Project, ("client_ids",))):
+        for field in fields:
+            await model.get_motor_collection().update_many({field: user_id}, {"$pull": {field: user_id}})
+    for model in (Session, Notification, PushSubscription, IntegrationConnection, _DailyStatus, LeaveRequest):
+        await model.find({"user_id": user_id}).delete()
+    await user.delete()

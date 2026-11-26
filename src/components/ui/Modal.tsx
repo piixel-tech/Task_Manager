@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
 import { backdropVariants, modalVariants } from './motion';
 import { useMotionPrefs } from './useMotionPrefs';
+import { useScrollLock } from '../../hooks/useScrollLock';
 
 export interface ModalProps {
   isOpen: boolean;
@@ -43,16 +44,14 @@ export const Modal: React.FC<ModalProps> = ({
   const { reduced } = useMotionPrefs();
   const body = useRef<HTMLDivElement>(null);
 
+  useScrollLock(isOpen);
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && dismissible) onClose();
     };
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.body.style.overflow = prev;
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen, onClose, dismissible]);
@@ -68,7 +67,7 @@ export const Modal: React.FC<ModalProps> = ({
             animate="show"
             exit="exit"
             onClick={dismissible ? onClose : undefined}
-            className="absolute inset-0 bg-[var(--tm-scrim)] backdrop-blur-[6px]"
+            className="absolute inset-0 bg-[var(--tm-scrim)] backdrop-blur-[4px]"
           />
 
           <motion.div

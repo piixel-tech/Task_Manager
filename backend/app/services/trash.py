@@ -365,7 +365,7 @@ async def purge(item: TrashItem) -> None:
     if item.kind == "message":
         await drop_file_if_unused((item.payload.get("message") or {}).get("file_id"), ignore_trash=item.id)
     else:
-        await delete_files(item.file_ids)
+        await delete_files(item.file_ids, ignore_trash=item.id)
     await item.delete()
 
 

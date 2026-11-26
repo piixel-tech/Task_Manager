@@ -37,9 +37,13 @@ export const DeliverablesView: React.FC<{ title: string; data: Deliverables }> =
                 <li key={i.id} className="space-y-3 rounded-[var(--tm-radius-md)] bg-[var(--tm-card-muted)] p-4">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[13.5px] font-bold text-[var(--tm-ink)]">{i.title}</span>
-                    <span className="text-[12px] font-semibold text-[var(--tm-ink-soft)]">{data.stage_labels[i.stage] ?? i.stage}</span>
+                    <span className="text-[12px] font-semibold text-[var(--tm-ink-soft)]">{i.stages?.find((s) => s.key === i.stage)?.label ?? data.stage_labels[i.stage] ?? i.stage}</span>
                   </div>
-                  <StageStepper stages={data.stages} stage={i.stage} labels={data.stage_labels} />
+                  <StageStepper
+                    stages={i.stages?.length ? i.stages.map((s) => s.key) : data.stages}
+                    stage={i.stage}
+                    labels={i.stages?.length ? Object.fromEntries(i.stages.map((s) => [s.key, s.label])) : data.stage_labels}
+                  />
                 </li>
               ))}
             </ul>

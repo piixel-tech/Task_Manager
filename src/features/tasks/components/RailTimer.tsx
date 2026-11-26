@@ -23,10 +23,11 @@ const placeOf = (el: HTMLElement | null) => {
 export const RailTimer: React.FC = () => {
   const navigate = useNavigate();
   const role = useAuthStore((s) => s.user?.role);
-  const { state, running, paused, task, seconds, busy } = useMyTimer();
   const btn = useRef<HTMLButtonElement>(null);
   const [hover, setHover] = useState(false);
   const [open, setOpen] = useState(false);
+  // The rail button itself shows no seconds, so the clock only ticks here while the hover tip or the panel is showing them.
+  const { state, running, paused, task, seconds, busy } = useMyTimer(hover || open);
   const [pos, setPos] = useState({ left: 0, bottom: 0 });
 
   useEffect(() => {

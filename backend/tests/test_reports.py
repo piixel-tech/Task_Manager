@@ -74,7 +74,7 @@ async def test_the_report_counts_attendance_tasks_time_and_changes(client, team)
     a = rep["attendance"]
     assert (a["present"], a["wfh"], a["leave"], a["half_day"]) == (1, 1, 1, 0)
     assert a["avg_login"] == "10:30"  # 9:30, 10:30, 11:30 -> the first-set times, not the later changes
-    assert [d["login_time"] for d in a["days"]] == ["09:30", "10:30", "11:30"]
+    assert [d["login_time"] for d in a["days"] if d["status"] != "absent"] == ["09:30", "10:30", "11:30"]  # today starts Absent: not a day they set
     t = rep["tasks"]
     passed = days[2] < today.isoformat()  # "Still open" was due on the 3rd: overdue once that day has passed
     assert (t["assigned"], t["completed"], t["early"], t["on_time"], t["late"], t["pending"], t["overdue"]) == (3, 2, 1, 0, 1, 0 if passed else 1, 1 if passed else 0)
@@ -166,3 +166,14 @@ def test_summary_sentence_and_vs_last_month():
     empty = r.model_copy(update={"attendance": r.attendance.model_copy(update={"days": []}), "tasks": r.tasks.model_copy(update={"assigned": 0, "pending": 0}), "time": r.time.model_copy(update={"total_seconds": 0})})
     assert summarize(empty) == "No activity was recorded for Kanisha in November so far."
 
+
+
+async def test_the_report_shows_the_half_of_a_half_day_and_an_admin_edit(client, team):
+    from app.models.daily_status import StatusEdit
+
+    day = today_local().replace(day=1).isoformat()
+    edit = StatusEdit(by=team.admin.user.id, at=at(day, 18), from_status="present", to_status="half_day", from_login_at=at(day, 9), to_login_at=at(day, 14, 5), to_half="second")
+    await DailyStatus(user_id=team.mia.user.id, date=day, status="half_day", half="second", set_at=at(day, 14, 5), first_set_at=at(day, 14, 5), edits=[edit]).insert()
+
+    days = [d for d in (await client.get(url(team.mia.user), headers=team.mia.headers)).json()["attendance"]["days"] if d["status"] != "absent"]  # today starts Absent
+    assert days == [{"date": day, "status": "half_day", "login_time": "14:05", "half": "second", "edited": True, "edited_by": team.admin.user.name, "present_from": None, "present_to": None, "present_minutes": 0, "late_minutes": 305}]

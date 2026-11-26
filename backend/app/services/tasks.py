@@ -1,4 +1,5 @@
 """Helpers shared by the tasks router and the reminder job."""
+import asyncio
 from datetime import datetime, timezone
 from typing import Iterable
 
@@ -9,16 +10,18 @@ from pymongo.errors import DuplicateKeyError
 from app.core.config import settings
 from app.core.permissions import can, require
 from app.core.timeutil import as_utc
-from app.models import File, Project, Subfolder, Task, TaskReview, TimeLog, User
+from app.models import File, Project, Requirement, Subfolder, Task, TaskReview, TimeLog, User
 from app.models import ChatGroup, ChatMessage
 from app.models.task import OPEN_STATUSES
 from app.schemas.file import FileOut
-from app.schemas.task import TaskOut, TaskSource
+from app.schemas.task import RequirementRef, TaskOut, TaskSource
 from app.services import richtext
 from app.services.activity import delete_activity, unresolved_counts
+from app.services.checklist import delete_files
 from app.services.chat import publish_message
 from app.services.notify import notify
-from app.services.projects import brief, load_users, unique
+from app.services.projects import brief, load_users, subfolders_of, unique
+from app.services.task_access import participants_of
 from app.services.timer import publish_change
 from app.services.storage import get_storage
 
@@ -54,15 +57,17 @@ async def get_task_or_404(task_id: PydanticObjectId) -> Task:
     return task
 
 
-async def check_assets(asset_ids: list[PydanticObjectId], user: User) -> None:
-    """Attachments must exist and be the actor's own uploads/links (admins may attach any)."""
+async def check_assets(asset_ids: list[PydanticObjectId], user: User, shared: Iterable[PydanticObjectId] = ()) -> None:
+    """Attachments must exist and be the actor's own uploads/links (admins may attach any). `shared`: files the actor may
+    attach as they are, because they can already open the thing they belong to (a requirement's files)."""
+    shared = set(shared)
     ids = unique(asset_ids)
     if not ids:
         return
     found = {f.id: f for f in await File.find({"_id": {"$in": ids}}).to_list()}
     for fid in ids:
         f = found.get(fid)
-        if f is None or (f.owner_id != user.id and user.role != "admin"):
+        if f is None or (f.owner_id != user.id and user.role != "admin" and fid not in shared):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Invalid attachment: upload the file or link first")
 
 
@@ -154,36 +159,59 @@ async def begin_timer(task: Task, user: User) -> list[TimeLog]:
 
 
 # --- Output ------------------------------------------------------------------------------------
+async def _requirement_refs(tasks: list[Task], projects: dict, viewer: User) -> dict[PydanticObjectId, RequirementRef]:
+    """The "From requirement" link of each task, for the viewers who may open that project's requirements."""
+    ids = unique(t.requirement_id for t in tasks if t.requirement_id)
+    if not ids or viewer.role == "client":
+        return {}
+    reqs = {r.id: r for r in await Requirement.find({"_id": {"$in": ids}}).to_list()}
+    visible: dict[PydanticObjectId, bool] = {}
+    out: dict[PydanticObjectId, RequirementRef] = {}
+    for t in tasks:
+        req = reqs.get(t.requirement_id) if t.requirement_id else None
+        project = projects.get(req.project_id) if req else None
+        if req is None or project is None:
+            continue
+        if req.project_id not in visible:
+            visible[req.project_id] = can(viewer, "requirement.view", siblings=await subfolders_of(project.id), project=project)
+        if visible[req.project_id]:
+            out[t.id] = RequirementRef(id=req.id, title=req.title, project_id=req.project_id)
+    return out
+
+
 async def task_outs(tasks: list[Task], viewer: User) -> list[TaskOut]:
     """Build API output for many tasks with a handful of queries instead of a few per task."""
     if not tasks:
         return []
-    people = await load_users([i for t in tasks for i in (t.assignee_id, t.created_by)])
-    files = {
-        f.id: f for f in await File.find({"_id": {"$in": unique(a for t in tasks for a in t.asset_ids)}}).to_list()
-    }
-    subs = {s.id: s for s in await Subfolder.find({"_id": {"$in": unique(t.subfolder_id for t in tasks)}}).to_list()}
-    projects = {p.id: p for p in await Project.find({"_id": {"$in": unique(t.project_id for t in tasks)}}).to_list()}
-    running = {
-        log.task_id: log
-        for log in await TimeLog.find({"task_id": {"$in": [t.id for t in tasks]}, "running": True}).to_list()
-    }
-
-    reviews = await TaskReview.find({"task_id": {"$in": [t.id for t in tasks]}}).to_list()
+    task_ids = [t.id for t in tasks]
+    # Eight independent lookups: asked together, so the wait is one round trip to the database, not eight in a row.
+    people, file_rows, sub_rows, project_rows, running_rows, reviews, unresolved, group_rows = await asyncio.gather(
+        load_users([i for t in tasks for i in (t.assignee_id, t.created_by)]),
+        File.find({"_id": {"$in": unique(a for t in tasks for a in t.asset_ids)}}).to_list(),
+        Subfolder.find({"_id": {"$in": unique(t.subfolder_id for t in tasks)}}).to_list(),
+        Project.find({"_id": {"$in": unique(t.project_id for t in tasks)}}).to_list(),
+        TimeLog.find({"task_id": {"$in": task_ids}, "running": True}).to_list(),
+        TaskReview.find({"task_id": {"$in": task_ids}}).to_list(),
+        unresolved_counts(task_ids),
+        ChatGroup.find({"_id": {"$in": unique(t.source_group_id for t in tasks if t.source_group_id)}}).to_list(),
+    )
+    files = {f.id: f for f in file_rows}
+    subs = {s.id: s for s in sub_rows}
+    projects = {p.id: p for p in project_rows}
+    running = {log.task_id: log for log in running_rows}
     pending = {r.task_id: r for r in reviews if r.decision == "pending"}
     rounds: dict = {}
     for r in reviews:
         rounds[r.task_id] = rounds.get(r.task_id, 0) + 1
 
-    unresolved = await unresolved_counts([t.id for t in tasks])
-    groups = {
-        g.id: g
-        for g in await ChatGroup.find({"_id": {"$in": unique(t.source_group_id for t in tasks if t.source_group_id)}}).to_list()
-    }
+    groups = {g.id: g for g in group_rows}
+    requirements = await _requirement_refs(tasks, projects, viewer)
 
     now = now_utc()
+    on_task = await participants_of(tasks)
     out = []
     for t in tasks:
+        opens = viewer.role == "admin" or viewer.id in on_task[t.id]  # everyone else gets the card only: no description, files, source or requirement
         source_group = groups.get(t.source_group_id) if t.source_group_id else None
         log = running.get(t.id)
         sub = subs.get(t.subfolder_id)
@@ -198,12 +226,13 @@ async def task_outs(tasks: list[Task], viewer: User) -> list[TaskOut]:
                 subfolder_id=t.subfolder_id,
                 subfolder_name=sub.name if sub else "",
                 title=t.title,
-                description=t.description,
-                description_html=t.description_html,
-                description_text=richtext.read(t.description)[0] if t.description_html else t.description,
+                description=t.description if opens else "",
+                description_html=t.description_html if opens else False,
+                description_text=(richtext.read(t.description)[0] if t.description_html else t.description) if opens else "",
                 unresolved_changes=unresolved.get(t.id, 0),
+                requirement=requirements.get(t.id) if opens else None,
                 source=TaskSource(group_id=source_group.id, group_name=source_group.name, message_id=t.source_message_id)
-                if source_group and t.source_message_id and can(viewer, "chat.member", source_group)
+                if opens and source_group and t.source_message_id and can(viewer, "chat.member", source_group)
                 else None,
                 assignee=brief(people[t.assignee_id]) if t.assignee_id in people else None,
                 created_by=brief(people[t.created_by]) if t.created_by in people else None,
@@ -212,7 +241,7 @@ async def task_outs(tasks: list[Task], viewer: User) -> list[TaskOut]:
                 priority=t.priority,
                 status=t.status,
                 progress=t.progress,
-                assets=[FileOut.model_validate(files[a], from_attributes=True) for a in t.asset_ids if a in files],
+                assets=[FileOut.model_validate(files[a], from_attributes=True) for a in t.asset_ids if a in files] if opens else [],
                 total_seconds=t.total_seconds + max(0, live),
                 timer_running=log is not None,
                 timer_started_at=as_utc(log.started_at) if log else None,
@@ -222,6 +251,7 @@ async def task_outs(tasks: list[Task], viewer: User) -> list[TaskOut]:
                 pending_review_id=review.id if review else None,
                 can_review=bool(review) and can(viewer, "task.review", sub, approver_id=review.approver_id),
                 review_rounds=rounds.get(t.id, 0),
+                can_open=opens,
             )
         )
     return out
@@ -241,10 +271,8 @@ async def delete_tasks(tasks: list[Task]) -> None:
             await storage.delete(f.storage_key)
         await f.delete()
     await TaskReview.find({"task_id": {"$in": ids}}).delete()
-    for f in await File.find({"_id": {"$in": unique(a for t in tasks for a in t.asset_ids)}}).to_list():
-        if f.storage_key:
-            await storage.delete(f.storage_key)
-        await f.delete()
+    await Task.find({"_id": {"$in": ids}}).delete()  # first, so their own references no longer count as "in use"
+    await delete_files(unique(a for t in tasks for a in t.asset_ids))  # files a requirement still shares stay
     await delete_activity(task_ids=ids)
     # Messages these tasks were made from lose their "Task created" chip.
     for msg in await ChatMessage.find({"task_id": {"$in": ids}}).to_list():
@@ -252,7 +280,6 @@ async def delete_tasks(tasks: list[Task]) -> None:
         group = await ChatGroup.get(msg.group_id)
         if group:
             await publish_message(group, await ChatMessage.get(msg.id), "chat:message_update")
-    await Task.find({"_id": {"$in": ids}}).delete()
 
 
 async def delete_tasks_in_project(project_id: PydanticObjectId) -> None:

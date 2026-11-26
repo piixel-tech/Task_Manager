@@ -61,11 +61,11 @@ export function useChatRealtime(): void {
             clearTimeout(running.timer);
             useToastStore.getState().dismiss(running.toastId);
             const count = running.count + 1;
-            const toastId = toast.info(group.name, `${count} new messages in ${group.name}`, link);
+            const toastId = toast.notify(group.name, `${count} new messages in ${group.name}`, link);
             batches.set(m.group_id, { count, toastId, timer: setTimeout(() => batches.delete(m.group_id), BATCH_WINDOW_MS) });
           } else {
             const body = `${m.sender?.name.split(' ')[0] ?? 'Someone'}: ${previewOf(m)}`;
-            const toastId = toast.info(group.name, body, link);
+            const toastId = toast.notify(group.name, body, link);
             batches.set(m.group_id, { count: 1, toastId, timer: setTimeout(() => batches.delete(m.group_id), BATCH_WINDOW_MS) });
             playNotificationSound();
             showDesktopNotification(group.name, body, () => router.navigate(link), `chat-${m.id}`);

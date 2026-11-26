@@ -103,7 +103,7 @@ export const ActivityPanel: React.FC<{ task: ApiTask }> = ({ task }) => {
           ) : (
             <ol className="space-y-2.5 border-l-2 border-[var(--tm-border)] pl-4">
               {log.map((e) => (
-                <li key={e.id} className="relative text-[13px] text-[var(--tm-ink-soft)]">
+                <li key={e.id} className={`relative text-[13px] text-[var(--tm-ink-soft)] ${log.length > 50 ? 'tm-cv [--tm-cv-h:28px]' : ''}`}>
                   <span className="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-[var(--tm-primary)]" />
                   <strong className="text-[var(--tm-ink)]">{e.author?.id === me.id ? 'You' : (e.author?.name ?? 'Someone')}</strong> {e.text}
                   <span className="ml-2 text-[11px] text-[var(--tm-ink-muted)]">{formatTimeAgo(e.created_at)}</span>

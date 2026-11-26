@@ -47,7 +47,29 @@ describe('ProgressToastHost', () => {
     await startUpload();
     for (const name of ['Pause', 'Cancel', 'Expand details', 'More']) expect(screen.getByRole('button', { name })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Cancel', 'Copy details']);
+    // Pause, Cancel and Expand are buttons on the card already, so the menu holds only what they don't cover
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Copy details']);
+  });
+
+  it('the ⋮ menu is drawn in a portal on the page (not inside the clipped toast) and closes on Esc, outside click and choosing a row', async () => {
+    render(<ProgressToastHost />);
+    await startUpload();
+    const card = screen.getByRole('group', { name: 'Uploading 3 files' });
+    const more = screen.getByRole('button', { name: 'More' });
+    fireEvent.click(more);
+    const menu = screen.getByRole('menu');
+    expect(card.contains(menu)).toBe(false);
+    expect(menu.parentElement).toBe(document.body);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.click(more);
+    fireEvent.click(screen.getByRole('menu').previousElementSibling!); // the click-away layer
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.click(more);
+    Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copy details' }));
+    await flush();
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 
   it('pauses and resumes', async () => {
@@ -89,6 +111,7 @@ describe('ProgressToastHost', () => {
     void runJob({ title: 'Creating task', run: () => new Promise(() => undefined) });
     await flush();
     expect(screen.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['Assigning task', 'Creating task']);
+    expect(screen.getByRole('region', { name: '2 tasks in progress' })).toBeTruthy(); // one panel with one header
     expect(screen.getAllByText('Working…')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull(); // single actions can't pause
   });
@@ -128,5 +151,14 @@ describe('ProgressToastHost', () => {
     });
     expect(calls).toBe(2);
     expect(screen.getByText('Done')).toBeTruthy();
+  });
+  it('several uploads stack in one panel under a single header', async () => {
+    render(<ProgressToastHost />);
+    for (const name of ['a', 'b']) {
+      void runJob({ title: 'Uploading ' + name, items: [{ name: name + '.png', size: 10 }, { name: name + '2.png', size: 10 }], run: () => new Promise(() => undefined) });
+    }
+    await flush();
+    const panel = screen.getByRole('region', { name: 'Uploading 4 files' });
+    expect(within(panel).getAllByRole('group')).toHaveLength(2);
   });
 });

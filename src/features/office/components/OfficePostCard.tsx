@@ -120,7 +120,7 @@ export const OfficePostCard: React.FC<Props> = ({ post, index = 0, onViewed, onR
           aria-label="Enlarge photo"
           className="block h-16 w-16 overflow-hidden rounded-[12px] border border-[var(--tm-border)]"
         >
-          <AuthImage url={post.photo.url} alt={`Photo for: ${post.text.slice(0, 60)}`} className="h-full w-full object-cover" />
+          <AuthImage url={post.photo.url} thumb={160} alt={`Photo for: ${post.text.slice(0, 60)}`} className="h-full w-full object-cover" />
         </button>
       )}
 
@@ -181,13 +181,14 @@ export const OfficePostCard: React.FC<Props> = ({ post, index = 0, onViewed, onR
       </div>
 
       {/* Footer: seen by + resolve */}
-      <div className="flex items-center justify-between gap-2 max-sm:flex-wrap">
-        <div className="relative flex min-w-0 items-center text-[11.5px] text-[var(--tm-ink-muted)]">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="relative flex min-w-0 max-w-full items-center text-[11.5px] text-[var(--tm-ink-muted)]">
           {post.seen_by.length > 0 ? (
             <>
               <button
                 type="button"
                 aria-expanded={popover === 'seen'}
+                title={post.seen_by.map((u) => u.name).join(', ')}
                 onClick={() => setPopover((p) => (p === 'seen' ? null : 'seen'))}
                 className="flex min-w-0 items-center gap-2 rounded-full hover:text-[var(--tm-ink)]"
               >

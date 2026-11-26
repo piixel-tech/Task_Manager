@@ -31,6 +31,7 @@ import { CornerButton } from '../../../components/ui/CornerButton';
 import { ItemsDrawer } from '../../../components/ui/ItemsDrawer';
 import { StatCard } from '../../../components/ui/StatCard';
 import { HeroCard, HeroStat } from '../../../components/ui/HeroCard';
+import { BookMeetingButton } from '../../calendar/components/BookMeetingButton';
 import { ProgressRing } from '../../../components/ui/ProgressRing';
 import { PageHeader } from '../../../components/ui/PageHeader';
 import { StaggerItem } from '../../../components/ui/Stagger';
@@ -144,6 +145,7 @@ export const AdminDashboardPage: React.FC = () => {
               <Button size="sm" variant="ghostDark" onClick={() => navigate('/admin/calendar')}>
                 Calendar
               </Button>
+              <BookMeetingButton />
             </>
           }
         >

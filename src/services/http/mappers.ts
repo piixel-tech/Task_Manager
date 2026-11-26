@@ -16,6 +16,7 @@ export interface ApiUser {
   birth_year?: number | null;
   joined_on?: string;
   must_change_password?: boolean;
+  external_email?: boolean;
   settings?: UserSettings;
   is_active: boolean;
   focus_until?: string | null;
@@ -45,6 +46,7 @@ export function toUser(u: ApiUser, companies: ApiCompany[]): User {
     birthday: u.birthday || undefined,
     birthYear: u.birth_year ?? undefined,
     mustChangePassword: u.must_change_password || undefined,
+    externalEmail: u.external_email || undefined,
     settings: u.settings,
     company: (name === 'unwork' ? 'unwork' : 'piixel') as Company,
     companyId: u.company_id ?? undefined,

@@ -13,12 +13,13 @@
   z-index: 45;
   pointer-events: none;
   opacity: 0;
-  -webkit-backdrop-filter: grayscale(0) brightness(1) blur(0);
-  backdrop-filter: grayscale(0) brightness(1) blur(0);
-  transition: opacity 600ms var(--tm-ease), backdrop-filter 600ms var(--tm-ease), -webkit-backdrop-filter 600ms var(--tm-ease);
+  visibility: hidden; /* no filter work at all while Focus mode is off */
+  transition: opacity 250ms var(--tm-ease), visibility 0s linear 250ms; /* opacity only: the filter itself is never animated */
 }
 html[data-focus='on'] .tm-focus-veil {
   opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
   -webkit-backdrop-filter: grayscale(1) brightness(0.86) blur(1.5px);
   backdrop-filter: grayscale(1) brightness(0.86) blur(1.5px);
 }
@@ -152,6 +153,7 @@ html[data-tab-hidden] .tm-living-bg > i {
   --st-wfh: #1d56b8;
   --st-half_day: #855400;
   --st-leave: #b01e2c;
+  --st-absent: #7a1f2b;
   --st-holiday: #6a3bcc;
   --st-weekend: #5b626c;
 }

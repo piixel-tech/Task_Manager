@@ -1,5 +1,5 @@
 import type React from 'react';
-import { Bell, Building2, Download, Gift, HelpCircle, Mail, Keyboard, KeyRound, Palette, PartyPopper, Plug, Settings2, Goal, ShieldCheck, Trash2, User, Users } from 'lucide-react';
+import { Bell, Building2, Gift, HelpCircle, Mail, Keyboard, KeyRound, Palette, PartyPopper, Plug, Settings2, Goal, ShieldCheck, Trash2, User, Users } from 'lucide-react';
 import type { UserRole } from '../../types';
 
 export interface SettingsItem {
@@ -17,7 +17,7 @@ const TEAM: UserRole[] = ['admin', 'employee'];
 export const ME_ITEMS: SettingsItem[] = [
   { id: 'profile', label: 'My profile', icon: User, roles: EVERYONE },
   { id: 'password', label: 'Change password', icon: KeyRound, roles: EVERYONE },
-  { id: 'notifications', label: 'Notifications', icon: Bell, roles: EVERYONE },
+  { id: 'notifications', label: 'Notifications and sound', icon: Bell, roles: EVERYONE },
   { id: 'focus', label: 'Focus mode', icon: Goal, roles: TEAM },
   { id: 'appearance', label: 'Appearance', icon: Palette, roles: EVERYONE },
   { id: 'connected-apps', label: 'Connected apps', icon: Plug, roles: TEAM },
@@ -33,7 +33,6 @@ export const ADMIN_ITEMS: SettingsItem[] = [
   { id: 'festival-greetings', label: 'Festival greetings', icon: Gift, roles: ['admin'] },
   { id: 'email', label: 'Email', icon: Mail, roles: ['admin'] },
   { id: 'trash', label: 'Trash', icon: Trash2, roles: ['admin'] },
-  { id: 'export', label: 'Export', icon: Download, roles: ['admin'] },
   { id: 'security', label: 'Security', icon: ShieldCheck, roles: ['admin'] }
 ];
 

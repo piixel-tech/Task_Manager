@@ -18,10 +18,14 @@ class TaskReview(Document):
     note: str
     file_ids: list[PydanticObjectId] = Field(default_factory=list)
     decision: ReviewDecision = "pending"
+    no_review: bool = False  # a head/admin completed it directly, nobody reviewed it
     comments: str | None = None
     decided_by: PydanticObjectId | None = None  # the approver, or an admin stepping in
     decided_at: datetime | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    # People who cleared this round from their own list. View-only: the task, the round and its history are untouched.
+    inbox_hidden_for: list[PydanticObjectId] = Field(default_factory=list)  # cleared from "To review"
+    mine_hidden_for: list[PydanticObjectId] = Field(default_factory=list)  # cleared from "My submissions"
 
     class Settings:
         name = "task_reviews"

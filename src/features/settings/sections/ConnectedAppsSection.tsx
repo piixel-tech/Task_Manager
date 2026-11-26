@@ -11,6 +11,7 @@ import { StatusChip } from '../../../components/ui/StatusChip';
 import { useConfirm } from '../../../hooks/useConfirm';
 import { integrationApi, type ConnectedApp } from '../../../services/http/integrationApi';
 import { toast } from '../../../store/useToastStore';
+import { useAuthStore } from '../../../store/authStore';
 
 const RESULT_TOASTS: Record<string, { tone: 'success' | 'error' | 'info'; title: string }> = {
   connected: { tone: 'success', title: 'Google connected' },
@@ -141,6 +142,7 @@ const AppCard: React.FC<{ app: ConnectedApp; confirm: ReturnType<typeof useConfi
 
   const toggle = (id: string) => setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
   const writable = conn?.config.calendars.filter((c) => c.writable) ?? [];
+  const externalEmail = !!useAuthStore((s) => s.user)?.externalEmail;
 
   return (
     <Card>
@@ -166,6 +168,11 @@ const AppCard: React.FC<{ app: ConnectedApp; confirm: ReturnType<typeof useConfi
       <CardContent className="space-y-6">
         {!conn && (
           <div className="space-y-3">
+            {externalEmail && (
+              <p className="rounded-[var(--tm-radius-sm)] bg-[var(--tm-card-muted)] px-3 py-2 text-[12.5px] font-semibold text-[var(--tm-ink-soft)]">
+                Your sign-in email is not a company address. Google works if it is a Google account; otherwise Google is not available for this email.
+              </p>
+            )}
             <ul className="list-disc space-y-1 pl-5 text-[13px] text-[var(--tm-ink-soft)]">
               <li>Your Google events show on your Task Manager calendar. Teammates only see “Busy”.</li>
               <li>Your bookings and task due dates are added to your Google Calendar, each booking with a Google Meet link and invites for guests.</li>

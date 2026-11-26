@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest_asyncio
 
 from app.core.timeutil import today_local
-from app.models import Company, File, Notification, Project, Subfolder, Task, TimeLog
+from app.models import Company, File, Notification, Project, Subfolder, Task, TaskReview, TimeLog
 from app.services.reminders import run_reminders
 from app.services.tasks import now_utc
 
@@ -187,6 +187,20 @@ async def test_list_visibility_and_filters(client, team):
     assert await client.get("/tasks", headers=team.ollie.headers) is not None
     assert names(await client.get("/tasks", headers=team.ollie.headers)) == []  # other project, nothing assigned
     assert vid["id"]
+
+
+async def test_my_tasks_are_only_those_assigned_to_me_even_for_heads_and_admins(client, team):
+    mine_head = await make_task(client, team, assignee=team.hana, title="Head's own")  # a head's task for herself
+    await make_task(client, team, assignee=team.mia, title="Given to Mia")  # a head assigned it to someone else
+    await create(client, team.admin, team.design, team.admin, title="Admin's own")
+    await make_task(client, team, assignee=team.max, title="Given to Max")
+    names = lambda r: sorted(t["title"] for t in r.json())  # noqa: E731
+
+    assert names(await client.get("/tasks?mine=true", headers=team.hana.headers)) == ["Head's own"]  # not what she handed out
+    assert names(await client.get("/tasks?mine=true", headers=team.admin.headers)) == ["Admin's own"]  # not every task, even as admin
+    assert names(await client.get("/tasks?mine=true&assignee_id=" + str(team.mia.id), headers=team.admin.headers)) == ["Admin's own"]  # no way to widen it
+    assert names(await client.get("/tasks?mine=true&status=" + mine_head["status"], headers=team.hana.headers)) == ["Head's own"]
+    assert names(await client.get("/tasks?mine=true&status=approved", headers=team.hana.headers)) == []
 
 
 async def test_outsider_cannot_open_a_task_unless_assigned_to_it(client, team):
@@ -463,3 +477,169 @@ async def test_reassigning_marks_it_unseen_for_the_new_assignee(client, team):
     r = await client.patch(f"/tasks/{t['id']}", json={"assignee_id": team.max.id}, headers=team.hana.headers)
     assert r.status_code == 200, r.text
     assert await unseen(client, team.max) == 1 and await unseen(client, team.mia) == 0
+
+
+async def test_my_filter_options_and_filters_only_cover_my_tasks(client, team):
+    await make_task(client, team, assignee=team.mia, title="Mine", priority="high")
+    await make_task(client, team, assignee=team.max, title="Not mine")
+    opts = (await client.get("/tasks/filter-options", headers=team.mia.headers)).json()
+    assert [p["id"] for p in opts["projects"]] == [str(team.project.id)]
+    assert [s["id"] for s in opts["subfolders"]] == [str(team.design.id)] and opts["subfolders"][0]["project_id"] == str(team.project.id)
+    nothing = (await client.get("/tasks/filter-options", headers=team.ollie.headers)).json()
+    assert nothing == {"projects": [], "subfolders": [], "people": []}  # no task assigned: no options
+    assert (await client.get("/tasks/filter-options", headers=team.cleo.headers)).status_code == 403
+    assert (await client.get("/tasks/filter-options")).status_code == 401
+
+    names = lambda r: sorted(t["title"] for t in r.json())  # noqa: E731
+    base = "/tasks?mine=true"
+    assert names(await client.get(f"{base}&priority=high", headers=team.mia.headers)) == ["Mine"]
+    assert names(await client.get(f"{base}&priority=low", headers=team.mia.headers)) == []
+    assert names(await client.get(f"{base}&subfolder_id={team.design.id}&project_id={team.project.id}", headers=team.mia.headers)) == ["Mine"]
+
+
+# --- Privacy: only the people on a task can open it ------------------------------------------------------------------------------
+async def test_only_the_creator_assignee_and_chosen_reviewer_can_open_a_task(client, team):
+    t = await make_task(client, team, assignee=team.mia, title="Private one")  # created by the head, for Mia
+    tid = t["id"]
+    f = await upload(client, team.hana)
+    await client.patch(f"/tasks/{tid}", json={"asset_ids": [f["id"]]}, headers=team.hana.headers)
+
+    detail = lambda who: client.get(f"/tasks/{tid}", headers=who.headers)  # noqa: E731
+    for who in (team.hana, team.mia, team.admin):  # creator, assignee, and an admin (who may open every task)
+        assert (await detail(who)).status_code == 200, who
+    for who in (team.max,):  # a member of the subfolder who is not on it
+        r = await detail(who)
+        assert r.status_code == 403 and r.json()["detail"] == "Only people on this task can see its details", who
+    for who in (team.vic, team.ollie):  # outside the subfolder: already no access
+        assert (await detail(who)).status_code == 403, who
+
+    # every other detail API says no too
+    for who in (team.max,):
+        for url in (f"/tasks/{tid}/activity", f"/tasks/{tid}/time-logs", f"/timer/log/{tid}", f"/tasks/{tid}/reviews", f"/tasks/{tid}/approvers", f"/tasks/{tid}/submit-options"):
+            assert (await client.get(url, headers=who.headers)).status_code == 403, (who, url)
+        assert (await client.post(f"/tasks/{tid}/activity", json={"kind": "comment", "text": "hi"}, headers=who.headers)).status_code in (403, 422)
+        assert (await client.get(f"/files/{f['id']}", headers=who.headers)).status_code == 403
+        assert (await client.get(f"/files/{f['id']}/download", headers=who.headers)).status_code == 403
+    for url in (f"/tasks/{tid}/activity", f"/tasks/{tid}/time-logs", f"/timer/log/{tid}", f"/tasks/{tid}/reviews"):
+        assert (await client.get(url, headers=team.mia.headers)).status_code == 200, url
+    assert (await client.get(f"/files/{f['id']}/download", headers=team.mia.headers)).status_code == 200
+
+    # the card is still in the lists, without the details
+    card = next(x for x in (await client.get("/tasks", headers=team.max.headers)).json() if x["id"] == tid)
+    assert card["title"] == "Private one" and card["assignee"]["name"] == "Mia Member" and card["status"] == "todo" and "due_date" in card
+    assert card["can_open"] is False and card["description"] == "" and card["assets"] == []
+    mine = next(x for x in (await client.get("/tasks", headers=team.mia.headers)).json() if x["id"] == tid)
+    assert mine["can_open"] is True and mine["description"] and len(mine["assets"]) == 1
+
+    # the head picked to review a submission joins them (a head who is not on the task cannot open it)
+    other = (await create(client, team.admin, team.design, team.mia, title="Admin's task for Mia")).json()
+    assert (await client.get(f"/tasks/{other['id']}", headers=team.hana.headers)).status_code == 403
+    await TaskReview(task_id=__import__("beanie").PydanticObjectId(other["id"]), round=1, submitted_by=team.mia.id, approver_id=team.hana.id, note="done").insert()
+    assert (await client.get(f"/tasks/{other['id']}", headers=team.hana.headers)).status_code == 200
+    assert (await client.get(f"/tasks/{other['id']}", headers=team.max.headers)).status_code == 403
+
+
+# --- The Tasks page views, counts, search and access ------------------------------------------------------------------------------
+async def views(client, who, scope, extra=""):
+    r = await client.get(f"/tasks?scope={scope}{extra}", headers=who.headers)
+    assert r.status_code == 200, r.text
+    return sorted(t["title"] for t in r.json())
+
+
+async def test_the_views_split_tasks_by_who_made_and_who_got_them(client, team):
+    await create(client, team.mia, team.design, team.mia, title="Self")  # Mia for herself
+    await make_task(client, team, assignee=team.mia, title="From Hana")  # Hana gives Mia
+    await make_task(client, team, assignee=team.max, title="Hana to Max")
+    await create(client, team.admin, team.design, team.hana, title="Admin to Hana")
+
+    assert await views(client, team.mia, "created") == ["Self"]
+    assert await views(client, team.mia, "assigned") == ["From Hana"]
+    assert await views(client, team.mia, "by_me") == []
+    assert await views(client, team.hana, "by_me") == ["From Hana", "Hana to Max"]  # a head handing work to members
+    assert await views(client, team.hana, "assigned") == ["Admin to Hana"]
+    assert await views(client, team.hana, "created") == []
+    # all = the three views together; nobody sees what is not theirs
+    assert await views(client, team.mia, "all") == ["From Hana", "Self"]
+    assert await views(client, team.hana, "all") == ["Admin to Hana", "From Hana", "Hana to Max"]
+    assert await views(client, team.max, "all") == ["Hana to Max"]
+    # an admin's "all" is everyone's tasks; the other views are only the admin's own
+    assert await views(client, team.admin, "all") == ["Admin to Hana", "From Hana", "Hana to Max", "Self"]
+    assert await views(client, team.admin, "by_me") == ["Admin to Hana"]
+    assert await views(client, team.admin, "assigned") == []
+
+
+async def test_pending_review_has_the_tasks_i_submitted_and_the_ones_i_review(client, team):
+    t = await make_task(client, team, assignee=team.mia, title="Waiting")
+    await make_task(client, team, assignee=team.mia, title="Still open")
+    task = await Task.get(t["id"])
+    task.status = "submitted"
+    await task.save()
+    await TaskReview(task_id=task.id, round=1, submitted_by=team.mia.id, approver_id=team.vic.id, note="done").insert()
+    assert await views(client, team.mia, "review") == ["Waiting"]  # I submitted it
+    assert await views(client, team.vic, "review") == ["Waiting"]  # I am the reviewer
+    assert await views(client, team.vic, "all") == ["Waiting"]
+    assert await views(client, team.max, "review") == []
+    assert await views(client, team.hana, "review") == []  # created it, but it is neither hers to review nor submitted by her
+
+
+async def test_counts_cover_pending_upcoming_in_progress_and_overdue_only(client, team):
+    await make_task(client, team, title="Late", due_date=day(-2))
+    await make_task(client, team, title="Soon", due_date=day(3))
+    running = await make_task(client, team, title="Going", due_date=day(5))
+    late_running = await make_task(client, team, title="Going late", due_date=day(-1))
+    sent = await make_task(client, team, title="Sent")
+    done = await make_task(client, team, title="Done")
+    for tid, st in ((running["id"], "in_progress"), (late_running["id"], "in_progress"), (sent["id"], "submitted"), (done["id"], "approved")):
+        task = await Task.get(tid)
+        task.status = st
+        await task.save()
+    row = (await client.get("/tasks/counts", headers=team.mia.headers)).json()["assigned"]
+    assert row == {"pending": 1, "upcoming": 1, "in_progress": 1, "overdue": 2, "total": 5}  # Done is not counted
+    assert (await client.get("/tasks/counts", headers=team.cleo.headers)).status_code == 403
+    # a list for the same view has the same tasks in the same groups
+    listed = (await client.get("/tasks?scope=assigned", headers=team.mia.headers)).json()
+    assert len([t for t in listed if t["status"] != "approved"]) == row["total"]
+
+
+async def test_search_and_due_filters_run_in_the_database(client, team):
+    await make_task(client, team, title="Homepage hero", due_date=day(-1))
+    await make_task(client, team, title="Logo (v2)", due_date=day(0))
+    await make_task(client, team, title="No date here")
+    assert await views(client, team.mia, "assigned", "&q=HOME") == ["Homepage hero"]
+    assert await views(client, team.mia, "assigned", "&q=(v2)") == ["Logo (v2)"]  # typed text is not a pattern
+    assert await views(client, team.mia, "assigned", "&due=overdue") == ["Homepage hero"]
+    assert await views(client, team.mia, "assigned", "&due=today") == ["Logo (v2)"]
+    assert await views(client, team.mia, "assigned", "&due=none") == ["No date here"]
+    assert await views(client, team.mia, "assigned", "&q=logo&due=today") == ["Logo (v2)"]
+
+
+async def test_the_assigner_and_any_admin_can_open_the_detail_page(client, team):
+    t = await make_task(client, team, assignee=team.mia, title="Handed over")
+    for who in (team.hana, team.admin, team.mia):
+        assert (await client.get(f"/tasks/{t['id']}", headers=who.headers)).status_code == 200, who
+        assert (await client.get(f"/tasks/{t['id']}/activity", headers=who.headers)).status_code == 200, who
+    assert (await client.get(f"/tasks/{t['id']}", headers=team.max.headers)).status_code == 403
+    assert (await client.get(f"/tasks/{t['id']}", headers=team.ollie.headers)).status_code == 403
+
+
+async def test_admin_separates_own_work_from_the_team(client, team):
+    await create(client, team.admin, team.design, team.admin, title="Admin own")  # made for myself
+    await create(client, team.admin, team.design, team.hana, title="Admin to Hana")
+    await make_task(client, team, assignee=team.mia, title="Hana to Mia")
+    await make_task(client, team, assignee=team.max, title="Hana to Max")
+
+    assert await views(client, team.admin, "mine") == ["Admin own"]
+    assert await views(client, team.admin, "by_me") == ["Admin to Hana"]
+    assert await views(client, team.admin, "team") == ["Admin to Hana", "Hana to Max", "Hana to Mia"]  # everyone else's
+    assert await views(client, team.admin, "all") == ["Admin own", "Admin to Hana", "Hana to Max", "Hana to Mia"]
+    # one person's tasks inside Team tasks
+    assert await views(client, team.admin, "team", f"&assignee_id={team.mia.user.id}") == ["Hana to Mia"]
+    # only an admin has a team view; an employee's "mine" is the tasks on their own plate
+    assert await views(client, team.mia, "team") == []
+    assert await views(client, team.mia, "mine") == ["Hana to Mia"]
+    counts = (await client.get("/tasks/counts", headers=team.admin.headers)).json()
+    assert counts["mine"]["total"] == 1 and counts["team"]["total"] == 3 and counts["all"]["total"] == 4
+    # the Person filter offers everyone who holds a task, but not the admin
+    opts = (await client.get("/tasks/filter-options", headers=team.admin.headers)).json()
+    assert {p["name"] for p in opts["people"]} == {team.hana.user.name, team.mia.user.name, team.max.user.name}
+    assert (await client.get("/tasks/filter-options", headers=team.mia.headers)).json()["people"] == []

@@ -1,8 +1,8 @@
+import { DateTimeInput } from '../../components/ui/DateTimeInput';
 import React, { useEffect, useRef, useState } from 'react';
 import { Goal } from 'lucide-react';
 import { FocusBeam, FocusPill } from './FocusToggle';
 import { Button } from '../../components/ui/Button';
-import { Input } from '../../components/ui/Input';
 import { toast } from '../../store/useToastStore';
 import { focusEndLabel, isActive, useFocusStore } from '../../store/useFocusStore';
 import { focusApi } from '../../services/http/focusApi';
@@ -90,7 +90,7 @@ export const FocusControls: React.FC<{ onDone?: () => void }> = ({ onDone }) => 
         </MenuButton>
         {custom && (
           <div className="space-y-2 pt-1">
-            <Input label="Until" type="datetime-local" value={when} min={toLocalInput(new Date())} onChange={(e) => setWhen(e.target.value)} />
+            <DateTimeInput label="Until" value={when} min={toLocalInput(new Date())} onChange={setWhen} />
             <Button size="sm" className="w-full" disabled={!validCustom} isLoading={busy} onClick={() => picked && start({ until: picked.toISOString() })}>
               Start focus
             </Button>

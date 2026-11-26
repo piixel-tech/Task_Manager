@@ -22,6 +22,7 @@ from reportlab.platypus import BaseDocTemplate, Flowable, Frame, Image, KeepToge
 
 from app.core.timeutil import today_local
 from app.schemas.report import ReportOut
+from app.services.attendance import late_text
 from app.services.monthly_report import clock12, clock12_exact, nice_time
 
 INK = colors.HexColor("#2A2933")
@@ -36,8 +37,8 @@ AMBER = colors.HexColor("#B35F0A")
 RED = colors.HexColor("#C0392B")
 GREY = colors.HexColor("#6E6B7B")
 
-STATUS_WORD = {"present": "Present", "wfh": "WFH", "half_day": "Half day", "leave": "Leave"}
-STATUS_COLOR = {"present": GREEN, "wfh": BLUE, "half_day": AMBER, "leave": RED}
+STATUS_WORD = {"present": "Present", "wfh": "WFH", "half_day": "Half day", "leave": "Leave", "absent": "Absent"}
+STATUS_COLOR = {"present": GREEN, "wfh": BLUE, "half_day": AMBER, "leave": RED, "absent": RED}
 RESULT_COLOR = {"Early": GREEN, "On time": GREEN, "Late": AMBER, "Overdue": RED, "Pending": GREY}
 GROUP_OF = {"Early": "done", "On time": "done", "Late": "done", "Overdue": "overdue", "Pending": "remaining"}
 ON_TIME_MINUTES = 5  # a login within this many minutes of the usual one counts as on time
@@ -55,6 +56,7 @@ class DayRow:
     login: str | None
     vs: tuple[str, str] | None  # (text, "early" | "ontime" | "late")
     seconds: int
+    half: str | None = None  # a half day: "first" | "second"
 
 
 @dataclass
@@ -111,11 +113,14 @@ def build_sheet(report: ReportOut, today: date | None = None) -> Sheet:
         base = dict(date=iso, label=f"{n} {calendar.month_abbr[m]}", weekday=calendar.day_abbr[d.weekday()][:3], seconds=tracked.get(iso, 0))
         rec = by_date.get(iso)
         if rec:
-            has_login = rec.status != "leave" and bool(rec.login_time)
-            vs = versus_usual(rec.login_time, a.avg_login) if has_login and a.avg_login else None
+            has_login = rec.status not in ("leave", "absent") and bool(rec.login_time)
+            if a.work_start:  # measured against the workspace start time: present and half days only
+                vs = (late_text(rec.late_minutes), "late" if rec.late_minutes > 0 else "early" if rec.late_minutes < 0 else "ontime") if has_login and rec.late_minutes is not None else None
+            else:  # a snapshot made before the start time was recorded: against their usual login
+                vs = versus_usual(rec.login_time, a.avg_login) if has_login and a.avg_login else None
             s.late += vs is not None and vs[1] == "late"
             s.early += vs is not None and vs[1] == "early"
-            s.days.append(DayRow(**base, status=rec.status, off=None, login=clock12_exact(rec.login_time) if has_login else None, vs=vs))
+            s.days.append(DayRow(**base, status=rec.status, off=None, login=clock12_exact(rec.login_time) if has_login else None, vs=vs, half=rec.half))
         elif day_off:
             s.days.append(DayRow(**base, status=None, off="Weekly off" if sunday else "Day off", login=None, vs=None))
         else:
@@ -319,6 +324,7 @@ PILL_COLORS = {
     "wfh": (BLUE, colors.HexColor("#E2EDF8")),
     "half_day": (AMBER, colors.HexColor("#FBEBD6")),
     "leave": (RED, colors.HexColor("#F9E2DF")),
+    "absent": (RED, colors.HexColor("#F9E2DF")),
     None: (GREY, colors.HexColor("#ECEBF1")),
 }
 
@@ -326,11 +332,12 @@ PILL_COLORS = {
 def login_table(report: ReportOut, s: Sheet, width: float) -> Table:
     w = [width * f for f in (0.16, 0.1, 0.26, 0.2, 0.28)]
     dash = '<font color="#6E6B7B">—</font>'
-    data = [[P(h, 7.5, True, SECOND) for h in ("Date", "Day", "Status", "Login time", "vs usual")]]
+    a = report.attendance
+    data = [[P(h, 7.5, True, SECOND) for h in ("Date", "Day", "Status", "Login time", "vs start time" if a.work_start else "vs usual")]]
     greyed: list[int] = []
     for i, d in enumerate(s.days, start=1):
         if d.status:
-            status = Pill(STATUS_WORD[d.status], *PILL_COLORS[d.status])
+            status = Pill(STATUS_WORD[d.status] + (f" ({d.half} half)" if d.half else ""), *PILL_COLORS[d.status])
         elif d.off:
             status = P(f'<font color="#6E6B7B"><i>{d.off}</i></font>', 8)
             greyed.append(i)
@@ -407,6 +414,7 @@ def render_pdf(report: ReportOut, logo: bytes | None = None, brand: str = "Task 
                 ("WFH", str(a.wfh), INK),
                 ("Half day", str(a.half_day), INK),
                 ("Leave", str(a.leave), INK),
+                ("Absent", str(a.absent), RED if a.absent else INK),
                 ("No status", str(s.no_status), AMBER if s.no_status else INK),
                 ("Remaining", str(s.remaining), INK),
             ],

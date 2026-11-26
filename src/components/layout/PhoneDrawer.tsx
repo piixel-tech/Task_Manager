@@ -6,6 +6,7 @@ import { useIsPhone } from '../../hooks/useBreakpoint';
 import { AuthImage } from '../ui/AuthImage';
 import { CountBadge } from '../ui/CountBadge';
 import { WithNavItems, type NavItem } from './navItems';
+import { useScrollLock } from '../../hooks/useScrollLock';
 
 /** The rail's short names, so a label fits under its icon. */
 const SHORT: Record<string, string> = {
@@ -28,18 +29,17 @@ const SHORT: Record<string, string> = {
  */
 export const PhoneDrawer: React.FC = () => {
   const phone = useIsPhone();
-  const { sidebarOpen, closeSidebar } = useAppStore();
+  const sidebarOpen = useAppStore((s) => s.sidebarOpen);
+  const closeSidebar = useAppStore((s) => s.closeSidebar);
   const workspace = useWorkspaceStore((s) => s.workspace);
   const swipe = useRef<{ x: number; y: number } | null>(null);
 
+  useScrollLock(phone && sidebarOpen);
   useEffect(() => {
     if (!phone || !sidebarOpen) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && closeSidebar();
-    const before = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     document.addEventListener('keydown', onKey);
     return () => {
-      document.body.style.overflow = before;
       document.removeEventListener('keydown', onKey);
     };
   }, [phone, sidebarOpen, closeSidebar]);
@@ -105,7 +105,7 @@ export const PhoneDrawer: React.FC = () => {
       >
         <div className="mb-2 shrink-0">
           {workspace?.logo_url ? (
-            <AuthImage url={workspace.logo_url} alt="" className="h-10 w-10 rounded-full object-cover" />
+            <AuthImage url={workspace.logo_url} thumb={96} alt="" className="h-10 w-10 rounded-full object-cover" />
           ) : (
             <div className="grid h-10 w-10 place-items-center rounded-full bg-[var(--tm-solid)] text-[16px] font-extrabold text-[var(--tm-solid-ink)]">
               {(workspace?.name ?? 'Task Manager')[0].toUpperCase()}

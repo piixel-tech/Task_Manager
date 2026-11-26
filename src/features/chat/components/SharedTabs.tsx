@@ -113,7 +113,7 @@ export const SharedTabs: React.FC<Props> = ({ groupId, onOpenMessage }) => {
             <li key={m.id} className="group/tile relative aspect-square overflow-hidden rounded-[var(--tm-radius-sm)] bg-[var(--tm-bg-sunken)]">
               <button type="button" aria-label={`Show ${m.file?.name ?? 'media'} in the chat`} onClick={() => onOpenMessage(m.id)} className="h-full w-full">
                 {m.file?.mime.startsWith('image/') ? (
-                  <AuthImage url={m.file.url} alt={m.file.name} className="h-full w-full object-cover" />
+                  <AuthImage url={m.file.url} thumb={320} alt={m.file.name} className="h-full w-full object-cover" />
                 ) : (
                   <span className="grid h-full w-full place-items-center text-[var(--tm-ink-muted)]">
                     <Film className="h-7 w-7" />
@@ -121,7 +121,7 @@ export const SharedTabs: React.FC<Props> = ({ groupId, onOpenMessage }) => {
                 )}
               </button>
               {m.file && !m.file.mime.startsWith('image/') && (
-                <button type="button" onClick={() => open(m)} className="absolute inset-x-0 bottom-0 truncate bg-[var(--tm-solid)]/70 px-2 py-1.5 text-left text-[10.5px] font-semibold text-[var(--tm-solid-ink)] backdrop-blur-sm">
+                <button type="button" onClick={() => open(m)} className="absolute inset-x-0 bottom-0 truncate bg-[var(--tm-solid)]/70 px-2 py-1.5 text-left text-[10.5px] font-semibold text-[var(--tm-solid-ink)]">
                   {m.file.name}
                 </button>
               )}

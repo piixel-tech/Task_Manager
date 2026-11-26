@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { AlertCircle, Check, ChevronDown, Copy, MoreVertical, Pause, Play, RotateCcw, X } from 'lucide-react';
 import { jobControls } from '../../services/jobs';
@@ -21,9 +22,45 @@ function useNow(active: boolean): number {
 const iconBtn =
   'grid h-7 w-7 shrink-0 place-items-center rounded-full text-[var(--tm-ink-soft)] transition-colors hover:bg-[var(--tm-card-muted)] hover:text-[var(--tm-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tm-primary-light)]';
 
-const ProgressCard: React.FC<{ job: Job }> = ({ job }) => {
+/**
+ * The ⋮ menu, drawn in a portal on the page so the toast's own clipping can't hide it. It opens upward from the button, lined up
+ * with the button's right edge and kept inside the screen; an outside click, Esc, scrolling or choosing a row closes it.
+ */
+const MoreMenu: React.FC<{ anchor: HTMLElement | null; onClose: () => void; children: React.ReactNode }> = ({ anchor, onClose, children }) => {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', onClose);
+    window.addEventListener('scroll', onClose, true);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onClose);
+      window.removeEventListener('scroll', onClose, true);
+    };
+  }, [onClose]);
+  const r = anchor?.getBoundingClientRect();
+  const right = Math.max(8, window.innerWidth - (r?.right ?? window.innerWidth - 16));
+  const bottom = Math.max(8, window.innerHeight - (r?.top ?? window.innerHeight - 16) + 8);
+  return createPortal(
+    <>
+      <div className="fixed inset-0 z-[110]" onClick={onClose} aria-hidden />
+      <div
+        role="menu"
+        aria-label="More"
+        style={{ right, bottom, maxWidth: 'calc(100vw - 16px)' }}
+        className="glass-strong shadow-soft fixed z-[111] w-48 rounded-[var(--tm-radius-md)] border border-[var(--tm-border)] p-1.5"
+      >
+        {children}
+      </div>
+    </>,
+    document.body
+  );
+};
+
+const ProgressCard: React.FC<{ job: Job; inPanel?: boolean }> = ({ job, inPanel }) => {
   const { reduced } = useMotionPrefs();
   const [menu, setMenu] = useState(false);
+  const moreRef = useRef<HTMLButtonElement>(null);
   const now = useNow(job.status === 'running');
   const pct = jobPercent(job);
   const failed = job.status === 'error';
@@ -52,7 +89,7 @@ const ProgressCard: React.FC<{ job: Job }> = ({ job }) => {
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={reduced ? { opacity: 0 } : { opacity: 0, x: 40, scale: 0.96 }}
       transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-      className="glass-strong pointer-events-auto relative overflow-hidden rounded-[var(--tm-radius-lg)] pb-[3px]"
+      className={`pointer-events-auto relative overflow-hidden pb-[3px] ${inPanel ? 'border-t border-[var(--tm-border)] first:border-t-0' : 'glass-strong rounded-[var(--tm-radius-lg)]'}`}
     >
       <div className="flex items-start gap-3 px-4 pb-3 pt-3.5">
         <span
@@ -134,6 +171,7 @@ const ProgressCard: React.FC<{ job: Job }> = ({ job }) => {
             <ChevronDown className={`h-4 w-4 transition-transform ${job.expanded ? 'rotate-180' : ''}`} />
           </button>
           <button
+            ref={moreRef}
             type="button"
             className={iconBtn}
             aria-label="More"
@@ -146,21 +184,11 @@ const ProgressCard: React.FC<{ job: Job }> = ({ job }) => {
           </button>
 
           {menu && (
-            <>
-              <div className="fixed inset-0 z-10" onClick={() => setMenu(false)} aria-hidden />
-              <div
-                role="menu"
-                onKeyDown={(e) => e.key === 'Escape' && setMenu(false)}
-                className="glass-strong absolute bottom-full right-0 z-20 mb-1 w-44 rounded-[var(--tm-radius-md)] p-1.5"
-              >
-                {failed && (
-                  <MenuItem icon={<RotateCcw className="h-3.5 w-3.5" />} label="Retry" onClick={() => (setMenu(false), jobControls.retry(job.id))} />
-                )}
-                {active && <MenuItem icon={<X className="h-3.5 w-3.5" />} label="Cancel" onClick={() => (setMenu(false), jobControls.cancel(job.id))} />}
-                {!active && <MenuItem icon={<X className="h-3.5 w-3.5" />} label="Dismiss" onClick={() => (setMenu(false), jobControls.dismiss(job.id))} />}
-                <MenuItem icon={<Copy className="h-3.5 w-3.5" />} label="Copy details" onClick={copy} />
-              </div>
-            </>
+            <MoreMenu anchor={moreRef.current} onClose={() => setMenu(false)}>
+              {/* Pause, Cancel, Retry and Expand are already buttons on the card, so only what they don't cover is here. */}
+              <MenuItem icon={<Copy className="h-4 w-4" />} label="Copy details" onClick={copy} />
+              {!active && <MenuItem icon={<X className="h-4 w-4" />} label="Dismiss" onClick={() => (setMenu(false), jobControls.dismiss(job.id))} />}
+            </MoreMenu>
           )}
         </div>
       </div>
@@ -229,7 +257,7 @@ const MenuItem: React.FC<{ icon: React.ReactNode; label: string; onClick: () => 
     type="button"
     role="menuitem"
     onClick={onClick}
-    className="flex w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-[12.5px] font-semibold text-[var(--tm-ink)] transition-colors hover:bg-[var(--tm-card-muted)]"
+    className="flex w-full items-center gap-2.5 rounded-[var(--tm-radius-sm)] px-3 py-2 text-left text-[13px] font-semibold text-[var(--tm-ink)] transition-colors hover:bg-[var(--tm-card-muted)] focus-visible:bg-[var(--tm-card-muted)] focus-visible:outline-none"
   >
     <span className="text-[var(--tm-primary-dark)]">{icon}</span>
     {label}
@@ -237,21 +265,35 @@ const MenuItem: React.FC<{ icon: React.ReactNode; label: string; onClick: () => 
 );
 
 /**
- * The floating progress card at the bottom right: one card per running job (uploads, Drive attaches, assigning, creating and
- * submitting tasks), stacked. See `runJob` in services/jobs.ts for how a job is started.
+ * The floating progress area at the bottom right: one card for a single job (uploads, Drive attaches, assigning, creating and
+ * submitting tasks); with several at once they stack in ONE panel under a single header ("Uploading 3 files") instead of
+ * separate toasts. See `runJob` in services/jobs.ts for how a job is started.
  */
 export const ProgressToastHost: React.FC = () => {
   const jobs = useJobsStore((s) => s.jobs);
+  const files = jobs.reduce((n, j) => n + (j.determinate ? j.items.length : 0), 0);
+  const allUploads = jobs.length > 0 && jobs.every((j) => j.determinate); // file transfers, not single actions like assigning a task
+  const header = allUploads ? `Uploading ${files} ${files === 1 ? 'file' : 'files'}` : `${jobs.length} tasks in progress`;
   return (
-    <div
-      aria-label="Progress"
-      className="pointer-events-none fixed bottom-4 right-4 z-[100] flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2.5"
-    >
-      <AnimatePresence initial={false}>
-        {jobs.map((job) => (
-          <ProgressCard key={job.id} job={job} />
-        ))}
-      </AnimatePresence>
+    <div aria-label="Progress" className="pointer-events-none fixed bottom-4 right-4 z-[100] flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2.5">
+      {jobs.length > 1 ? (
+        <div role="region" aria-label={header} className="glass-strong pointer-events-auto overflow-hidden rounded-[var(--tm-radius-lg)]">
+          <p className="border-b border-[var(--tm-border)] px-4 py-2.5 text-[12px] font-bold uppercase tracking-[0.08em] text-[var(--tm-ink-muted)]">{header}</p>
+          <div className="max-h-[60dvh] overflow-y-auto">
+            <AnimatePresence initial={false}>
+              {jobs.map((job) => (
+                <ProgressCard key={job.id} job={job} inPanel />
+              ))}
+            </AnimatePresence>
+          </div>
+        </div>
+      ) : (
+        <AnimatePresence initial={false}>
+          {jobs.map((job) => (
+            <ProgressCard key={job.id} job={job} />
+          ))}
+        </AnimatePresence>
+      )}
     </div>
   );
 };

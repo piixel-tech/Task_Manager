@@ -135,7 +135,7 @@ export const BookingConfirmedModal: React.FC<BookingConfirmedModalProps> = ({ bo
             animate="show"
             exit="exit"
             onClick={onClose}
-            className="absolute inset-0 bg-[var(--tm-scrim)] backdrop-blur-[6px]"
+            className="absolute inset-0 bg-[var(--tm-scrim)] backdrop-blur-[4px]"
           />
           {!reduced && <Confetti />}
 

@@ -1,3 +1,4 @@
+from app.models.deliverable import StageDef
 from app.core.timeutil import today_local
 from app.models import ChecklistItem, DeliverablePlan, File, Notification, Project, Subfolder
 from tests.test_tasks import team, upload  # noqa: F401  (team is a fixture)
@@ -124,25 +125,13 @@ async def test_delete_by_creator_head_or_admin_only_and_removes_files(client, te
     assert (await client.delete(f"/checklist/{c['id']}", headers=team.admin.headers)).status_code == 404
 
 
-async def test_checklist_changes_notify_the_team_but_not_the_actor(client, team):
+async def test_essentials_changes_create_no_notification(client, team):
     await Notification.find_all().delete()
     item = (await add(client, team.mia, team.design, "Book studio")).json()
-    notes = await Notification.find(Notification.type == "checklist_updated").to_list()
-    assert {n.user_id for n in notes} == {team.hana.user.id, team.max.user.id}  # not Mia, not Video's team
-    assert all(n.link == f"/app/projects/{team.project.id}/subfolders/{team.design.id}?tab=checklist" for n in notes)
-    assert "Book studio" in notes[0].body
-
-    await Notification.find_all().delete()
     await client.patch(f"/checklist/{item['id']}", json={"text": "Book the studio"}, headers=team.mia.headers)
-    assert {n.user_id for n in await Notification.find_all().to_list()} == {team.hana.user.id, team.max.user.id}
-    await Notification.find_all().delete()
-    await client.patch(f"/checklist/{item['id']}", json={"text": "Book the studio"}, headers=team.mia.headers)  # no change: no notice
-    assert await Notification.find_all().count() == 0
-
-    await Notification.find_all().delete()
+    await client.post(f"/checklist/{item['id']}/pin", headers=team.mia.headers)
     await client.delete(f"/checklist/{item['id']}", headers=team.admin.headers)
-    assert await Notification.find(Notification.type == "checklist_updated").count() == 3  # admin isn't on the team
-    assert (await Notification.find_one(Notification.user_id == team.hana.user.id)).link.startswith("/app/")
+    assert await Notification.find_all().count() == 0  # nobody is told: no bell, popup, push, sound or email
 
 
 # --- Deliverables: counts ---------------------------------------------------------------------------------------
@@ -170,10 +159,11 @@ async def test_head_sets_counts_and_numbered_items_appear(client, team):
     assert d["can_set_counts"] is True and d["can_set_stage"] is True
 
 
-async def test_admin_may_set_counts_but_members_and_outsiders_may_not(client, team):
+async def test_members_and_admin_may_set_counts_but_view_only_and_outsiders_may_not(client, team):
     assert (await set_counts(client, team.admin, team.design, {"Reels": 2})).status_code == 200
-    for who in (team.mia, team.max, team.vic, team.ollie, team.cleo):
+    for who in (team.vic, team.ollie, team.cleo):
         assert (await set_counts(client, who, team.design, {"Reels": 5})).status_code == 403, who
+    assert (await set_counts(client, team.mia, team.design, {"Reels": 3})).status_code == 200  # a plain member adds
     assert (await client.put(dl(team.design), json={"counts": {"Reels": 5}})).status_code == 401
     assert (await set_counts(client, team.hana, team.video, {"Reels": 1})).status_code == 403  # head of a different subfolder
 
@@ -281,25 +271,10 @@ async def test_viewing_deliverables_follows_the_roles_table(client, team):
     assert (await client.patch(f"{dl(team.design)}/items/{r.json()['items'][0]['id']}", json={"stage": "shoot"}, headers=team.cleo.headers)).status_code == 403
 
 
-async def test_deliverable_changes_notify_the_team_but_not_the_actor(client, team):
+async def test_deliverable_changes_create_no_notification(client, team):
     await Notification.find_all().delete()
     d = (await set_counts(client, team.hana, team.design, {"Reels": 2})).json()
-    notes = await Notification.find(Notification.type == "deliverables_updated").to_list()
-    assert {n.user_id for n in notes} == {team.mia.user.id, team.max.user.id}
-    assert "Reels: 0 → 2" in notes[0].body and MONTH in notes[0].body
-    assert notes[0].link == f"/app/projects/{team.project.id}/subfolders/{team.design.id}?tab=deliverables"
-
-    await Notification.find_all().delete()
-    await set_counts(client, team.hana, team.design, {"Reels": 2})  # nothing changed: stay quiet
-    assert await Notification.find_all().count() == 0
-
     await client.patch(f"{dl(team.design)}/items/{d['items'][0]['id']}", json={"stage": "shoot"}, headers=team.mia.headers)
-    notes = await Notification.find(Notification.type == "deliverables_updated").to_list()
-    assert {n.user_id for n in notes} == {team.hana.user.id, team.max.user.id}
-    assert "Reels 1" in notes[0].body and "writing to shoot" in notes[0].body
-
-    await Notification.find_all().delete()
-    await client.patch(f"{dl(team.design)}/items/{d['items'][0]['id']}", json={"stage": "shoot"}, headers=team.mia.headers)  # same stage
     assert await Notification.find_all().count() == 0
 
 
@@ -315,7 +290,7 @@ async def test_head_adds_more_items_to_a_type_or_starts_a_new_one(client, team):
     r = await client.post(f"{dl(team.design, '2027-01')}/items", json={"type": "Reels", "count": 2}, headers=team.hana.headers)
     assert r.json()["total"] == 2
 
-    for who in (team.mia, team.max, team.vic, team.ollie, team.cleo):
+    for who in (team.vic, team.ollie, team.cleo):
         assert (await client.post(f"{dl(team.design)}/items", json={"type": "Reels"}, headers=who.headers)).status_code == 403, who
     assert (await client.post(f"{dl(team.design)}/items", json={"type": "Reels"})).status_code == 401
     assert (await client.post(f"{dl(team.video)}/items", json={"type": "Reels"}, headers=team.hana.headers)).status_code == 403
@@ -340,6 +315,30 @@ async def test_deleting_one_item_keeps_the_others_numbers_and_works_at_any_stage
     assert (await client.delete(f"{dl(team.design)}/items/{one}")).status_code == 401
     assert (await client.delete(f"{dl(team.design, '2030-01')}/items/{one}", headers=team.hana.headers)).status_code == 404
     assert (await client.delete(f"{dl(team.design)}/items/{one}", headers=team.admin.headers)).status_code == 200
+
+
+async def test_members_delete_only_what_they_added_while_heads_and_admins_delete_any(client, team):
+    mine = (await client.post(f"{dl(team.design)}/items", json={"type": "Reels", "count": 2}, headers=team.mia.headers)).json()  # Mia (member) adds
+    heads = (await client.post(f"{dl(team.design)}/items", json={"type": "Stories"}, headers=team.hana.headers)).json()
+    by_type = {i["type"]: i for i in heads["items"]}
+    assert all(i["can_delete"] for i in (await client.get(f"/subfolders/{team.design.id}/deliverables", params={"month": MONTH}, headers=team.mia.headers)).json()["items"] if i["type"] == "Reels")
+    theirs = by_type["Stories"]["id"]
+    # Mia can't delete the head's item, nor shrink or remove a type that has someone else's items in it
+    assert (await client.delete(f"{dl(team.design)}/items/{theirs}", headers=team.mia.headers)).status_code == 403
+    assert (await set_counts(client, team.mia, team.design, {"Stories": 0})).status_code == 403
+    await client.post(f"{dl(team.design)}/items", json={"type": "Stories"}, headers=team.mia.headers)
+    assert (await client.delete(f"{dl(team.design)}/types", params={"type": "Stories"}, headers=team.mia.headers)).status_code == 403  # mixed owners
+    # View-only people (a sibling's head, an outsider, a client) can't delete anything, even Mia's own items
+    first = mine["items"][0]["id"]
+    for who in (team.vic, team.ollie, team.cleo):
+        assert (await client.delete(f"{dl(team.design)}/items/{first}", headers=who.headers)).status_code == 403, who
+    # Mia deletes her own item and her own whole type; the head deletes someone else's item
+    assert (await client.delete(f"{dl(team.design)}/items/{first}", headers=team.mia.headers)).status_code == 200
+    r = await client.delete(f"{dl(team.design)}/types", params={"type": "Reels"}, headers=team.mia.headers)
+    assert r.status_code == 200 and {i["type"] for i in r.json()["items"]} == {"Stories"}
+    mias_story = next(i for i in r.json()["items"] if i["number"] == 2)["id"]
+    assert (await client.delete(f"{dl(team.design)}/items/{mias_story}", headers=team.hana.headers)).status_code == 200
+    assert (await client.delete(f"{dl(team.design)}/items/{theirs}", headers=team.admin.headers)).status_code == 200
 
 
 async def test_removing_a_whole_type_leaves_the_other_types(client, team):
@@ -370,22 +369,13 @@ async def test_each_type_reports_done_and_remaining(client, team):
     assert (d["done"], d["remaining"], d["total"]) == (2, 4, 6)
 
 
-async def test_add_and_delete_notify_the_team_but_not_the_actor(client, team):
+async def test_adding_and_deleting_deliverables_create_no_notification(client, team):
     d = (await set_counts(client, team.hana, team.design, {"Reels": 2})).json()
     await Notification.find_all().delete()
     await client.post(f"{dl(team.design)}/items", json={"type": "Reels", "count": 2}, headers=team.hana.headers)
-    notes = await Notification.find(Notification.type == "deliverables_updated").to_list()
-    assert {n.user_id for n in notes} == {team.mia.user.id, team.max.user.id} and "added 2 Reels" in notes[0].body
-
-    await Notification.find_all().delete()
     await client.delete(f"{dl(team.design)}/items/{d['items'][0]['id']}", headers=team.hana.headers)
-    notes = await Notification.find(Notification.type == "deliverables_updated").to_list()
-    assert {n.user_id for n in notes} == {team.mia.user.id, team.max.user.id} and "deleted Reels 1" in notes[0].body
-
-    await Notification.find_all().delete()
     await client.delete(f"{dl(team.design)}/types", params={"type": "Reels"}, headers=team.hana.headers)
-    notes = await Notification.find(Notification.type == "deliverables_updated").to_list()
-    assert len(notes) == 2 and "removed Reels (3 items)" in notes[0].body
+    assert await Notification.find_all().count() == 0
 
 
 # --- Cascade ---------------------------------------------------------------------------------------------------
@@ -449,16 +439,18 @@ async def test_deleting_a_busy_stage_warns_first_then_moves_items_to_the_stage_b
     assert usage.json()["counts"] == {"editing": 1, "posted": 1}
 
     stages = [{"key": k, "label": v} for k, v in d["stage_labels"].items() if k != "editing"]
-    r = await client.put(stages_url(team.design), json={"stages": stages}, headers=team.hana.headers)
+    own = {"scope": "item", "item_id": a["id"]}  # every item holds its own stages: deleting one only touches that item
+    r = await client.put(stages_url(team.design), json={"stages": stages, **own}, headers=team.hana.headers)
     assert r.status_code == 409 and r.json()["detail"]["code"] == "stage_in_use"
     assert r.json()["detail"]["stages"] == [{"key": "editing", "label": "Editing", "count": 1}]
     still = (await client.get(f"/subfolders/{team.design.id}/deliverables", params={"month": MONTH}, headers=team.hana.headers)).json()
     assert "editing" in still["stages"]  # nothing changed
 
-    r = await client.put(stages_url(team.design), params={"month": MONTH}, json={"stages": stages, "move_items": True}, headers=team.hana.headers)
-    assert r.status_code == 200 and "editing" not in r.json()["stages"]
-    by_id = {i["id"]: i["stage"] for i in r.json()["items"]}
-    assert by_id[a["id"]] == "shoot" and by_id[b["id"]] == "posted"  # editing -> the stage before it
+    r = await client.put(stages_url(team.design), params={"month": MONTH}, json={"stages": stages, "move_items": True, **own}, headers=team.hana.headers)
+    assert r.status_code == 200 and "editing" in r.json()["stages"]  # the default list is untouched
+    by_id = {i["id"]: i for i in r.json()["items"]}
+    assert by_id[a["id"]]["stage"] == "shoot" and by_id[b["id"]]["stage"] == "posted"  # editing -> the stage before it, only for that item
+    assert "editing" not in [x["key"] for x in by_id[a["id"]]["stages"]] and "editing" in [x["key"] for x in by_id[b["id"]]["stages"]]
 
 
 async def test_stages_permissions_and_validation(client, team):
@@ -481,12 +473,11 @@ async def test_stages_permissions_and_validation(client, team):
         assert (await client.put(stages_url(team.design), json=bad, headers=team.hana.headers)).status_code == 422, bad
 
 
-async def test_a_stage_change_notifies_the_team_and_a_move_to_an_unknown_stage_is_refused(client, team):
+async def test_a_stage_change_creates_no_notification_and_a_move_to_an_unknown_stage_is_refused(client, team):
     d = (await client.get(f"/subfolders/{team.design.id}/deliverables", params={"month": MONTH}, headers=team.hana.headers)).json()
     await Notification.find_all().delete()
     await client.put(stages_url(team.design), json={"stages": [{"key": "writing", "label": "Script"}, {"key": "posted", "label": "Posted"}], "move_items": True}, headers=team.hana.headers)
-    notes = await Notification.find(Notification.type == "deliverables_updated").to_list()
-    assert {n.user_id for n in notes} == {team.mia.user.id, team.max.user.id} and "Script → Posted" in notes[0].body
+    assert await Notification.find_all().count() == 0
     await set_counts(client, team.hana, team.design, {"Reels": 1})
     item = (await client.get(f"/subfolders/{team.design.id}/deliverables", params={"month": MONTH}, headers=team.hana.headers)).json()["items"][0]
     assert (await client.patch(f"{dl(team.design)}/items/{item['id']}", json={"stage": "shoot"}, headers=team.mia.headers)).status_code == 422  # deleted stage
@@ -503,3 +494,152 @@ async def test_members_pin_and_unpin_items_for_the_whole_team(client, team):
     assert r.json()["pinned"] is False
     assert (await client.post(f"/checklist/{item['id']}/pin", headers=team.vic.headers)).status_code == 403
     assert (await client.post(f"/checklist/{item['id']}/pin")).status_code == 401
+
+
+# --- Stages for one item or a whole type -------------------------------------------------------------------------
+async def board(client, team):
+    return (await client.get(f"/subfolders/{team.design.id}/deliverables", params={"month": MONTH}, headers=team.hana.headers)).json()
+
+
+async def test_stages_can_be_set_for_one_item_which_then_uses_its_own_last_stage(client, team):
+    await set_counts(client, team.hana, team.design, {"Reels": 2})
+    d = await board(client, team)
+    a, b = d["items"]
+    await client.patch(f"{dl(team.design)}/items/{a['id']}", json={"stage": "shoot"}, headers=team.mia.headers)
+    base = [{"key": k, "label": v} for k, v in d["stage_labels"].items()]
+    mine = [s for s in base if s["key"] != "shoot"] + [{"label": "Review"}]  # drop the stage it is on, add one after Posted
+    r = await client.put(stages_url(team.design), params={"month": MONTH}, json={"stages": mine, "scope": "item", "item_id": a["id"], "move_items": True}, headers=team.hana.headers)
+    assert r.status_code == 200, r.text
+    out = {i["id"]: i for i in r.json()["items"]}
+    assert out[a["id"]]["custom_stages"] and not out[b["id"]]["custom_stages"]
+    assert [s["label"] for s in out[a["id"]]["stages"]][-1] == "Review" and len(out[b["id"]]["stages"]) == len(base)
+    assert out[a["id"]]["stage"] == "shoot_pending"  # the stage it was on is gone: it moves to the one before
+    assert r.json()["stages"] == [s["key"] for s in base]  # the subfolder's own list is untouched
+
+    # done / remaining use each item's own last stage: "posted" is no longer the finish line for the custom item
+    await client.patch(f"{dl(team.design)}/items/{a['id']}", json={"stage": "posted"}, headers=team.mia.headers)
+    r = await client.patch(f"{dl(team.design)}/items/{b['id']}", json={"stage": "posted"}, headers=team.mia.headers)
+    assert r.json()["done"] == 1 and r.json()["remaining"] == 1
+    r = await client.patch(f"{dl(team.design)}/items/{a['id']}", json={"stage": out[a["id"]]["stages"][-1]["key"]}, headers=team.mia.headers)
+    assert r.json()["done"] == 2
+
+    # back to the type's stages
+    r = await client.delete(f"{dl(team.design)}/items/{a['id']}/stages", headers=team.hana.headers)
+    assert r.status_code == 200 and not any(i["custom_stages"] for i in r.json()["items"])
+    assert next(i for i in r.json()["items"] if i["id"] == a["id"])["stage"] == "posted"  # its Review stage is gone: it moves to the one before
+
+
+async def test_new_items_start_with_their_own_copy_of_the_default_stages(client, team):
+    await set_counts(client, team.hana, team.design, {"Reels": 2, "Posts": 1})
+    d = await board(client, team)
+    default = [s["label"] for s in next(i for i in d["items"] if i["type"] == "Posts")["stages"]]
+    reels = [i for i in d["items"] if i["type"] == "Reels"]
+    assert all(not i["custom_stages"] for i in d["items"])  # a copy of the default is not "custom"
+    one = (await client.get(f"{stages_url(team.design)}/usage", params={"item_id": reels[0]["id"]}, headers=team.hana.headers)).json()
+    assert one["items"] == 1
+
+    # editing one Reel changes only that Reel: not the other Reel, the Post, the default, or items added later
+    mine = [{"key": s["key"], "label": s["label"]} for s in reels[0]["stages"]] + [{"label": "Live"}]
+    r = await client.put(stages_url(team.design), params={"month": MONTH}, json={"stages": mine, "scope": "item", "item_id": reels[0]["id"]}, headers=team.hana.headers)
+    assert r.status_code == 200, r.text
+    items = {i["id"]: i for i in r.json()["items"]}
+    assert [s["label"] for s in items[reels[0]["id"]]["stages"]] == [*default, "Live"] and items[reels[0]["id"]]["custom_stages"]
+    assert [s["label"] for s in items[reels[1]["id"]]["stages"]] == default and not items[reels[1]["id"]]["custom_stages"]
+    assert [s["label"] for i in items.values() if i["type"] == "Posts" for s in i["stages"]] == default
+    assert r.json()["stages"] == [s["key"] for s in reels[1]["stages"]]  # the subfolder's default list is untouched
+
+    await client.post(f"{dl(team.design)}/items", json={"type": "Reels", "count": 1}, headers=team.hana.headers)
+    new = next(i for i in (await board(client, team))["items"] if i["title"] == "Reels 3")
+    assert [s["label"] for s in new["stages"]] == default and new["stage"] == new["stages"][0]["key"]  # the default, not Reel 1's edit
+
+    # saving an edit that matches the default still leaves the item with its own copy
+    same = [{"key": s["key"], "label": s["label"]} for s in reels[0]["stages"]]
+    await client.put(stages_url(team.design), params={"month": MONTH}, json={"stages": [*same[:-1]] + [same[-1]], "scope": "item", "item_id": reels[1]["id"]}, headers=team.hana.headers)
+
+    # permissions: only heads and admins; a stage list for a whole type no longer exists
+    for who in (team.mia, team.cleo):
+        assert (await client.put(stages_url(team.design), json={"stages": mine, "scope": "item", "item_id": reels[0]["id"]}, headers=who.headers)).status_code == 403
+        assert (await client.delete(f"{dl(team.design)}/items/{reels[0]['id']}/stages", headers=who.headers)).status_code == 403
+    assert (await client.put(stages_url(team.design), json={"stages": mine, "scope": "type"}, headers=team.hana.headers)).status_code == 422
+    assert (await client.put(stages_url(team.design), json={"stages": mine, "scope": "item"}, headers=team.hana.headers)).status_code == 422
+
+
+async def test_removing_the_stage_an_item_is_on_moves_it_back_and_only_it(client, team):
+    await set_counts(client, team.hana, team.design, {"Reels": 2})
+    a, b = (await board(client, team))["items"]
+    stages = a["stages"]
+    await client.patch(f"{dl(team.design)}/items/{a['id']}", json={"stage": stages[2]["key"]}, headers=team.mia.headers)
+    await client.patch(f"{dl(team.design)}/items/{b['id']}", json={"stage": stages[2]["key"]}, headers=team.mia.headers)
+    keep = [{"key": s["key"], "label": s["label"]} for k, s in enumerate(stages) if k != 2]
+    body = {"stages": keep, "scope": "item", "item_id": a["id"]}
+    r = await client.put(stages_url(team.design), params={"month": MONTH}, json=body, headers=team.hana.headers)
+    assert r.status_code == 409 and r.json()["detail"]["stages"][0]["count"] == 1  # asks first: it is on the stage being removed
+    r = await client.put(stages_url(team.design), params={"month": MONTH}, json={**body, "move_items": True}, headers=team.hana.headers)
+    out = {i["id"]: i for i in r.json()["items"]}
+    assert out[a["id"]]["stage"] == stages[1]["key"]  # moved to the previous stage
+    assert out[b["id"]]["stage"] == stages[2]["key"] and len(out[b["id"]]["stages"]) == len(stages)  # the other Reel is untouched
+
+
+async def test_custom_stages_stay_with_their_own_item(client, team):
+    await set_counts(client, team.hana, team.design, {"Reels": 3})
+    reels = [i for i in (await board(client, team))["items"] if i["type"] == "Reels"]
+    base = [s_["label"] for s_ in reels[0]["stages"]]
+    put = lambda stages, **kw: client.put(stages_url(team.design), params={"month": MONTH}, json={"stages": stages, "move_items": True, **kw}, headers=team.hana.headers)  # noqa: E731
+    keys = [{"key": s_["key"], "label": s_["label"]} for s_ in reels[0]["stages"]]
+    r = await put([*keys, {"label": "Done"}], scope="item", item_id=reels[0]["id"])
+    assert r.status_code == 200, r.text
+    # editing the second Reel's stages never brings the first one's "Done" along
+    r = await put([*keys[:-1], {"label": "Wrapped"}], scope="item", item_id=reels[1]["id"])
+    items = {i["id"]: i for i in r.json()["items"]}
+    labels = lambda i: [x["label"] for x in items[i["id"]]["stages"]]  # noqa: E731
+    assert labels(reels[0]) == [*base, "Done"] and labels(reels[1])[-1] == "Wrapped" and "Done" not in labels(reels[1])
+    assert labels(reels[2]) == base and not items[reels[2]["id"]]["custom_stages"]
+
+
+async def test_the_migration_takes_copied_custom_stages_off_the_other_items(client, team):
+    from app.core.db import migrate_leaked_item_stages
+    from app.models import DeliverablePlan
+
+    await set_counts(client, team.hana, team.design, {"Reels": 2})
+    plan = await DeliverablePlan.find_one(DeliverablePlan.subfolder_id == team.design.id)
+    plan.items[0].stages = [StageDef(key="shooted", label="Shooted"), StageDef(key="posted", label="Posted"), StageDef(key="s_leak0001", label="Done")]
+    plan.items[1].stages = list(plan.items[0].stages)  # the bug: the same custom list copied onto the second Reel
+    await plan.save()
+    assert await migrate_leaked_item_stages() == 1
+    plan = await DeliverablePlan.get(plan.id)
+    assert [s.label for s in plan.items[0].stages][-1] == "Done"  # the original keeps it
+    assert not plan.items[1].stages or "Done" not in [s.label for s in plan.items[1].stages]
+    assert await migrate_leaked_item_stages() == 0  # nothing left to fix
+
+
+async def test_stages_can_be_saved_for_all_items_of_a_type_and_new_ones(client, team):
+    await set_counts(client, team.hana, team.design, {"Reels": 3, "Posts": 1})
+    d = await board(client, team)
+    reels = [i for i in d["items"] if i["type"] == "Reels"]
+    posts = next(i for i in d["items"] if i["type"] == "Posts")
+    usage = (await client.get(f"{stages_url(team.design)}/usage", params={"type": "Reels"}, headers=team.hana.headers)).json()
+    assert usage["items"] == 3
+    # one Reel already has its own list; "all Reels" still replaces it, and the Post is left alone
+    own = [{"key": s["key"], "label": s["label"]} for s in reels[0]["stages"]]
+    await client.put(stages_url(team.design), params={"month": MONTH}, json={"stages": [*own, {"label": "Extra"}], "scope": "item", "item_id": reels[0]["id"]}, headers=team.hana.headers)
+    shared = [*own[:-1], {"label": "Live"}]
+    shared[-1] = {"label": "Live"}
+    r = await client.put(stages_url(team.design), params={"month": MONTH}, json={"stages": shared, "scope": "type", "type": "Reels", "move_items": True}, headers=team.hana.headers)
+    assert r.status_code == 200, r.text
+    items = r.json()["items"]
+    for i in items:
+        labels = [s["label"] for s in i["stages"]]
+        if i["type"] == "Reels":
+            assert labels[-1] == "Live" and len(labels) == len(shared)
+        else:
+            assert labels == [s["label"] for s in posts["stages"]]
+    # items added to the type later start with the same list; other types keep the default
+    await client.post(f"{dl(team.design)}/items", json={"type": "Reels", "count": 1}, headers=team.hana.headers)
+    new = next(i for i in (await board(client, team))["items"] if i["title"] == "Reels 4")
+    assert [s["label"] for s in new["stages"]][-1] == "Live"
+    # editing one Reel afterwards still touches nobody else
+    only = [{"key": s["key"], "label": s["label"]} for s in new["stages"]] + [{"label": "Archive"}]
+    r = await client.put(stages_url(team.design), params={"month": MONTH}, json={"stages": only, "scope": "item", "item_id": new["id"]}, headers=team.hana.headers)
+    assert [s["label"] for i in r.json()["items"] if i["id"] == reels[1]["id"] for s in i["stages"]][-1] == "Live"
+    assert (await client.put(stages_url(team.design), json={"stages": shared, "scope": "type", "type": "Nope"}, headers=team.hana.headers)).status_code == 404
+    assert (await client.put(stages_url(team.design), json={"stages": shared, "scope": "type", "type": "Reels"}, headers=team.mia.headers)).status_code == 403

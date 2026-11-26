@@ -20,7 +20,8 @@ class LeaveRequest(Document):
     end_date: str  # YYYY-MM-DD, never before start_date
     duration: LeaveDuration = "full"  # a half day only when start_date == end_date
     reason: str
-    admin_id: PydanticObjectId  # the admin it was sent to; only they can decide it
+    admin_id: PydanticObjectId  # the first admin it was sent to
+    admin_ids: list[PydanticObjectId] = Field(default_factory=list)  # every admin it was sent to; any one of them can decide it (empty on older requests: then admin_id)
     status: LeaveStatus = "pending"
     reject_reason: str | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
@@ -35,4 +36,5 @@ class LeaveRequest(Document):
         indexes = [
             IndexModel([("user_id", 1), ("status", 1)]),
             IndexModel([("admin_id", 1), ("status", 1), ("created_at", -1)]),
+            IndexModel([("admin_ids", 1), ("status", 1)]),
         ]

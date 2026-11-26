@@ -63,10 +63,12 @@ export const MiniChart: React.FC<{ data: number[]; kind?: 'bar' | 'line'; color:
       </svg>
     );
   }
-  const step = W / (data.length - 1);
-  const pts = data.map((v, i) => [i * step, H - 4 - (v / max) * (H - 8)] as const);
+  // Keep the line and its end dot (r 3.5) fully inside the box so nothing is clipped at the edges.
+  const pad = 5;
+  const step = (W - pad * 2) / (data.length - 1);
+  const pts = data.map((v, i) => [pad + i * step, H - pad - (v / max) * (H - pad * 2)] as const);
   return (
-    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden focusable="false" className="shrink-0">
+    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden focusable="false" className="shrink-0 overflow-visible">
       <polyline points={pts.map((p) => p.join(',')).join(' ')} fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
       <circle cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r="3.5" fill={color} />
     </svg>
@@ -143,13 +145,13 @@ export const StatCard: React.FC<StatCardProps> = ({
       <div className="flex items-center gap-2">
         {(icon || act) && (
           <span
-            className={`relative grid h-7 w-7 shrink-0 place-items-center rounded-full [&_svg]:h-3.5 [&_svg]:w-3.5 ${iconTones[tone]}`}
+            className={`relative grid h-7 w-7 shrink-0 place-items-center overflow-visible rounded-full [&_svg]:h-3.5 [&_svg]:w-3.5 ${iconTones[tone]}`}
           >
             <span className={act ? 'transition-opacity group-hover:opacity-0 group-focus-visible:opacity-0' : ''}>{icon}</span>
             {act && (
               <ArrowUpRight
                 aria-hidden
-                className="absolute opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                className="pointer-events-none absolute inset-0 m-auto shrink-0 overflow-visible opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
               />
             )}
           </span>

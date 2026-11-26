@@ -36,10 +36,12 @@ interface Props {
   onCreateTask?: (m: ChatMessage) => void;
   /** Briefly highlighted after a jump to this message. */
   flash?: boolean;
+  /** The pop-in on arrival. Off in a long conversation, where many bubbles appear at once. */
+  animate?: boolean;
 }
 
 /** One message: text, image, file or voice note, with reply quote, forward label, reactions, time and ticks. */
-export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSender, onReply, onReact, onForward, onDelete, onInfo, onPin, onCreateTask, flash }) => {
+export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSender, onReply, onReact, onForward, onDelete, onInfo, onPin, onCreateTask, flash, animate = true }) => {
   const navigate = useNavigate();
   const area = useAuthStore((s) => (s.user?.role === 'admin' ? '/admin' : '/app'));
   const mine = m.sender?.id === meId;
@@ -76,7 +78,7 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
       <div {...press} className={`relative flex max-w-[82%] flex-col sm:max-w-[70%] ${mine ? 'items-end' : 'items-start'}`}>
         <div
           data-own={mine ? 'true' : undefined}
-          className={`tm-msg-in relative rounded-[18px] px-3.5 py-2 transition-shadow ${
+          className={`${animate ? 'tm-msg-in ' : ''}relative rounded-[18px] px-3.5 py-2 transition-shadow ${
             flash ? 'ring-2 ring-[var(--tm-ink)]' : mentionsMe ? 'ring-1 ring-[var(--tm-ink-muted)]' : ''
           } ${
             m.deleted
@@ -116,7 +118,7 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
 
               {m.type === 'image' && m.file && (
                 <button type="button" onClick={open} aria-label="Open photo" className="mb-1 block overflow-hidden rounded-[var(--tm-radius-md)]">
-                  <AuthImage url={m.file.url} alt={m.body || 'Photo'} className="max-h-72 w-full max-w-xs object-cover" />
+                  <AuthImage url={m.file.url} thumb={640} alt={m.body || 'Photo'} className="max-h-72 w-full max-w-xs object-cover" placeholderClassName="aspect-[4/3]" />
                 </button>
               )}
               {m.type === 'voice' && m.file && (

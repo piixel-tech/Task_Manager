@@ -64,10 +64,10 @@ export function useNotificationSync(): void {
       if (!amFocused()) {
         const title = stripEmoji(notification.title);
         const message = stripEmoji(notification.message);
-        toast.info(title, message, notification.link || undefined, notification);
-        // Sound and OS popup are for other people's actions, not the ones I just did myself.
+        toast.notify(title, message, notification.link || undefined, notification);
+        // Every new notification sounds (as the sound settings say); the OS popup is only for other people's actions.
+        playNotificationSound(notification.priority);
         if (notification.actor?.id !== userId) {
-          playNotificationSound(notification.priority);
           showDesktopNotification(title, message, () => notification.link && router.navigate(notification.link), notification.id);
         }
       }

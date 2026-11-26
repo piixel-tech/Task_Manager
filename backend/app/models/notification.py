@@ -19,4 +19,7 @@ class Notification(Document):
 
     class Settings:
         name = "notifications"
-        indexes = [IndexModel([("user_id", 1), ("read", 1), ("created_at", DESCENDING)])]
+        indexes = [
+            IndexModel([("user_id", 1), ("read", 1), ("created_at", DESCENDING)]),
+            IndexModel([("user_id", 1), ("created_at", DESCENDING)]),  # the list without an unread filter
+        ]

@@ -129,16 +129,27 @@ describe('the full page', () => {
       </MemoryRouter>
     );
 
-  it('has Pending / Approved / Rejected tabs and loads each one', async () => {
-    const inbox = vi.spyOn(leaveApi, 'inbox').mockImplementation(async (f) => (f?.status === 'approved' ? [req({ id: 'a', status: 'approved', decided_by: admin, decided_at: new Date().toISOString() })] : [req()]));
+  it('has Pending / Upcoming / History tabs, loaded once and split by status and date', async () => {
+    const past = iso(addDays(new Date(), -5));
+    const decided = { decided_by: admin, decided_at: new Date().toISOString() };
+    const inbox = vi.spyOn(leaveApi, 'inbox').mockResolvedValue([
+      req({ id: 'p', user: { ...eva, name: 'Pam Pending' } }),
+      req({ id: 'u', user: { ...eva, name: 'Una Upcoming' }, status: 'approved', duration: 'full', ...decided }),
+      req({ id: 'o', user: { ...eva, name: 'Olga Over' }, status: 'approved', start_date: past, end_date: past, ...decided }),
+      req({ id: 'x', user: { ...eva, name: 'Rex Rejected' }, status: 'rejected', reject_reason: 'No', ...decided })
+    ]);
     page();
-    expect(await screen.findByText('Eva Employee')).toBeTruthy();
-    expect(inbox).toHaveBeenCalledWith({ status: 'pending', companyId: undefined });
-    fireEvent.click(screen.getByRole('tab', { name: /Approved/ }));
-    await waitFor(() => expect(inbox).toHaveBeenCalledWith({ status: 'approved', companyId: undefined }));
-    expect(await screen.findByText(/Approved by Ada Admin/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: /Rejected/ }));
-    await waitFor(() => expect(inbox).toHaveBeenCalledWith({ status: 'rejected', companyId: undefined }));
+    expect(await screen.findByText('Pam Pending')).toBeTruthy();
+    expect(screen.queryByText('Una Upcoming')).toBeNull();
+    expect(inbox).toHaveBeenCalledWith({ companyId: undefined, limit: 200 });
+    fireEvent.click(screen.getByRole('tab', { name: /Upcoming/ }));
+    expect(await screen.findByText('Una Upcoming')).toBeTruthy();
+    expect(screen.queryByText('Olga Over')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: /History/ }));
+    expect(await screen.findByText('Olga Over')).toBeTruthy();
+    expect(screen.getByText('Rex Rejected')).toBeTruthy();
+    expect(screen.queryByText('Pam Pending')).toBeNull();
+    expect(inbox.mock.calls.filter(([f]) => f?.limit === 200)).toHaveLength(1); // the three tabs share one load
   });
 
   it('filters by company', async () => {
@@ -147,7 +158,7 @@ describe('the full page', () => {
     await screen.findByText('No requests are waiting for you.');
     await screen.findByRole('option', { name: 'Unwork' });
     fireEvent.change(screen.getByLabelText('Company'), { target: { value: 'c2' } });
-    await waitFor(() => expect(inbox).toHaveBeenCalledWith({ status: 'pending', companyId: 'c2' }));
+    await waitFor(() => expect(inbox).toHaveBeenCalledWith({ companyId: 'c2', limit: 200 }));
   });
 
   it('a request leaves Pending right after it is approved', async () => {

@@ -11,9 +11,10 @@ import { useFestivalSync } from '../../features/festival/useFestivalSync';
 import { AmbientEffects } from '../../features/effects/AmbientEffects';
 import { useAuthStore } from '../../store/authStore';
 import { useSidebarStore } from '../../store/useSidebarStore';
-import { useTimerTitle } from '../../features/tasks/components/useTimerTitle';
+import { TimerTitle } from '../../features/tasks/components/useTimerTitle';
 import { LeaveDecisionHost } from '../../features/leave/components/LeaveDecisionHost';
 import { TourHost } from '../../features/tour/TourHost';
+import { warmRichEditor } from '../editor/RichEditor';
 
 interface AppShellProps {
   /** Role-specific overlays and gates that sit beside the shell (status gate, celebrations). */
@@ -27,7 +28,11 @@ export const AppShell: React.FC<AppShellProps> = ({ extras, banner }) => {
   // This person's own tree layout (open nodes, their order) follows them to any device.
   const userId = useAuthStore((s) => s.user?.id);
   useFestivalSync();
-  useTimerTitle();
+  // Fetch the editor's code while the app is idle, so the first message box or task form opens without waiting.
+  useEffect(() => {
+    const idle = window.requestIdleCallback ?? ((fn: () => void) => window.setTimeout(fn, 2500));
+    idle(warmRichEditor);
+  }, []);
   useEffect(() => {
     if (!userId) return;
     useSidebarStore.getState().init(useAuthStore.getState().user?.sidebarState);
@@ -36,6 +41,7 @@ export const AppShell: React.FC<AppShellProps> = ({ extras, banner }) => {
 
   return (
     <div className="relative isolate min-h-screen bg-[var(--tm-bg)] pb-24 max-md:pb-[calc(1.5rem+env(safe-area-inset-bottom))] lg:pb-0">
+      <TimerTitle />
       <AmbientEffects />
       {extras}
       <LeaveDecisionHost />

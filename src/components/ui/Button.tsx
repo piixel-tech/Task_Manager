@@ -48,7 +48,7 @@ const variantStyles: Record<NonNullable<ButtonProps['variant']>, string> = {
     'bg-transparent text-[var(--tm-ink-soft)] hover:bg-[var(--tm-bg-sunken)] hover:text-[var(--tm-ink)]',
   danger: 'bg-[var(--tm-danger)] text-[var(--tm-on-primary)] shadow-soft-sm hover:brightness-95',
   onDark: 'bg-[var(--tm-on-primary)] text-[var(--tm-hero)] shadow-soft-sm hover:opacity-90',
-  ghostDark: 'bg-[var(--tm-on-primary)]/12 text-[var(--tm-on-primary)] hover:bg-[var(--tm-on-primary)]/22 backdrop-blur-sm'
+  ghostDark: 'bg-[var(--tm-on-primary)]/12 text-[var(--tm-on-primary)] hover:bg-[var(--tm-on-primary)]/22'
 };
 
 /** Pill-shaped button. Lifts on hover and springs down on press, unless reduced motion is on. */

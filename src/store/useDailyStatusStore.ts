@@ -1,12 +1,12 @@
 import { create } from 'zustand';
-import { statusApi, type TodayRow } from '../services/http/calendarApi';
+import { statusApi, type DayRestriction, type HalfOfDay, type PresentSlot, type TodayRow } from '../services/http/calendarApi';
 import { fetchCompanies } from '../services/http/mappers';
 import type { DayStatus } from '../features/status/statusMeta';
 import { toast } from './useToastStore';
 
 interface DailyStatusState {
   /** My status for today; `status` is null until I answer the popup. */
-  today: { date: string; status: DayStatus | null } | null;
+  today: ({ date: string; status: DayStatus | null; half?: HalfOfDay | null; restriction?: DayRestriction | null } & PresentSlot) | null;
   mineLoaded: boolean;
   overview: TodayRow[];
   overviewLoaded: boolean;
@@ -17,7 +17,9 @@ interface DailyStatusState {
 
   loadMine: () => Promise<void>;
   loadOverview: () => Promise<void>;
-  setMine: (status: DayStatus) => Promise<void>;
+  setMine: (status: DayStatus, half?: HalfOfDay) => Promise<void>;
+  /** Present for the remaining hours of a WFH / half day. */
+  setSlot: (from: string, to: string) => Promise<void>;
   openEditor: () => void;
   closeEditor: () => void;
   reset: () => void;
@@ -57,16 +59,30 @@ export const useDailyStatusStore = create<DailyStatusState>((set, get) => ({
     }
   },
 
-  setMine: async (status) => {
-    const saved = await statusApi.setToday(status);
+  setMine: async (status, half) => {
+    const saved = await statusApi.setToday(status, half);
     set((state) => ({
-      today: { date: saved.date, status: saved.status },
+      today: { date: saved.date, status: saved.status, half: saved.half ?? null, present_from: saved.present_from, present_to: saved.present_to, present_minutes: saved.present_minutes },
       editing: false,
       overview: state.overview.map((row) =>
-        row.user_id === saved.user_id ? { ...row, status: saved.status } : row
+        row.user_id === saved.user_id ? { ...row, status: saved.status, half: saved.half ?? null, login_at: saved.login_at ?? row.login_at } : row
       )
     }));
     toast.success('Status updated');
+    void get().loadMine(); // today's rules (WFH / leave / half day) come with the record
+  },
+
+  setSlot: async (from, to) => {
+    const saved = await statusApi.setPresentSlot(from, to);
+    set((state) => ({
+      today: { ...(state.today ?? { date: saved.date }), date: saved.date, status: saved.status, half: saved.half ?? null, present_from: saved.present_from, present_to: saved.present_to, present_minutes: saved.present_minutes, restriction: state.today?.restriction },
+      editing: false,
+      overview: state.overview.map((row) =>
+        row.user_id === saved.user_id ? { ...row, status: saved.status, half: saved.half ?? null, present_from: saved.present_from, present_to: saved.present_to, present_minutes: saved.present_minutes } : row
+      )
+    }));
+    toast.success('Hours saved');
+    void get().loadMine(); // the rules for today may have changed (the day now has a status)
   },
 
   openEditor: () => set({ editing: true }),

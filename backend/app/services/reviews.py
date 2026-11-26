@@ -44,11 +44,13 @@ async def review_outs(reviews: list[TaskReview], viewer: User) -> list[ReviewOut
                 note=r.note,
                 files=[FileOut.model_validate(files[f], from_attributes=True) for f in r.file_ids if f in files],
                 decision=r.decision,
+                no_review=r.no_review,
                 comments=r.comments,
                 decided_by=brief(people[r.decided_by]) if r.decided_by in people else None,
                 decided_at=r.decided_at,
                 created_at=r.created_at,
                 can_decide=r.decision == "pending" and can(viewer, "task.review", sub, approver_id=r.approver_id),
+                hidden_in_mine=viewer.id in r.mine_hidden_for,
             )
         )
     return out

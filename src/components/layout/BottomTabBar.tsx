@@ -6,7 +6,7 @@ import { useNavCounts } from '../../hooks/useNavCounts';
 import { CountBadge } from '../ui/CountBadge';
 
 export const BottomTabBar: React.FC = () => {
-  const { user } = useAuthStore();
+  const user = useAuthStore((s) => s.user);
   const counts = useNavCounts();
 
   const isAdmin = user?.role === 'admin';

@@ -52,11 +52,11 @@ async def test_only_employees_ask_and_only_admins_review(client, team):
     assert (await client.get("/leave-requests/mine", headers=team.ada.headers)).status_code == 403
 
 
-async def test_the_send_to_list_is_the_admins_of_my_own_company(client, team):
+async def test_the_send_to_list_is_every_admin_with_my_own_company_first(client, team):
     r = await client.get("/leave-requests/admins", headers=team.eva.headers)
-    assert [a["name"] for a in r.json()] == ["Abe Admin", "Ada Admin"]  # not Uma, who is on Unwork
+    assert [(a["name"], a["company_name"]) for a in r.json()] == [("Abe Admin", "Piixel"), ("Ada Admin", "Piixel"), ("Uma Unwork", "Unwork")]
     r = await client.get("/leave-requests/admins", headers=team.ulf.headers)
-    assert [a["name"] for a in r.json()] == ["Uma Unwork"]
+    assert [(a["name"], a["company_name"]) for a in r.json()] == [("Uma Unwork", "Unwork"), ("Abe Admin", "Piixel"), ("Ada Admin", "Piixel")]
 
 
 # --- Creating --------------------------------------------------------------------------------------------------
@@ -92,10 +92,12 @@ async def test_dates_are_validated(client, team):
     assert await LeaveRequest.find_all().count() == 1
 
 
-async def test_it_must_go_to_an_admin_of_my_company(client, team):
-    assert (await ask(client, team, admin_id=team.uma.id)).status_code == 422  # an admin of another company
+async def test_it_must_go_to_an_admin_of_any_company(client, team):
     assert (await ask(client, team, admin_id=team.eva.id)).status_code == 422  # not an admin
-    assert (await ask(client, team, admin_id=team.abe.id)).status_code == 201
+    assert (await ask(client, team, admin_id=team.ulf.id)).status_code == 422  # an employee of the other company
+    assert (await ask(client, team, admin_id=team.uma.id)).status_code == 201  # an admin of the other company is fine
+    got = await notes(team.uma)
+    assert len(got) == 1  # and that admin is the one told
 
 
 async def test_someone_without_a_company_cannot_ask(client, team, make_user):
@@ -229,6 +231,22 @@ async def test_only_the_admin_it_was_sent_to_can_decide_it(client, team):
     assert (await client.post("/leave-requests/000000000000000000000000/approve", headers=team.ada.headers)).status_code == 404
 
 
+async def test_a_request_can_go_to_several_admins_and_any_one_of_them_decides_it(client, team):
+    r = await ask(client, team, admin_id=None, admin_ids=[team.ada.id, team.uma.id])
+    assert r.status_code == 201, r.text
+    req = r.json()
+    assert {a["name"] for a in req["admins"]} == {"Ada Admin", "Uma Unwork"}
+    for who in (team.ada, team.uma):  # both see it in their inbox, both are told
+        assert [x["id"] for x in (await client.get("/leave-requests", headers=who.headers)).json()] == [req["id"]]
+        assert len(await notes(who)) >= 1
+    assert (await client.get("/leave-requests", headers=team.abe.headers)).json() == []  # not addressed
+    assert (await client.post(f"/leave-requests/{req['id']}/approve", headers=team.abe.headers)).status_code == 403
+    done = await client.post(f"/leave-requests/{req['id']}/approve", headers=team.uma.headers)
+    assert done.status_code == 200 and done.json()["decided_by"]["name"] == "Uma Unwork"
+    assert (await client.post(f"/leave-requests/{req['id']}/approve", headers=team.ada.headers)).status_code == 409  # already decided
+    assert (await ask(client, team, admin_id=None, admin_ids=[team.ada.id, team.eva.id], start_date=day(20), end_date=day(20))).status_code == 422  # one is not an admin
+
+
 # --- Live updates for the admin ---------------------------------------------------------------------------------
 async def test_the_addressed_admin_is_told_live_when_a_request_is_made_cancelled_or_decided(client, team, monkeypatch):
     from app.services.ws_manager import manager
@@ -326,7 +344,7 @@ async def test_a_new_request_emails_only_the_chosen_admin(client, team, sent):
 
 
 async def test_a_refused_request_sends_no_email(client, team, sent):
-    assert (await ask(client, team, admin_id=team.uma.id)).status_code == 422  # not an admin of Eva's company
+    assert (await ask(client, team, admin_id=team.eva.id)).status_code == 422  # not an admin
     assert sent == []
 
 

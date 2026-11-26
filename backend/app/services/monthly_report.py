@@ -29,6 +29,8 @@ from app.schemas.report import (
     TopTask,
 )
 from app.services import richtext
+from app.services import attendance as att
+from app.services.projects import load_users
 
 MONTH = re.compile(r"^(20\d\d)-(0[1-9]|1[0-2])$")
 WORKING = ("present", "wfh", "half_day")
@@ -183,16 +185,30 @@ async def build_report(user: User, month: str, now: datetime | None = None, comp
     person = ReportPerson(id=user.id, name=user.name, company=company.name if company else "", role=user.role)
 
     # --- Attendance: the day's status, and "login" = when it was first set that day ---
+    await att.fill_absent(first, last, only=user.id)  # finished working days with nothing set are Absent
+    start_at = await att.work_start()
     records = await DailyStatus.find({"user_id": user.id, "date": {"$gte": first.isoformat(), "$lte": last.isoformat()}}).sort("+date").to_list()
     days: list[AttendanceDay] = []
     minutes: list[float] = []
+    people = await load_users([r.edits[-1].by for r in records if r.edits])
     for r in records:
         moment = as_utc(r.first_set_at or r.set_at).astimezone(tz())  # older records only know their latest change
-        minutes.append(moment.hour * 60 + moment.minute)
-        days.append(AttendanceDay(date=r.date, status=r.status, login_time=moment.strftime("%H:%M")))
+        if r.status != "absent":  # an Absent day has no login
+            minutes.append(moment.hour * 60 + moment.minute)
+        editor = people.get(r.edits[-1].by) if r.edits else None
+        days.append(
+            AttendanceDay(
+                date=r.date, status=r.status, login_time=None if r.status == "absent" else moment.strftime("%H:%M"), half=r.half if r.status == "half_day" else None,
+                late_minutes=att.late_by(r.status, None if r.status == "absent" else moment, start_at),
+                edited=bool(r.edits), edited_by=editor.name if editor else None,
+                present_from=r.present_from, present_to=r.present_to, present_minutes=r.present_minutes,
+            )
+        )
     count = lambda s: sum(1 for d in days if d.status == s)  # noqa: E731
     attendance = Attendance(
-        present=count("present"), wfh=count("wfh"), leave=count("leave"), half_day=count("half_day"),
+        present=count("present"), wfh=count("wfh"), leave=count("leave"), half_day=count("half_day"), absent=count("absent"),
+        late_count=sum(1 for d in days if d.late_minutes and d.late_minutes > 0), work_start=start_at,
+        present_minutes=sum(d.present_minutes for d in days),
         avg_login=_hhmm(sum(minutes) / len(minutes)) if minutes else None, days=days,
         earliest_login=_hhmm(min(minutes)) if minutes else None, latest_login=_hhmm(max(minutes)) if minutes else None,
     )
