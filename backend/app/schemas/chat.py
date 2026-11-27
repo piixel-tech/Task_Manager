@@ -188,12 +188,6 @@ class PresenceOut(BaseModel):
     last_seen: datetime | None = None
 
 
-class StarredItem(BaseModel):
-    group_id: PydanticObjectId
-    group_name: str
-    message: MessageOut
-
-
 class MessageEdit(BaseModel):
     body: str = Field(max_length=MAX_HTML)
     html: bool = False
@@ -313,6 +307,12 @@ class MessageOut(BaseModel):
     edited_at: datetime | None = None
     client_id: str | None = None  # echoed to the sender so the app can match its own pending message
     created_at: datetime
+
+
+class StarredItem(BaseModel):
+    group_id: PydanticObjectId
+    group_name: str
+    message: MessageOut  # after MessageOut: Python before 3.14 reads annotations the moment the class is made
 
 
 class MessagePage(BaseModel):
