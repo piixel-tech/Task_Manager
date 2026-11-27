@@ -129,6 +129,21 @@ export const EmailSection: React.FC = () => {
               <dd className="mt-0.5 break-all font-semibold text-[var(--tm-ink)]">{sender.address}</dd>
             </dl>
           )}
+          {status.keys && status.keys.length > 0 && (
+            <dl className="grid gap-3 text-[13px] sm:grid-cols-2" aria-label="Encryption keys">
+              {status.keys.map((k) => (
+                <div key={k.name}>
+                  <dt className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--tm-ink-muted)]">
+                    {k.role === 'primary' ? 'Primary key (encrypts)' : 'Second key (decrypts only)'}
+                  </dt>
+                  <dd className="mt-0.5 font-semibold text-[var(--tm-ink)]">
+                    {k.state === 'ok' ? <span className="font-mono tabular-nums">{k.fingerprint}</span> : k.state === 'invalid' ? <span className="text-[var(--tm-danger)]">Invalid key ({k.fingerprint})</span> : <span className="text-[var(--tm-ink-muted)]">Not set</span>}
+                    <span className="ml-2 text-[11.5px] font-medium text-[var(--tm-ink-muted)]">{k.name}</span>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
           {!status.configured && (
             <p className="rounded-[var(--tm-radius-md)] bg-[var(--tm-card-muted)] px-4 py-3 text-[13px] text-[var(--tm-ink-muted)]">
               {status.setup_problem}. Add it to the backend's environment, then reload.

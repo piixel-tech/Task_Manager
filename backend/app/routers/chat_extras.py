@@ -4,6 +4,7 @@ import re
 from datetime import date, datetime, time, timedelta, timezone
 
 from beanie import PydanticObjectId
+from pydantic import BaseModel
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.core.deps import get_current_user
@@ -32,6 +33,7 @@ from app.services.chat import (
     groups_of,
     member_group,
     message_outs,
+    plain_of,
     publish,
 )
 from app.services.checklist import delete_files
@@ -97,8 +99,33 @@ async def search(
 
 
 # --- Media, docs, links -----------------------------------------------------------------------------------------------------
+GALLERY_MAX = 300
+
+
 async def _shared_query(group: ChatGroup, user: User, extra: dict) -> dict:
     return {"group_id": group.id, "deleted_for": {"$ne": user.id}, "deleted_for_all": False, **extra}
+
+
+class GalleryItem(BaseModel):
+    message_id: PydanticObjectId
+    file: FileOut
+    caption: str = ""
+
+
+@router.get("/groups/{group_id}/gallery", response_model=list[GalleryItem])
+async def gallery(group_id: PydanticObjectId, user: User = Depends(get_current_user)) -> list[GalleryItem]:
+    """Every photo and video of the chat in one list, oldest first (an album contributes each of its pictures): what the viewer swipes through."""
+    group = await member_group(group_id, user)
+    query = await _shared_query(group, user, {"$or": [{"type": "image"}, {"type": "file", "file_kind": "media"}]})
+    rows = list(reversed(await ChatMessage.find(query).sort("-_id").limit(GALLERY_MAX).to_list()))
+    ids = {i for m in rows for i in ([m.file_id] if m.file_id else []) + [a.file_id for a in m.album]}
+    files = {f.id: f for f in await File.find({"_id": {"$in": list(ids)}}).to_list()}
+    out: list[GalleryItem] = []
+    for m in rows:
+        for fid, caption in ([(a.file_id, a.caption) for a in m.album] or ([(m.file_id, plain_of(m))] if m.file_id else [])):
+            if fid in files:
+                out.append(GalleryItem(message_id=m.id, file=FileOut.model_validate(files[fid], from_attributes=True), caption=caption))
+    return out
 
 
 @router.get("/groups/{group_id}/shared", response_model=SharedPage)

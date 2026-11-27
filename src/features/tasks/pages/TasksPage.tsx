@@ -12,7 +12,8 @@ import { SubmitReviewModal } from '../../reviews/components/SubmitReviewModal';
 import { useAuthStore } from '../../../store/authStore';
 import { useApiQuery } from '../../../hooks/useApiQuery';
 import { reviewApi } from '../../../services/http/reviewApi';
-import { taskApi, type ApiPriority, type ApiTask, type ApiTaskStatus, type TaskScope } from '../../../services/http/taskApi';
+import { plainText } from '../../reviews/reviewData';
+import { taskApi, type Asset, type ApiPriority, type ApiTask, type ApiTaskStatus, type TaskScope } from '../../../services/http/taskApi';
 import { getTodayDateString } from '../../../utils/time';
 import { isOverdue } from '../components/TaskMeta';
 import { deadlineHeat } from '../../../utils/deadlineHeat';
@@ -237,7 +238,7 @@ export const TasksPage: React.FC = () => {
   const stopTimer = () => useTimerStore.getState().pause();
 
   // Pending review tab: what the reviewer asked to change on the selected task.
-  const [requested, setRequested] = useState<{ taskId: string; comments: string | null } | null>(null);
+  const [requested, setRequested] = useState<{ taskId: string; comments: string | null; html: boolean; files: Asset[] } | null>(null);
   const selectedId = selected?.id;
   const selectedStatus = selected?.status;
   useEffect(() => {
@@ -247,9 +248,9 @@ export const TasksPage: React.FC = () => {
       .rounds(selectedId)
       .then((rounds) => {
         const last = [...rounds].reverse().find((r) => r.decision === 'changes_requested');
-        if (live) setRequested({ taskId: selectedId, comments: last?.comments ?? null });
+        if (live) setRequested({ taskId: selectedId, comments: last?.comments ?? null, html: !!last?.comments_html, files: last?.comment_files ?? [] });
       })
-      .catch(() => live && setRequested({ taskId: selectedId, comments: null }));
+      .catch(() => live && setRequested({ taskId: selectedId, comments: null, html: false, files: [] }));
     return () => {
       live = false;
     };
@@ -264,7 +265,7 @@ export const TasksPage: React.FC = () => {
         .rounds(id)
         .then((rounds) => {
           const last = [...rounds].reverse().find((r) => r.decision === 'changes_requested');
-          if (live) setFeedback((f) => ({ ...f, [id]: { reviewer: last?.decided_by?.name ?? null, comments: last?.comments ?? null } }));
+          if (live) setFeedback((f) => ({ ...f, [id]: { reviewer: last?.decided_by?.name ?? null, comments: plainText(last?.comments, last?.comments_html) || null } }));
         })
         .catch(() => live && setFeedback((f) => ({ ...f, [id]: { reviewer: null, comments: null } })))
     );
@@ -503,6 +504,8 @@ export const TasksPage: React.FC = () => {
                       : 'Loading…'
                     : null
                 }
+                requestedHtml={requested?.taskId === selected.id ? requested.html : false}
+                requestedFiles={requested?.taskId === selected.id ? requested.files : undefined}
                 busy={busy}
                 since={loadedAt}
                 onToggleTimer={selected.timer_running ? stopTimer : startTimer}

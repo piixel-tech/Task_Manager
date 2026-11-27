@@ -35,12 +35,12 @@ async def test_removed_theme_falls_back_to_purple(client, team):
 
 async def test_settings_default_and_can_be_saved(client, team):
     s = (await me(client, team.mia))["settings"]
-    assert s == {"theme": "light", "palette": "purple", "density": "comfortable", "sound": True, "alert_sound": "soft", "alert_sound_important": "bell", "alert_volume": 80, "alert_muted": False, "desktop_popups": False, "notif_prefs": {"tasks": True, "reviews": True, "chat": True, "mentions": True, "office": True, "bookings": True, "daily_email": True}, "hints": True, "tour": None, "greeting": {"rotate": False}}
+    assert s == {"theme": "light", "palette": "purple", "density": "comfortable", "sound": True, "alert_sound": "soft", "alert_sound_important": "bell", "alert_volume": 80, "alert_muted": False, "desktop_popups": False, "notif_prefs": {"tasks": True, "reviews": True, "chat": True, "mentions": True, "office": True, "bookings": True, "daily_email": True}, "hints": True, "tour": None, "greeting": {"rotate": False}, "celebrated": []}
 
     body = {"theme": "dark", "palette": "blue", "density": "compact", "sound": False, "alert_sound": "bell", "alert_sound_important": "ding", "alert_volume": 40, "alert_muted": True, "desktop_popups": True, "notif_prefs": {**s["notif_prefs"], "office": False}, "hints": False, "tour": "employee-1", "greeting": {"rotate": True}}
     r = await client.put("/me/settings", json=body, headers=team.mia.headers)
     assert r.status_code == 200, r.text
-    assert (await me(client, team.mia))["settings"] == body
+    assert (await me(client, team.mia))["settings"] == {**body, "celebrated": []}
     assert (await me(client, team.max))["settings"]["theme"] == "light"  # someone else's are untouched
 
     assert (await client.put("/me/settings", json={**body, "theme": "neon"}, headers=team.mia.headers)).status_code == 422
@@ -273,3 +273,14 @@ async def test_saved_custom_greetings_are_deleted_from_the_database(client, team
     assert (await coll.find_one({"_id": team.mia.user.id}))["settings"]["greeting"] == {"rotate": True}  # the switch stays
     assert (await coll.find_one({"_id": team.max.user.id}))["settings"]["greeting"] == {"rotate": False}
     assert await migrate_remove_custom_greeting() == 0  # nothing left to do on the next start
+
+
+async def test_celebrated_is_remembered_on_the_account_and_not_overwritten_by_settings(client, team):
+    key = "tm.celebrate.x.2026-01-01.own"
+    r = await client.post("/me/celebrated", json={"key": key}, headers=team.mia.headers)
+    assert r.status_code == 200 and r.json()["celebrated"] == [key]
+    again = await client.post("/me/celebrated", json={"key": key}, headers=team.mia.headers)
+    assert again.json()["celebrated"] == [key]
+    s = (await me(client, team.mia))["settings"]
+    r = await client.put("/me/settings", json={**s, "celebrated": []}, headers=team.mia.headers)
+    assert r.json()["celebrated"] == [key]

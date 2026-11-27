@@ -34,7 +34,7 @@ describe('EditDayModal', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'hour' }), { target: { value: '2' } }); // 2:05 PM
     fireEvent.change(screen.getByRole('textbox', { name: 'minute' }), { target: { value: '05' } });
     fireEvent.click(screen.getByRole('radio', { name: 'PM' }));
-    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'Joined after lunch' } });
+    fireEvent.change(screen.getByLabelText(/Reason for the correction/), { target: { value: 'Joined after lunch' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(edit).toHaveBeenCalledWith('u1', '2026-11-20', { status: 'half_day', login_time: '14:05', half: 'second', note: 'Joined after lunch' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());

@@ -63,7 +63,7 @@ export const ApprovalCard: React.FC<Props> = ({ reminder, approval: a, canAnswer
   const open = (f: Approval['files'][number]) => assetApi.open(f, a.files).catch((err) => toast.error('Could not open the file', err.message));
 
   return (
-    <div className="w-[min(22rem,100%)] space-y-3">
+    <div className="tc-card w-[min(22rem,100%)] space-y-3">
       <div className="flex items-center gap-2 text-[11.5px] font-extrabold uppercase tracking-wide text-[var(--tm-primary-dark)]">
         <ShieldQuestion className="h-4 w-4" />
         {reminder ? '⏰ Reminder · approval needed' : 'Approval needed'}

@@ -55,7 +55,7 @@ In-house tool for ~15 people across two companies (Piixel, Unwork). Each user be
 - **Chat:** WhatsApp-like groups (sent/delivered/seen ticks, seen-by, files, voice notes, forward, reactions, delete for me/everyone). Anyone creates groups. Clients join via invite link. Client approvals in chat: custom button labels, reject needs reason, reminder every 24h until answered.
 - **Client portal:** chat groups, pending approvals, deliverables tracker, requirements list, book team slots.
 - **Client requirements (per project):** a running record of what the client asked for. Client, admin and heads of any subfolder in that project can add a requirement: title, written details and/or attachments (any file: doc, pdf, excel, image, plus URLs via file service), optional subfolder tag. Project members can view. Author can edit their own; every edit keeps history. Only admin can delete. Shows author, role badge (Client/Head/Admin) and date; newest first, search + filter by subfolder. Visible in both client portal and the project page. New requirement → notify project heads and admin.
-- **Emails (last):** via the Gmail API (see the Emails section below) — task assigned, approval waiting, changes requested, client tagged, client approval pending.
+- **Emails (last):** via the Gmail API (see the Emails section below) — task assigned, approval waiting, changes requested, client tagged, client approval pending, daily status reminder (see Daily status reminder email).
 
 ## Phase 10 — Upgrades (better than ClickUp + Slack)
 
@@ -333,3 +333,11 @@ An employee asks for **leave** or to **work from home** and sends it to one admi
 - 9:30 AM IST, one email per person, only when there is something: tasks due today, overdue tasks, reviews waiting for them, meetings today, and for admins the leave requests waiting for them. Each item links to its page; long lists are cut with a "+N more" link.
 - Nothing to show means no email. At most one per person per day, even after a restart. Clients and inactive accounts never get it.
 - On by default; Settings > Notifications > "Morning summary email" turns it off (`notif_prefs.daily_email`). The in-app "Your day" notification is separate.
+
+
+## Daily status reminder email (employees and heads)
+- Three emails (type `status_reminder` in the Email log) plus the same in-app notification (bell and live popup) to every active **employee** (heads are employees; never admins or clients) who has not set today's status: at **working-day start + 15 min, + 1 hour and + 2 hours**.
+- The start time is **Settings > Workspace > working day start** (`workspace.work_start`), read fresh on every run, never hardcoded or cached, in the workspace timezone (`TIMEZONE`, IST). Start 10:00 gives 10:15, 11:00, 12:00; start 9:30 gives 9:45, 10:30, 11:30. A change by an admin applies to the next reminder.
+- Skipped: weekly offs, holidays that apply to the person's company, and full days of approved leave. The system's own default "Absent" (made at midnight, never touched by the person) does not count as having set a status; any status the person sets stops the remaining reminders at once.
+- Copy: 1 "Good morning, set your status for today"; 2 "You haven't set your status yet"; 3 "Last reminder: you're marked Absent until you set your status". Each has a **Set my status** button to `/app/dashboard?status=open`, which opens the status picker (the notification opens the same link).
+- A job checks every minute (cheap when nothing is due). Which reminder went to whom is stored in `status_reminders_sent` (user_id, date, step; unique), so a restart or a second server never sends one twice. A reminder more than 20 minutes late (server was down) is skipped rather than sent as a surprise. Code: `services/status_reminders.py`.

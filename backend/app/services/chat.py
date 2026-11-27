@@ -10,13 +10,17 @@ from app.core.timeutil import as_utc
 from app.models import File, Subfolder, Task, TrashItem, User
 from app.models.approval import ClientApproval
 from app.models.invite import Invite
-from app.models.chat import ChatGroup, ChatMessage, LinkRef, Receipt
+from app.models.chat import ChatGroup, ChatMessage, LinkRef, Poll, PollOption, Receipt
 from app.models.office import REACTIONS
 from app.schemas.chat import (
+    PollOptionOut,
+    PollOut,
+    AlbumItemOut,
     ApprovalOut,
     GroupOut,
     LastMessage,
     MessageOut,
+    PresenceOut,
     TaskRef,
     ReactionOut,
     ReceiptOut,
@@ -103,15 +107,24 @@ def plain_of(msg: ChatMessage) -> str:
     return msg.text if msg.html else msg.body
 
 
+def admins_of(group: ChatGroup) -> list[PydanticObjectId]:
+    """Who runs the group. Groups made before admins existed have none stored: their creator is the admin."""
+    return [a for a in (group.admin_ids or [group.created_by]) if a in group.member_ids]
+
+
 def preview_of(msg: ChatMessage, file: File | None = None) -> str:
     if msg.deleted_for_all:
         return DELETED_PREVIEW
     if msg.type == "approval":
         return ("⏰ Reminder: " if msg.reminder else "✅ Approval: ") + plain_of(msg)
     if msg.type == "image":
+        if len(msg.album) > 1:
+            return f"📷 {len(msg.album)} photos" + (f": {plain_of(msg)}" if plain_of(msg) else "")
         return "📷 " + (plain_of(msg) or "Photo")
     if msg.type == "voice":
         return "🎤 Voice message"
+    if msg.type == "poll" and msg.poll:
+        return f"📊 Poll: {msg.poll.question}"
     if msg.type == "file":
         return "📎 " + (plain_of(msg) or (file.name if file else "File"))
     return plain_of(msg)
@@ -135,7 +148,7 @@ def approval_out(a: ClientApproval, files: dict[PydanticObjectId, File], who) ->
 
 
 async def message_outs(messages: list[ChatMessage], groups: dict[PydanticObjectId, ChatGroup]) -> list[MessageOut]:
-    files = {f.id: f for f in await File.find({"_id": {"$in": unique(m.file_id for m in messages if m.file_id and not m.deleted_for_all)}}).to_list()}
+    files = {f.id: f for f in await File.find({"_id": {"$in": unique([*(m.file_id for m in messages if m.file_id and not m.deleted_for_all), *(a.file_id for m in messages if not m.deleted_for_all for a in m.album)])}}).to_list()}
     approvals = {
         a.id: a
         for a in await ClientApproval.find(
@@ -184,6 +197,14 @@ async def message_outs(messages: list[ChatMessage], groups: dict[PydanticObjectI
                 mentions=[] if gone else m.mentions,
                 links=[] if gone else [link.url for link in m.links],
                 file=FileOut.model_validate(file, from_attributes=True) if file else None,
+                poll=None
+                if gone or not m.poll
+                else PollOut(
+                    question=m.poll.question,
+                    multiple=m.poll.multiple,
+                    options=[PollOptionOut(id=o.id, text=o.text, voter_ids=m.poll.votes.get(o.id, [])) for o in m.poll.options],
+                ),
+                album=[] if gone else [AlbumItemOut(file=FileOut.model_validate(files[a.file_id], from_attributes=True), caption=a.caption) for a in m.album if a.file_id in files],
                 duration=None if gone else m.duration,
                 reply=reply,
                 forwarded_from=None if gone else (who(m.forwarded_from) if m.forwarded_from else None),
@@ -193,12 +214,19 @@ async def message_outs(messages: list[ChatMessage], groups: dict[PydanticObjectI
                 reactions=[] if gone else [ReactionOut(emoji=e, user_ids=m.reactions[e]) for e in REACTIONS if m.reactions.get(e)],
                 delivered_to=[ReceiptOut(user_id=r.user_id, at=as_utc(r.at)) for r in m.delivered_to],
                 seen_by=[ReceiptOut(user_id=r.user_id, at=as_utc(r.at)) for r in m.seen_by],
+                played_by=[ReceiptOut(user_id=r.user_id, at=as_utc(r.at)) for r in m.played_by],
                 status=status_of(m, group),
                 deleted=gone,
+                edited_at=None if gone or not m.edited_at else as_utc(m.edited_at),
+                client_id=m.client_id,
                 created_at=as_utc(m.created_at),
             )
         )
     return out
+
+
+def presence_of(user: User) -> PresenceOut:
+    return PresenceOut(online=manager.is_online(user.id), last_seen=as_utc(user.last_seen_at) if user.last_seen_at else None)
 
 
 async def unread_count(group: ChatGroup, user: User) -> int:
@@ -210,6 +238,7 @@ async def unread_count(group: ChatGroup, user: User) -> int:
             "seen_by.user_id": {"$ne": user.id},
             "deleted_for": {"$ne": user.id},
             "deleted_for_all": False,
+            "type": {"$ne": "system"},  # "Mia made Max an admin" is not news worth a badge
         }
     ).count()
 
@@ -223,6 +252,7 @@ async def group_outs(groups: list[ChatGroup], viewer: User) -> list[GroupOut]:
         f.id: f for f in await File.find({"_id": {"$in": [m.file_id for m in lasts.values() if m and m.file_id]}}).to_list()
     }
     people = await load_users([m for g in groups for m in everyone(g)] + [m.sender_id for m in lasts.values() if m])
+    icons = {f.id: f for f in await File.find({"_id": {"$in": [g.icon_file_id for g in groups if g.icon_file_id]}}).to_list()}
 
     out = []
     for g in groups:
@@ -233,10 +263,16 @@ async def group_outs(groups: list[ChatGroup], viewer: User) -> list[GroupOut]:
         out.append(
             GroupOut(
                 id=g.id,
-                name=g.name,
+                name=next((people[m].name for m in g.member_ids if m != viewer.id and m in people), g.name) if g.direct else g.name,
+                direct=g.direct,
                 members=[brief(people[m]) for m in everyone(g) if m in people],
                 joined_at={str(m): joined_at(g, m) for m in everyone(g)},
                 created_by=g.created_by,
+                description=g.description,
+                icon=FileOut.model_validate(icons[g.icon_file_id], from_attributes=True) if g.icon_file_id in icons else None,
+                admin_ids=admins_of(g),
+                is_admin=False if g.direct else viewer.id in admins_of(g),
+                notify_mode="mentions" if viewer.id in g.mentions_only_by else "all",
                 subfolder=SubfolderBrief(id=sub.id, name=sub.name, project_id=sub.project_id) if sub else None,
                 last_message=LastMessage(
                     preview=preview_of(last, last_files.get(last.file_id) if last.file_id else None),
@@ -247,10 +283,14 @@ async def group_outs(groups: list[ChatGroup], viewer: User) -> list[GroupOut]:
                 if last
                 else None,
                 unread_count=await unread_count(g, viewer),
-                can_manage=can(viewer, "chat.manage", g, creator_id=g.created_by),
+                can_manage=False if g.direct else can(viewer, "chat.manage", g, creator_id=g.created_by),
                 can_invite=can(viewer, "chat.invite", sub),
                 can_pin=can(viewer, "chat.pin", g),
                 pinned_ids=[p.message_id for p in reversed(g.pins)],
+                pinned=viewer.id in g.pinned_by,
+                archived=viewer.id in g.archived_by,
+                marked_unread=viewer.id in g.marked_unread_by,
+                presence={str(m): presence_of(people[m]) for m in everyone(g) if m in people},
                 created_at=as_utc(g.created_at),
             )
         )
@@ -292,6 +332,11 @@ async def notify_members(
     message_id: PydanticObjectId | None = None,
 ) -> None:
     """notify() with a link that suits each person's area of the app. The actor isn't told about their own action."""
+    user_ids = list(user_ids)
+    if group_id is not None and not type.startswith(("mention", "approval", "client_approval")):
+        group = await ChatGroup.get(group_id)  # "mentions only": nothing but @mentions and approvals reaches them
+        if group and group.mentions_only_by:
+            user_ids = [u for u in user_ids if u not in group.mentions_only_by]
     people = await load_users([u for u in unique(user_ids) if u != actor.id])
     for role, base in (("admin", "/admin/chat"), ("employee", "/app/chat"), ("client", "/client/portal")):
         ids = [u.id for u in people.values() if u.role == role and u.is_active]
@@ -331,6 +376,14 @@ async def add_receipts(
     return ids
 
 
+async def publish_presence(user: User, online: bool) -> None:
+    """Tell everyone who is connected that this person came online or went offline (with when they were last seen)."""
+    seen = datetime.now(timezone.utc)
+    await manager.send_to_users(
+        manager.online_ids(), "chat:presence", {"user_id": str(user.id), "online": online, "last_seen": seen.isoformat() if not online else None}
+    )
+
+
 async def on_connect(user: User) -> None:
     """A device came online: everything waiting for it counts as delivered."""
     for group in await ChatGroup.find(groups_of(user)).to_list():
@@ -348,6 +401,20 @@ async def typing(user: User, group_id: Any) -> None:
         [m for m in everyone(group) if m != user.id],
         "chat:typing",
         {"group_id": str(group.id), "user_id": str(user.id), "name": user.name},
+    )
+
+
+async def recording(user: User, group_id: Any, active: Any) -> None:
+    """Tell the rest of the group that `user` is recording a voice note (or has stopped). Silently ignores anything invalid."""
+    if not PydanticObjectId.is_valid(group_id):
+        return
+    group = await ChatGroup.get(PydanticObjectId(group_id))
+    if group is None or not can(user, "chat.member", group):
+        return
+    await publish(
+        [m for m in everyone(group) if m != user.id],
+        "chat:recording",
+        {"group_id": str(group.id), "user_id": str(user.id), "name": user.name, "active": active is not False},
     )
 
 
@@ -372,9 +439,9 @@ async def drop_file_if_unused(file_id: PydanticObjectId | None, ignore_trash: Py
     message still waiting in the trash. `ignore_trash` is the trash item being purged right now."""
     if file_id is None:
         return
-    if await ChatMessage.find({"file_id": file_id, "deleted_for_all": False}).count():
+    if await ChatMessage.find({"$or": [{"file_id": file_id}, {"album.file_id": file_id}], "deleted_for_all": False}).count():
         return
-    waiting = {"kind": "message", "payload.message.file_id": file_id}
+    waiting = {"kind": "message", "$or": [{"payload.message.file_id": file_id}, {"payload.message.album.file_id": file_id}]}
     if ignore_trash:
         waiting["_id"] = {"$ne": ignore_trash}
     if await TrashItem.find(waiting).count():
@@ -389,10 +456,13 @@ async def drop_file_if_unused(file_id: PydanticObjectId | None, ignore_trash: Py
 async def delete_group_content(group: ChatGroup) -> None:
     from app.services.trash import purge_group_messages  # late: the trash service imports this module
 
+    if group.icon_file_id:
+        await drop_file_if_unused(group.icon_file_id)
+
     await purge_group_messages(group.id)
     msgs = await ChatMessage.find({"group_id": group.id}).to_list()
     await ChatMessage.find({"group_id": group.id}).delete()
-    for fid in unique(m.file_id for m in msgs if m.file_id):
+    for fid in unique([*(m.file_id for m in msgs if m.file_id), *(a.file_id for m in msgs for a in m.album)]):
         await drop_file_if_unused(fid)
     approvals = await ClientApproval.find({"group_id": group.id}).to_list()
     await ClientApproval.find({"group_id": group.id}).delete()
@@ -410,7 +480,33 @@ async def create_message(group: ChatGroup, sender: User, **fields) -> ChatMessag
     msg.delivered_to = [Receipt(user_id=m, at=now) for m in everyone(group) if m != sender.id and manager.is_online(m)]
     await msg.insert()
     await ChatGroup.find({"_id": group.id}).update({"$set": {"last_message_at": now}})
+    await _unarchive_for_new_message(group, sender)
     return msg
+
+
+async def post_system(group: ChatGroup, actor: User, text: str) -> MessageOut:
+    """A line in the conversation about the group itself (\"Mia made Max an admin\"). It does not bring archived chats back."""
+    now = datetime.now(timezone.utc)
+    msg = ChatMessage(group_id=group.id, sender_id=actor.id, type="system", body=text, created_at=now)
+    msg.delivered_to = [Receipt(user_id=m, at=now) for m in everyone(group) if m != actor.id and manager.is_online(m)]
+    await msg.insert()
+    await ChatGroup.find({"_id": group.id}).update({"$set": {"last_message_at": now}})
+    return await publish_message(group, msg)
+
+
+async def _unarchive_for_new_message(group: ChatGroup, sender: User) -> None:
+    """An archived chat comes back to the list when a new message arrives, unless that person muted it."""
+    from app.services.notify import is_muted  # late: keeps this module's import list as it was
+
+    waiting = [m for m in group.archived_by if m != sender.id]
+    if not waiting:
+        return
+    people = await load_users(waiting)
+    back = [uid for uid in waiting if uid in people and not is_muted(people[uid], f"chat:{group.id}")]
+    if not back:
+        return
+    await ChatGroup.find({"_id": group.id}).update({"$pull": {"archived_by": {"$in": back}}})
+    await publish(back, "chat:group", {"group_id": str(group.id)})
 
 
 # --- Rich text, mentions and sending ------------------------------------------------------------------------------------

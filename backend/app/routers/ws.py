@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
@@ -31,6 +32,8 @@ async def websocket_endpoint(websocket: WebSocket, token: str | None = None) -> 
     await websocket.send_json({"event": "connected", "data": {"user_id": str(user.id)}})
     try:
         await chat_service.on_connect(user)  # messages waiting for this device are now delivered
+        if len(manager._connections.get(user.id, ())) == 1:  # their first device: they just came online
+            await chat_service.publish_presence(user, True)
     except Exception:
         pass  # chat bookkeeping must never stop the socket
     missed = 0
@@ -52,6 +55,13 @@ async def websocket_endpoint(websocket: WebSocket, token: str | None = None) -> 
                 continue
             if message.get("event") == "ping":
                 await websocket.send_json({"event": "pong", "data": None})
+            elif message.get("event") == "recording":
+                data = message.get("data")
+                try:
+                    if isinstance(data, dict):
+                        await chat_service.recording(user, data.get("group_id"), data.get("active", True))
+                except Exception:
+                    pass
             elif message.get("event") == "typing":
                 data = message.get("data")
                 try:
@@ -62,3 +72,9 @@ async def websocket_endpoint(websocket: WebSocket, token: str | None = None) -> 
         pass
     finally:
         manager.disconnect(user.id, websocket)
+        if not manager.is_online(user.id):  # their last device went away: remember when, and tell everyone
+            try:
+                await User.find({"_id": user.id}).update({"$set": {"last_seen_at": datetime.now(timezone.utc)}})
+                await chat_service.publish_presence(user, False)
+            except Exception:
+                pass

@@ -50,7 +50,9 @@ export const AssetPicker: React.FC<Props> = ({ value, onChange, onUploaded }) =>
                 ) : (
                   <FileText className="h-4 w-4 shrink-0" />
                 )}
-                <span className="truncate">{a.name}</span>
+                <button type="button" title={a.kind === 'link' ? 'Open link' : 'Preview'} onClick={() => assetApi.open(a, value).catch(() => undefined)} className="truncate text-left hover:underline">
+                  {a.name}
+                </button>
               </span>
               <button
                 type="button"

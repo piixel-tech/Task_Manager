@@ -105,6 +105,9 @@ export const TaskDetailPage: React.FC = () => {
 
   useReloadOnTimerChange(load);
 
+  // Someone else starting, pausing or stopping the timer on this task (e.g. the assignee, seen by the head who assigned it).
+  useEffect(() => socket.on('task_timer', (e: { task_id?: string }) => e?.task_id === id && load()), [id, load]);
+
   if (loading) return <SkeletonGrid count={2} />;
   if (!task) {
     const noAccess = !!error?.startsWith('Only people on this task');

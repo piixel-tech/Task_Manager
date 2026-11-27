@@ -25,6 +25,7 @@ class User(Document):
     sessions_revoked_before: datetime | None = None  # "log out everywhere": older sign-ins without a session record stop working
     settings: dict = Field(default_factory=dict)  # theme, density, sound, notification preferences
     is_active: bool = True
+    last_seen_at: datetime | None = None  # the last time a device of theirs was connected (chat "last seen")
     focus_until: datetime | None = None  # Focus mode: quiet until then
     custom_themes: list[dict] = Field(default_factory=list)  # up to 5 themes this person built (routers/themes.py)
     mutes: dict[str, str] = Field(default_factory=dict)  # "chat:<id>" / "subfolder:<id>" -> ISO time it ends, or "always"

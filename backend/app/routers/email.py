@@ -8,6 +8,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
 from app.core.config import settings
+from app.integrations import crypto
 from app.core.deps import get_current_user
 from app.core.permissions import require
 from app.models import EmailLog, EmailSender, User
@@ -24,11 +25,19 @@ class SenderOut(BaseModel):
     connected_at: datetime
 
 
+class KeyOut(BaseModel):
+    name: str
+    role: str  # primary encrypts and decrypts; secondary only decrypts
+    state: str  # ok / missing / invalid
+    fingerprint: str | None  # never the key itself
+
+
 class EmailStatusOut(BaseModel):
     configured: bool
     setup_problem: str | None
     redirect_uri: str
     sender: SenderOut | None
+    keys: list["KeyOut"] = []
 
 
 class ConnectOut(BaseModel):
@@ -62,6 +71,7 @@ async def get_status(user: User = Depends(get_current_user)) -> EmailStatusOut:
         setup_problem=problem,
         redirect_uri=settings.EMAIL_REDIRECT_URI,
         sender=SenderOut(address=sender.address, status=sender.status, connected_at=sender.created_at) if sender else None,
+        keys=[KeyOut(name=k.name, role=k.role, state=k.state, fingerprint=k.fingerprint) for k in crypto.key_infos()],
     )
 
 

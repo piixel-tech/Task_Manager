@@ -398,3 +398,34 @@ async def test_clear_all_only_clears_finished_items(client, team):
     flags = {x["id"]: x["hidden_in_mine"] for x in (await client.get(f"/tasks/{waiting['task_id']}/reviews", headers=team.mia.headers)).json()}
     assert flags == {waiting["id"]: False}  # still waiting: kept
     assert (await client.post("/reviews/clear", json={"scope": "inbox"}, headers=team.cleo.headers)).status_code == 403
+
+
+async def test_feedback_and_replies_are_rich_text_with_attachments_in_one_thread(client, team):
+    t = await make_task(client, team)
+    f = await upload(client, team.hana, "mock.txt", b"fix")
+    r1 = (await submit(client, team.mia, t, team.hana, note="<p>Done <strong>v1</strong><script>x()</script></p>", note_html=True)).json()
+    assert r1["note_html"] is True and "<script" not in r1["note"] and "<strong>v1</strong>" in r1["note"]
+
+    empty = await client.post(f"/reviews/{r1['id']}/request-changes", json={"comments": "<p><br></p>", "comments_html": True}, headers=team.hana.headers)
+    assert empty.status_code == 422
+    other = await upload(client, team.mia, "not-mine.txt", b"x")
+    assert (await client.post(f"/reviews/{r1['id']}/request-changes", json={"comments": "<p>x</p>", "comments_html": True, "file_ids": [other["id"]]}, headers=team.hana.headers)).status_code == 422
+
+    r = await client.post(
+        f"/reviews/{r1['id']}/request-changes",
+        json={"comments": "<p>Please fix the <em>logo</em></p>", "comments_html": True, "file_ids": [f["id"]]},
+        headers=team.hana.headers,
+    )
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["comments_html"] is True and "<em>logo</em>" in out["comments"] and [x["id"] for x in out["comment_files"]] == [f["id"]]
+
+    # the assignee sees the formatted feedback and can open its attachment
+    assert (await client.get(f"/files/{f['id']}/download", headers=team.mia.headers)).status_code == 200
+    r2 = (await submit(client, team.mia, t, team.hana, note="<p>Fixed it</p>", note_html=True)).json()
+    thread = (await client.get(f"/tasks/{t['id']}/reviews", headers=team.mia.headers)).json()
+    assert [x["round"] for x in thread] == [1, 2] and thread[0]["comments_html"] and thread[1]["id"] == r2["id"]
+
+    # the notification carries plain text, not markup
+    note = await Notification.find({"type": "review_changes_requested"}).first_or_none()
+    assert note and "<" not in note.body and "Please fix the logo" in note.body

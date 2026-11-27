@@ -385,7 +385,7 @@ async def test_a_message_that_can_no_longer_be_sent_fails_and_tells_the_author(c
     assert row.status == "failed" and "no longer" in row.error
     note = await Notification.find_one(Notification.type == "chat_scheduled_failed")
     assert note is not None and str(note.user_id) == team.max.id
-    assert (await msgs(client, team.mia, g))["items"] == []
+    assert [m for m in (await msgs(client, team.mia, g))["items"] if m["type"] != "system"] == []  # only the "left" line is there
 
 
 # --- Focus mode ------------------------------------------------------------------------------------------------------------
@@ -449,3 +449,207 @@ async def test_focus_saves_notifications_but_pushes_nothing_live(client, team, l
 async def test_new_endpoints_need_a_login(client):
     assert (await client.get("/chat/search")).status_code == 401
     assert (await client.put("/focus", json={"minutes": 30})).status_code == 401
+
+
+
+# --- WhatsApp-style upgrades: edit, star, pinned chats, presence --------------------------------------------------------
+async def test_a_message_can_be_edited_by_its_sender_for_fifteen_minutes(client, team):
+    from datetime import datetime, timedelta, timezone
+
+    from tests.test_chat import group as make_group
+
+    g = await make_group(client, team.mia, team.max)
+    sent = (await client.post(f"/chat/groups/{g['id']}/messages", json={"body": "<p>Helo</p>", "html": True}, headers=team.mia.headers)).json()
+    assert sent["edited_at"] is None
+
+    r = await client.patch(f"/chat/messages/{sent['id']}", json={"body": "<p>Hello <strong>team</strong><script>x</script></p>", "html": True}, headers=team.mia.headers)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["edited_at"] and out["text"] == "Hello team" and "<script" not in out["body"]
+    assert (await client.patch(f"/chat/messages/{sent['id']}", json={"body": "hijack"}, headers=team.max.headers)).status_code == 403
+    assert (await client.patch(f"/chat/messages/{sent['id']}", json={"body": "  "}, headers=team.mia.headers)).status_code == 422
+
+    await ChatMessage.find({"_id": __import__("beanie").PydanticObjectId(sent["id"])}).update({"$set": {"created_at": datetime.now(timezone.utc) - timedelta(minutes=16)}})
+    late = await client.patch(f"/chat/messages/{sent['id']}", json={"body": "too late"}, headers=team.mia.headers)
+    assert late.status_code == 409
+
+
+async def test_starring_is_private_and_chats_can_be_pinned_to_the_top(client, team):
+    from tests.test_chat import group as make_group
+
+    g = await make_group(client, team.mia, team.max)
+    m = (await client.post(f"/chat/groups/{g['id']}/messages", json={"body": "remember this"}, headers=team.mia.headers)).json()
+    assert (await client.put(f"/chat/messages/{m['id']}/star", headers=team.max.headers)).status_code == 204
+    assert (await client.get("/chat/starred", headers=team.max.headers)).json() == [m["id"]]
+    assert (await client.get("/chat/starred", headers=team.mia.headers)).json() == []  # nobody else sees it
+    assert (await client.delete(f"/chat/messages/{m['id']}/star", headers=team.max.headers)).status_code == 204
+    assert (await client.get("/chat/starred", headers=team.max.headers)).json() == []
+
+    assert (await client.put(f"/chat/groups/{g['id']}/pin-chat", headers=team.max.headers)).json()["pinned"] is True
+    mine = {x["id"]: x for x in (await client.get("/chat/groups", headers=team.mia.headers)).json()}
+    assert mine[g["id"]]["pinned"] is False  # pinning is per person
+    assert (await client.delete(f"/chat/groups/{g['id']}/pin-chat", headers=team.max.headers)).json()["pinned"] is False
+    for i in range(3):
+        extra = await make_group(client, team.max, team.mia, name=f"Chat {i}")
+        assert (await client.put(f"/chat/groups/{extra['id']}/pin-chat", headers=team.max.headers)).status_code == 200
+    assert (await client.put(f"/chat/groups/{g['id']}/pin-chat", headers=team.max.headers)).status_code == 409  # at most three
+
+
+async def test_groups_say_who_is_online_and_when_others_were_last_seen(client, team, live):
+    from app.models import User
+
+    from app.services import chat as chat_service
+
+    g = await make_group_for_presence(client, team)
+    live.online.add(team.max.user.id)
+    out = (await client.get(f"/chat/groups/{g['id']}", headers=team.mia.headers)).json()
+    assert out["presence"][str(team.max.user.id)]["online"] is True
+    await chat_service.publish_presence(team.max.user, False)
+    events = live.events("chat:presence")
+    assert events and events[-1][1]["online"] is False and events[-1][1]["last_seen"]
+    await User.find({"_id": team.max.user.id}).update({"$set": {"last_seen_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc)}})
+    live.online.discard(team.max.user.id)
+    out = (await client.get(f"/chat/groups/{g['id']}", headers=team.mia.headers)).json()
+    assert out["presence"][str(team.max.user.id)] == {"online": False, "last_seen": out["presence"][str(team.max.user.id)]["last_seen"]} and out["presence"][str(team.max.user.id)]["last_seen"]
+
+
+async def make_group_for_presence(client, team):
+    from tests.test_chat import group as make_group
+
+    return await make_group(client, team.mia, team.max)
+
+
+# --- Albums and the chat gallery ----------------------------------------------------------------------------------------------
+async def test_several_pictures_go_as_one_album_with_a_caption_each_and_the_gallery_lists_them_all(client, team):
+    from tests.test_chat import group as make_group, upload
+
+    g = await make_group(client, team.mia, team.max)
+    pics = [await upload(client, team.mia, f"p{i}.png", b"\x89PNG\r\n\x1a\n", "image/png") for i in range(3)]
+    doc = await upload(client, team.mia, "a.txt", b"hi")
+    url = f"/chat/groups/{g['id']}/messages"
+    assert (await client.post(url, json={"type": "image", "album": [{"file_id": pics[0]["id"]}]}, headers=team.mia.headers)).status_code == 422  # one is not an album
+    assert (await client.post(url, json={"type": "image", "album": [{"file_id": pics[0]["id"]}, {"file_id": doc["id"]}]}, headers=team.mia.headers)).status_code == 422  # not an image
+    r = await client.post(url, json={"type": "image", "album": [{"file_id": p["id"], "caption": f" shot  {i} "} for i, p in enumerate(pics)]}, headers=team.mia.headers)
+    assert r.status_code == 201, r.text
+    m = r.json()
+    assert [a["file"]["id"] for a in m["album"]] == [p["id"] for p in pics] and [a["caption"] for a in m["album"]] == ["shot 0", "shot 1", "shot 2"]
+    assert m["file"]["id"] == pics[0]["id"]
+
+    groups = (await client.get("/chat/groups", headers=team.max.headers)).json()
+    assert "3 photos" in next(x for x in groups if x["id"] == g["id"])["last_message"]["preview"]
+
+    single = await upload(client, team.mia, "one.png", b"\x89PNG\r\n\x1a\n", "image/png")
+    await client.post(url, json={"type": "image", "file_id": single["id"], "body": "solo", "html": False}, headers=team.mia.headers)
+    items = (await client.get(f"/chat/groups/{g['id']}/gallery", headers=team.max.headers)).json()
+    assert [i["file"]["id"] for i in items] == [p["id"] for p in pics] + [single["id"]]  # oldest first, every album picture
+    assert items[1]["caption"] == "shot 1" and items[3]["caption"] == "solo"
+    assert (await client.get(f"/chat/groups/{g['id']}/gallery", headers=team.cleo.headers)).status_code in (403, 404)  # not in the chat
+
+    mid = m["id"]
+    assert (await client.delete(f"/chat/messages/{mid}?scope=everyone", headers=team.mia.headers)).status_code == 204
+    left = (await client.get(f"/chat/groups/{g['id']}/gallery", headers=team.max.headers)).json()
+    assert [i["file"]["id"] for i in left] == [single["id"]]
+
+
+
+# --- Archive, mark unread, starred page ---------------------------------------------------------------------------------------
+async def test_archive_is_private_and_a_new_message_brings_the_chat_back_unless_muted(client, team):
+    from app.models import User
+    from tests.test_chat import group as make_group
+
+    g = await make_group(client, team.mia, team.max)
+    url = f"/chat/groups/{g['id']}"
+    assert (await client.put(f"{url}/archive", headers=team.max.headers)).json()["archived"] is True
+    assert (await client.get(url, headers=team.mia.headers)).json()["archived"] is False  # only for the one who archived it
+    assert (await client.delete(f"{url}/archive", headers=team.max.headers)).json()["archived"] is False
+
+    await client.put(f"{url}/archive", headers=team.max.headers)
+    await client.post(f"{url}/messages", json={"body": "hello again"}, headers=team.mia.headers)
+    assert (await client.get(url, headers=team.max.headers)).json()["archived"] is False  # came back
+
+    await client.put(f"{url}/archive", headers=team.max.headers)
+    await User.find({"_id": team.max.user.id}).update({"$set": {"mutes": {f"chat:{g['id']}": "always"}}})
+    await client.post(f"{url}/messages", json={"body": "quiet one"}, headers=team.mia.headers)
+    assert (await client.get(url, headers=team.max.headers)).json()["archived"] is True  # muted: stays archived
+    assert (await client.put(f"{url}/archive", headers=team.cleo.headers)).status_code in (403, 404)  # not in the chat
+
+
+async def test_mark_unread_shows_until_the_chat_is_opened(client, team):
+    from tests.test_chat import group as make_group
+
+    g = await make_group(client, team.mia, team.max)
+    url = f"/chat/groups/{g['id']}"
+    assert (await client.put(f"{url}/unread", headers=team.max.headers)).json()["marked_unread"] is True
+    assert (await client.get(url, headers=team.mia.headers)).json()["marked_unread"] is False
+    assert (await client.post(f"{url}/read", headers=team.max.headers)).status_code == 200  # opening it
+    assert (await client.get(url, headers=team.max.headers)).json()["marked_unread"] is False
+    await client.put(f"{url}/unread", headers=team.max.headers)
+    assert (await client.delete(f"{url}/unread", headers=team.max.headers)).json()["marked_unread"] is False
+
+
+async def test_starred_page_lists_my_starred_messages_with_their_chat(client, team):
+    from tests.test_chat import group as make_group
+
+    a = await make_group(client, team.mia, team.max, name="Alpha")
+    b = await make_group(client, team.mia, team.max, name="Beta")
+    m1 = (await client.post(f"/chat/groups/{a['id']}/messages", json={"body": "first"}, headers=team.mia.headers)).json()
+    m2 = (await client.post(f"/chat/groups/{b['id']}/messages", json={"body": "second"}, headers=team.mia.headers)).json()
+    for m in (m1, m2):
+        await client.put(f"/chat/messages/{m['id']}/star", headers=team.max.headers)
+    rows = (await client.get("/chat/starred/messages", headers=team.max.headers)).json()
+    assert [(r["group_name"], r["message"]["text"] or r["message"]["body"]) for r in rows] == [("Beta", "second"), ("Alpha", "first")]
+    assert rows[0]["message"]["sender"]["id"] == str(team.mia.user.id) and rows[0]["group_id"] == b["id"]
+    assert (await client.get("/chat/starred/messages", headers=team.mia.headers)).json() == []  # private
+    await client.delete(f"/chat/messages/{m2['id']}/star", headers=team.max.headers)
+    assert [r["group_name"] for r in (await client.get("/chat/starred/messages", headers=team.max.headers)).json()] == ["Alpha"]
+
+
+# --- Client ids: a retried send is never posted twice ----------------------------------------------------------------------
+async def test_the_same_client_id_is_never_posted_twice(client, team):
+    from tests.test_chat import group as make_group
+
+    g = await make_group(client, team.mia, team.max)
+    url = f"/chat/groups/{g['id']}/messages"
+    first = await client.post(url, json={"body": "once", "client_id": "c-12345678"}, headers=team.mia.headers)
+    again = await client.post(url, json={"body": "once", "client_id": "c-12345678"}, headers=team.mia.headers)
+    assert first.status_code == again.status_code == 201
+    assert first.json()["id"] == again.json()["id"] and again.json()["client_id"] == "c-12345678"
+    rows = (await client.get(f"/chat/groups/{g['id']}/messages", headers=team.max.headers)).json()["items"]
+    assert [m["text"] for m in rows].count("once") == 1
+    other = await client.post(url, json={"body": "once", "client_id": "c-12345678"}, headers=team.max.headers)  # the id is per sender
+    assert other.json()["id"] != first.json()["id"]
+    assert (await client.post(url, json={"body": "x", "client_id": "no spaces!"}, headers=team.mia.headers)).status_code == 422
+
+
+# --- Voice notes: who listened, and who is recording ---------------------------------------------------------------------
+async def test_playing_a_voice_note_is_recorded_once_per_listener_and_never_for_the_sender(client, team, live):
+    from app.models import File
+    from tests.test_chat import group as make_group
+
+    g = await make_group(client, team.mia, team.max)
+    f = await File(owner_id=team.mia.user.id, name="v.webm", mime="audio/webm", size=3, kind="upload", storage_key="x", url="").insert()
+    sent = await client.post(f"/chat/groups/{g['id']}/messages", json={"type": "voice", "file_id": str(f.id), "duration": 3}, headers=team.mia.headers)
+    assert sent.status_code == 201, sent.text
+    mid = sent.json()["id"]
+    assert sent.json()["played_by"] == []
+    assert (await client.post(f"/chat/messages/{mid}/played", headers=team.mia.headers)).json()["played_by"] == []  # own note: nothing
+    first = await client.post(f"/chat/messages/{mid}/played", headers=team.max.headers)
+    again = await client.post(f"/chat/messages/{mid}/played", headers=team.max.headers)
+    assert [r["user_id"] for r in first.json()["played_by"]] == [str(team.max.user.id)] == [r["user_id"] for r in again.json()["played_by"]]
+    text = await client.post(f"/chat/groups/{g['id']}/messages", json={"body": "hi"}, headers=team.mia.headers)
+    assert (await client.post(f"/chat/messages/{text.json()['id']}/played", headers=team.max.headers)).status_code == 409
+    assert (await client.post(f"/chat/messages/{mid}/played", headers=team.cleo.headers)).status_code in (403, 404)  # not in the chat
+
+
+async def test_recording_goes_to_everyone_else_and_only_for_members(client, team, live):
+    from app.services import chat as chat_service
+    from tests.test_chat import group as make_group
+
+    g = await make_group(client, team.mia, team.max)
+    await chat_service.recording(team.mia.user, g["id"], True)
+    await chat_service.recording(team.mia.user, g["id"], False)
+    (to1, on), (_, off) = live.events("chat:recording")
+    assert to1 == {team.max.user.id} and on["active"] is True and off["active"] is False and on["user_id"] == str(team.mia.user.id)
+    await chat_service.recording(team.cleo.user, g["id"], True)  # not a member: ignored
+    await chat_service.recording(team.mia.user, "nope", True)
+    assert len(live.events("chat:recording")) == 2

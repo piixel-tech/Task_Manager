@@ -33,7 +33,7 @@ const writeSeen = (userId: string, ids: string[]) => {
 /** The decided requests this person has not been told about yet (decided in the last week). */
 export const unseenDecisions = (requests: LeaveRequest[], seen: string[], now = Date.now()): LeaveRequest[] =>
   requests
-    .filter((r) => r.status !== 'pending' && r.decided_at && !seen.includes(r.id) && differenceInDays(now, parseISO(r.decided_at)) < RECENT_DAYS)
+    .filter((r) => r.status !== 'pending' && r.decided_at && !r.decision_seen_at && !seen.includes(r.id) && differenceInDays(now, parseISO(r.decided_at)) < RECENT_DAYS)
     .sort((a, b) => Date.parse(a.decided_at!) - Date.parse(b.decided_at!));
 
 const kindOf = (r: LeaveRequest) => (r.type === 'wfh' ? 'Work from home' : 'leave');
@@ -79,7 +79,7 @@ export const LeaveDecisionDialog: React.FC<{ request: LeaveRequest | null; onClo
 
 /**
  * Tells an employee about a decision on their request: now, when it arrives while the app is open, and the next time they open
- * the app if it was decided while they were away. Each decision is shown once (remembered in this browser).
+ * the app if it was decided while they were away. Each decision is shown once: it is marked seen on the server, so signing in again or on another device does not show it.
  */
 export const LeaveDecisionHost: React.FC = () => {
   const user = useAuthStore((s) => s.user);
@@ -108,9 +108,16 @@ export const LeaveDecisionHost: React.FC = () => {
   }, [check, userId]);
 
   const current = queue[0] ?? null;
+
+  // Mark it seen on the server the moment it is shown, so closing the tab mid-popup or another device never repeats it.
+  const shownId = current?.id;
+  useEffect(() => {
+    if (shownId) void leaveApi.markSeen(shownId).catch(() => undefined);
+  }, [shownId]);
+
   const close = () => {
     if (!current || !userId) return;
-    writeSeen(userId, [...readSeen(userId), current.id]);
+    writeSeen(userId, [...readSeen(userId), current.id]); // also remembered here, in case the server is unreachable
     setQueue((q) => q.slice(1));
   };
 

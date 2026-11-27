@@ -30,7 +30,22 @@ interface ChatState {
   jump: { groupId: string; messageId: string; nonce: number } | null;
   /** group id -> user id -> who is typing right now. */
   typing: Record<string, Record<string, TypingEntry>>;
+  /** group id -> user id -> who is recording a voice note right now. */
+  recording: Record<string, Record<string, TypingEntry>>;
+  /** Message ids I starred (private to me). */
+  starred: Record<string, true>;
+  /** User id -> online now / when last seen. */
+  presence: Record<string, { online: boolean; last_seen: string | null }>;
+  /** group id -> the first message that was unread when the chat was opened (where the "unread messages" divider goes) and how many were unread. */
+  unreadFrom: Record<string, { id: string; count: number } | null>;
 
+  loadStarred: () => Promise<void>;
+  setStarred: (id: string, on: boolean) => void;
+  setPresence: (userId: string, online: boolean, lastSeen: string | null) => void;
+  togglePinChat: (id: string) => Promise<void>;
+  toggleArchive: (id: string) => Promise<void>;
+  /** Mark a chat unread by hand, or read again. */
+  toggleMarkedUnread: (id: string) => Promise<void>;
   loadGroups: () => Promise<void>;
   setActive: (id: string | null) => void;
   openThread: (id: string) => Promise<void>;
@@ -46,6 +61,8 @@ interface ChatState {
   removeMessage: (groupId: string, messageId: string) => void;
   applyReceipts: (e: { group_id: string; user_id: string; kind: 'delivered' | 'seen'; message_ids: string[]; at: string }) => void;
   setTyping: (groupId: string, userId: string, name: string) => void;
+  /** Someone started (or stopped) recording a voice note. */
+  setRecording: (groupId: string, userId: string, name: string, active: boolean) => void;
   upsertGroup: (g: ChatGroup) => void;
   dropGroup: (id: string) => void;
   reset: () => void;
@@ -55,6 +72,7 @@ const EMPTY_THREAD: Thread = { items: [], hasMore: false, hasNewer: false, loade
 const TYPING_MS = 4000;
 
 const byActivity = (a: ChatGroup, b: ChatGroup) =>
+  Number(!!b.pinned) - Number(!!a.pinned) || // chats I pinned stay on top
   new Date(b.last_message?.at ?? b.created_at).getTime() - new Date(a.last_message?.at ?? a.created_at).getTime();
 
 const me = () => useAuthStore.getState().user?.id;
@@ -66,18 +84,79 @@ export const useChatStore = create<ChatState>((set, get) => ({
   threads: {},
   jump: null,
   typing: {},
+  recording: {},
+  starred: {},
+  presence: {},
+  unreadFrom: {},
+
+  loadStarred: async () => {
+    try {
+      set({ starred: Object.fromEntries((await chatApi.starred()).map((id) => [id, true as const])) });
+    } catch {
+      // stars are a nicety
+    }
+  },
+
+  setStarred: (id, on) =>
+    set((s) => {
+      const { [id]: _was, ...rest } = s.starred;
+      return { starred: on ? { ...rest, [id]: true } : rest };
+    }),
+
+  setPresence: (userId, online, lastSeen) =>
+    set((s) => ({ presence: { ...s.presence, [userId]: { online, last_seen: online ? (s.presence[userId]?.last_seen ?? null) : (lastSeen ?? s.presence[userId]?.last_seen ?? null) } } })),
+
+  togglePinChat: async (id) => {
+    const g = get().groups.find((x) => x.id === id);
+    if (!g) return;
+    try {
+      const next = g.pinned ? await chatApi.unpinChat(id) : await chatApi.pinChat(id);
+      get().upsertGroup(next);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not change the pin');
+    }
+  },
+
+  toggleArchive: async (id) => {
+    const g = get().groups.find((x) => x.id === id);
+    if (!g) return;
+    try {
+      get().upsertGroup(g.archived ? await chatApi.unarchive(id) : await chatApi.archive(id));
+      toast.success(g.archived ? 'Chat unarchived' : 'Chat archived');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not change the archive');
+    }
+  },
+
+  toggleMarkedUnread: async (id) => {
+    const g = get().groups.find((x) => x.id === id);
+    if (!g) return;
+    const on = !(g.unread_count > 0 || g.marked_unread);
+    try {
+      // "Mark as read" on a chat with real unread messages opens it for the server's sake: the messages count as seen.
+      if (on) get().upsertGroup(await chatApi.markUnread(id));
+      else {
+        if (g.unread_count > 0) await chatApi.markRead(id);
+        get().upsertGroup(await chatApi.clearUnread(id));
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not change the chat');
+    }
+  },
 
   loadGroups: async () => {
     try {
       const groups = (await chatApi.groups()).sort(byActivity);
-      set({ groups, groupsLoaded: true });
+      set((s) => ({ groups, groupsLoaded: true, presence: { ...Object.assign({}, ...groups.map((g) => g.presence ?? {})), ...s.presence } }));
     } catch {
       set({ groupsLoaded: true });
     }
   },
 
   setActive: (id) => {
-    set({ activeId: id });
+    // Leaving a chat forgets its divider, so the next visit starts from what is unread then.
+    const prev = get().activeId;
+    set((s) => ({ activeId: id, unreadFrom: prev && prev !== id ? { ...s.unreadFrom, [prev]: null } : s.unreadFrom }));
     if (id) void get().openThread(id);
   },
 
@@ -87,7 +166,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
         const page = await chatApi.messages(id);
         // A jump to an older message may have opened its own window while this was loading: keep that one.
         if (get().threads[id]?.loaded) return void (get().activeId === id && (await get().markRead(id)));
-        set((s) => ({ threads: { ...s.threads, [id]: { ...EMPTY_THREAD, items: page.items, hasMore: page.has_more, loaded: true } } }));
+        // Where the "unread messages" divider goes: the first message from someone else that I have not seen yet.
+        const meId = me();
+        const group = get().groups.find((g) => g.id === id);
+        const firstUnread = group && group.unread_count > 0 ? page.items.find((m) => m.sender?.id !== meId && !m.deleted && !m.seen_by.some((r) => r.user_id === meId)) : undefined;
+        set((s) => ({
+          threads: { ...s.threads, [id]: { ...EMPTY_THREAD, items: page.items, hasMore: page.has_more, loaded: true } },
+          unreadFrom: { ...s.unreadFrom, [id]: firstUnread && group ? { id: firstUnread.id, count: group.unread_count } : null }
+        }));
       } catch {
         return;
       }
@@ -164,7 +250,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   markRead: async (id) => {
     const g = get().groups.find((x) => x.id === id);
-    if (g && g.unread_count > 0) set((s) => ({ groups: s.groups.map((x) => (x.id === id ? { ...x, unread_count: 0 } : x)) }));
+    if (g && (g.unread_count > 0 || g.marked_unread)) set((s) => ({ groups: s.groups.map((x) => (x.id === id ? { ...x, unread_count: 0, marked_unread: false } : x)) }));
     try {
       await chatApi.markRead(id);
     } catch {
@@ -191,7 +277,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (existing) {
       // An edit (reaction, deletion): only the preview can change, and only if this is the newest message.
       const newest = thread && thread.items[thread.items.length - 1]?.id === m.id;
-      if (newest && m.deleted) {
+      if (newest && (m.deleted || m.edited_at)) {
         set((s) => ({ groups: s.groups.map((g) => (g.id === m.group_id && g.last_message ? { ...g, last_message: { ...g.last_message, preview: previewOf(m) } } : g)) }));
       }
       return;
@@ -244,6 +330,20 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set((s) => ({ typing: { ...s.typing, [groupId]: { ...s.typing[groupId], [userId]: { name, timer } } } }));
   },
 
+  setRecording: (groupId, userId, name, active) => {
+    const prev = get().recording[groupId]?.[userId];
+    if (prev) clearTimeout(prev.timer);
+    const clear = () =>
+      set((s) => {
+        const { [userId]: _gone, ...rest } = s.recording[groupId] ?? {};
+        return { recording: { ...s.recording, [groupId]: rest } };
+      });
+    if (!active) return clear();
+    // The sender repeats this every couple of seconds; if it stops (a closed tab, a dropped connection) it fades out.
+    const timer = setTimeout(clear, TYPING_MS);
+    set((s) => ({ recording: { ...s.recording, [groupId]: { ...s.recording[groupId], [userId]: { name, timer } } } }));
+  },
+
   upsertGroup: (g) =>
     set((s) => ({ groups: (s.groups.some((x) => x.id === g.id) ? s.groups.map((x) => (x.id === g.id ? g : x)) : [g, ...s.groups]).sort(byActivity) })),
 
@@ -255,7 +355,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   reset: () => {
     Object.values(get().typing).forEach((m) => Object.values(m).forEach((e) => clearTimeout(e.timer)));
-    set({ groups: [], groupsLoaded: false, activeId: null, threads: {}, jump: null, typing: {} });
+    Object.values(get().recording).forEach((m) => Object.values(m).forEach((e) => clearTimeout(e.timer)));
+    set({ groups: [], groupsLoaded: false, activeId: null, threads: {}, jump: null, typing: {}, recording: {}, starred: {}, presence: {}, unreadFrom: {} });
   }
 }));
 

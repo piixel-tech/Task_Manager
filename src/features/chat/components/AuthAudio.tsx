@@ -7,6 +7,7 @@ export const AuthAudio: React.FC<{ url: string; className?: string }> = ({ url, 
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    if (url.startsWith('blob:')) return setSrc(url);
     let objectUrl: string | null = null;
     let cancelled = false;
     setSrc(null);

@@ -7,7 +7,6 @@ import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { Check, Hourglass } from 'lucide-react';
 import type { ApiTask } from '../../../services/http/taskApi';
 import { heatAttrs, type Heat } from '../../../utils/deadlineHeat';
-import { isOverdue } from './TaskMeta';
 import { PRIORITY_LOOK } from './TaskDetailPanel';
 import { Avatar } from '../../../components/ui/Avatar';
 import { TaskLiveTime, TaskTimerButton } from './TaskTimer';
@@ -55,7 +54,6 @@ export const TaskListRow: React.FC<{
   const h = selected ? {} : heatAttrs(heat);
   const [sheet, setSheet] = useState(false);
   const press = useLongPress(() => setSheet(true));
-  const late = isOverdue(task);
   const prio = PRIORITY_LOOK[task.priority];
   const canPlay = task.can_work && task.status !== 'submitted' && task.status !== 'approved';
   if (task.status === 'changes_requested') {
@@ -117,13 +115,6 @@ export const TaskListRow: React.FC<{
         </span>
         <span className="flex shrink-0 flex-col items-end gap-0.5">
           <TaskLiveTime task={task} />
-          <span
-            className={`text-[12px] font-semibold tabular-nums ${
-              late ? (selected ? 'text-[var(--tp-red-on-sel)]' : 'text-[var(--tp-red)]') : selected ? '' : 'text-[var(--tp-muted)]'
-            }`}
-          >
-            {dueText(task)}
-          </span>
         </span>
       </button>
       <span className="absolute right-3 top-1/2 -translate-y-1/2">

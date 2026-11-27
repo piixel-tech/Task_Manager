@@ -172,12 +172,18 @@
   --tp-outline: var(--tm-ink);
   --tp-outline-hover: color-mix(in srgb, var(--tm-ink) 6%, transparent);
 
-  --tc-area: var(--tm-card);
-  --tc-mine-bg: var(--tm-ink);
-  --tc-mine-ink: var(--tm-card);
+  /* Chats: a very light lavender-grey canvas, soft lavender sent bubbles, white received ones, frosted panels. */
+  --tc-area: color-mix(in srgb, var(--tm-primary-soft) 28%, var(--tm-card));
+  --tc-mine-bg: color-mix(in srgb, var(--tm-primary-soft) 88%, var(--tm-card));
+  --tc-mine-ink: var(--tm-ink);
+  --tc-recv-bg: var(--tm-card);
   --tc-other-bg: color-mix(in srgb, var(--tm-ink) 6%, var(--tm-card));
   --tc-other-border: transparent;
-  --tc-row-sel: color-mix(in srgb, var(--tm-ink) 9%, var(--tm-card));
+  --tc-row-sel: color-mix(in srgb, var(--tm-primary-soft) 75%, var(--tm-card));
+  --tc-glass: color-mix(in srgb, var(--tm-card) 70%, transparent);
+  --tc-glass-strong: color-mix(in srgb, var(--tm-card) 82%, transparent);
+  --tc-glass-border: color-mix(in srgb, var(--tm-ink) 9%, transparent);
+  --tc-shadow: 0 10px 34px color-mix(in srgb, var(--tm-ink) 9%, transparent);
 }
 /* Compact spacing: everything sized in rem shrinks a little. */
 :root[data-density='compact'] { font-size: 14.5px; }

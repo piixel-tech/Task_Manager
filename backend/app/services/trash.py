@@ -313,7 +313,7 @@ async def restore(item: TrashItem) -> str:
             raise HTTPException(status.HTTP_409_CONFLICT, "The chat group this message was in no longer exists")
         if msg is None:
             raise HTTPException(status.HTTP_409_CONFLICT, "The message is gone")
-        keep = ("body", "html", "text", "mentions", "links", "file_id", "file_kind", "duration", "reply_to", "reactions", "task_id")
+        keep = ("body", "html", "text", "mentions", "links", "file_id", "album", "poll", "file_kind", "duration", "reply_to", "reactions", "task_id")
         await ChatMessage.find({"_id": msg.id}).update({"$set": {**{k: raw[k] for k in keep if k in raw}, "deleted_for_all": False}})
         await publish_message(group, await ChatMessage.get(msg.id), "chat:message_update")
         await item.delete()
@@ -363,7 +363,9 @@ async def restore(item: TrashItem) -> str:
 async def purge(item: TrashItem) -> None:
     """Forget it for good: its files go too."""
     if item.kind == "message":
-        await drop_file_if_unused((item.payload.get("message") or {}).get("file_id"), ignore_trash=item.id)
+        raw = item.payload.get("message") or {}
+        for fid in dict.fromkeys([raw.get("file_id"), *(a.get("file_id") for a in raw.get("album") or [])]):
+            await drop_file_if_unused(fid, ignore_trash=item.id)
     else:
         await delete_files(item.file_ids, ignore_trash=item.id)
     await item.delete()

@@ -16,6 +16,7 @@ from app.services.daily_summary import run_daily_summary
 from app.services.monthly_report import finalize_previous_month
 from app.services.reminders import run_reminders
 from app.services.scheduled import run_scheduled_sends
+from app.services.status_reminders import run_status_reminders
 from app.services.trash import purge_expired
 
 log = logging.getLogger(__name__)
@@ -66,6 +67,7 @@ async def _minute_job() -> None:
     await _safely("Snoozed notifications", run_snoozed)
     await _safely("Meeting reminders", run_meeting_reminders)
     await _safely("Late timers", run_late_timers)
+    await _safely("Status reminders", run_status_reminders)
 
 
 async def _approval_reminder_job() -> None:

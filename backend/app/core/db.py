@@ -2,13 +2,13 @@ from beanie import init_beanie
 from motor.motor_asyncio import AsyncIOMotorClient
 
 from app.core.config import settings
-from app.models import Booking, ChatGroup, ChatMessage, ChecklistItem, ClientApproval, Company, DailyStatus, DeliverablePlan, EmailLog, EmailSender, ExternalEvent, File, IntegrationConnection, IntegrationLink, Invite, LeaveRequest, MonthlyReport, Notification, OfficePost, PasswordReset, Project, PushSubscription, Requirement, ResetAttempt, ScheduledMessage, Subfolder, Task, TaskActivity, TaskReview, TeamInvite, TimeLog, TrashItem, User, Workspace
+from app.models import Booking, ChatGroup, ChatMessage, ChecklistItem, ClientApproval, Company, DailyStatus, DeliverablePlan, EmailLog, EmailSender, ExternalEvent, File, IntegrationConnection, IntegrationLink, Invite, LeaveRequest, MonthlyReport, Notification, OfficePost, PasswordReset, Project, PushSubscription, Requirement, ResetAttempt, ScheduledMessage, Subfolder, StatusReminderSent, Task, TaskActivity, TaskReview, TeamInvite, TimeLog, TrashItem, User, Workspace
 from app.models import Session
 
 client: AsyncIOMotorClient | None = None
 
 # Register Beanie document classes here as models are added.
-DOCUMENT_MODELS: list = [Booking, ChatGroup, ChatMessage, ChecklistItem, ClientApproval, Company, DailyStatus, DeliverablePlan, EmailLog, EmailSender, ExternalEvent, File, IntegrationConnection, IntegrationLink, Invite, LeaveRequest, MonthlyReport, Notification, OfficePost, PasswordReset, Project, PushSubscription, Requirement, ResetAttempt, ScheduledMessage, Subfolder, Task, TaskActivity, TaskReview, TeamInvite, TimeLog, TrashItem, User, Workspace, Session]
+DOCUMENT_MODELS: list = [Booking, ChatGroup, ChatMessage, ChecklistItem, ClientApproval, Company, DailyStatus, DeliverablePlan, EmailLog, EmailSender, ExternalEvent, File, IntegrationConnection, IntegrationLink, Invite, LeaveRequest, MonthlyReport, Notification, OfficePost, PasswordReset, Project, PushSubscription, Requirement, ResetAttempt, ScheduledMessage, Subfolder, StatusReminderSent, Task, TaskActivity, TaskReview, TeamInvite, TimeLog, TrashItem, User, Workspace, Session]
 
 
 async def init_db() -> None:

@@ -106,6 +106,7 @@ class SocketClient {
       ws.onclose = () => {
         if (this.ws === ws) this.ws = null;
         this.stopPing();
+        this.handlers.get('socket:closed')?.forEach((h) => h(undefined));
         if (this.wanted && round === this.generation) this.scheduleReconnect();
       };
     } finally {

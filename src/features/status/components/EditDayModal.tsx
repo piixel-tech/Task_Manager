@@ -50,10 +50,13 @@ export const EditDayModal: React.FC<{
 
   const nice = format(parseISO(date), 'EEE, d MMM yyyy');
   const hasLogin = status !== 'leave' && status !== 'absent';
+  // A day the person has submitted (or an admin has already corrected) needs a reason for the audit history.
+  const needsReason = !!current && !(current.status === 'absent' && !current.login_at && !current.edited);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (hasLogin && !time) return setError('Pick the login time.');
+    if (needsReason && !note.trim()) return setError('Give a reason for the correction. It is kept in the audit history.');
     setError(null);
     const ok = await confirm({
       title: `Edit ${person.name}'s day?`,
@@ -112,7 +115,7 @@ export const EditDayModal: React.FC<{
         )}
 
         {hasLogin && <TimePicker id="edit-day-time" label="Login time" value={time} onChange={setTime} required />}
-        <Textarea id="edit-day-note" label="Note (optional)" rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="Why is it being changed?" />
+        <Textarea id="edit-day-note" label={needsReason ? 'Reason for the correction' : 'Note (optional)'} aria-required={needsReason} rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="Why is it being changed?" />
 
         {current?.edits && current.edits.length > 0 && (
           <div className="rounded-2xl bg-[var(--tm-card-muted)] px-4 py-3">

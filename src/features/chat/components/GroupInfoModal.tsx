@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link2, LogOut, Trash2, UserMinus, UserPlus } from 'lucide-react';
+import { Camera, Link2, LogOut, ShieldCheck, ShieldOff, Trash2, UserMinus, UserPlus } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Avatar } from '../../../components/ui/Avatar';
 import { Button } from '../../../components/ui/Button';
@@ -12,6 +12,8 @@ import { useConfirm } from '../../../hooks/useConfirm';
 import { useAuthStore } from '../../../store/authStore';
 import { useChatStore } from '../../../store/useChatStore';
 import { chatApi, type ChatGroup } from '../../../services/http/chatApi';
+import { assetApi } from '../../../services/http/taskApi';
+import { GroupAvatar } from './GroupAvatar';
 import { projectApi, type UserBrief } from '../../../services/http/projectApi';
 import { InviteSection } from './InviteSection';
 import { PeoplePickerList } from './PeoplePickerList';
@@ -38,7 +40,7 @@ const MemberIdentity: React.FC<{ user: UserBrief; isMe: boolean }> = ({ user, is
   );
 };
 
-/** Members, subfolder link and housekeeping. Anyone can add people or leave; the creator manages the rest. */
+/** Photo, description, members, subfolder link and housekeeping. Anyone can add people or leave; group admins manage the rest. */
 export const GroupInfoModal: React.FC<Props> = ({ group, onClose }) => {
   const confirm = useConfirm();
   const navigate = useNavigate();
@@ -47,6 +49,8 @@ export const GroupInfoModal: React.FC<Props> = ({ group, onClose }) => {
   const subfolders = useSubfolderOptions(!!group);
   const [directory, setDirectory] = useState<UserBrief[]>([]);
   const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const photoInput = React.useRef<HTMLInputElement>(null);
   const [subfolderId, setSubfolderId] = useState('');
   const [adding, setAdding] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
@@ -55,6 +59,7 @@ export const GroupInfoModal: React.FC<Props> = ({ group, onClose }) => {
   useEffect(() => {
     if (!group) return;
     setName(group.name);
+    setDescription(group.description ?? '');
     setSubfolderId(group.subfolder?.id ?? '');
     setAdding(false);
     setPicked([]);
@@ -68,7 +73,8 @@ export const GroupInfoModal: React.FC<Props> = ({ group, onClose }) => {
   const isClient = me.role === 'client';
   const prefix = me.role === 'admin' ? '/admin' : '/app';
   const outside = directory.filter((p) => !group.members.some((m) => m.id === p.id));
-  const dirty = name.trim() !== group.name || subfolderId !== (group.subfolder?.id ?? '');
+  const admins = group.admin_ids ?? [group.created_by];
+  const dirty = name.trim() !== group.name || description.trim() !== (group.description ?? '') || subfolderId !== (group.subfolder?.id ?? '');
 
   const save = () =>
     confirm({
@@ -76,12 +82,49 @@ export const GroupInfoModal: React.FC<Props> = ({ group, onClose }) => {
       message: 'Members are notified of the change.',
       confirmLabel: 'Save',
       action: async () => {
-        const patch: { name?: string; subfolder_id?: string | null } = {};
+        const patch: { name?: string; description?: string; subfolder_id?: string | null } = {};
         if (name.trim() !== group.name) patch.name = name.trim();
+        if (description.trim() !== (group.description ?? '')) patch.description = description.trim();
         if (subfolderId !== (group.subfolder?.id ?? '')) patch.subfolder_id = subfolderId || null;
         upsertGroup(await chatApi.updateGroup(group.id, patch));
       },
       successTitle: 'Group updated'
+    });
+
+  const changePhoto = (file: File) =>
+    confirm({
+      title: 'Use this photo for the group?',
+      message: 'Everyone in the group sees it, and a line in the chat says it changed.',
+      confirmLabel: 'Use photo',
+      action: async () => {
+        const [asset] = await assetApi.upload([file]);
+        upsertGroup(await chatApi.setIcon(group.id, asset.id));
+      },
+      successTitle: 'Group photo updated'
+    });
+
+  const removePhoto = () =>
+    confirm({
+      title: 'Remove the group photo?',
+      message: 'The group goes back to showing its initials.',
+      confirmLabel: 'Remove',
+      danger: true,
+      action: async () => {
+        upsertGroup(await chatApi.removeIcon(group.id));
+      },
+      successTitle: 'Group photo removed'
+    });
+
+  const setAdmin = (u: UserBrief, on: boolean) =>
+    confirm({
+      title: on ? `Make ${u.name} an admin?` : `Remove ${u.name} as admin?`,
+      message: on ? 'Admins can change the group, add and remove people, make other admins and delete the group.' : `${u.name} stays in the group but can no longer manage it.`,
+      confirmLabel: on ? 'Make admin' : 'Remove admin',
+      danger: !on,
+      action: async () => {
+        upsertGroup(on ? await chatApi.makeAdmin(group.id, u.id) : await chatApi.removeAdmin(group.id, u.id));
+      },
+      successTitle: on ? 'Admin added' : 'Admin removed'
     });
 
   const add = () =>
@@ -116,7 +159,7 @@ export const GroupInfoModal: React.FC<Props> = ({ group, onClose }) => {
   const leave = () =>
     confirm({
       title: `Leave “${group.name}”?`,
-      message: 'You will no longer see this group or its messages.',
+      message: admins.length === 1 && admins[0] === me.id ? 'You will no longer see this group or its messages. You are its only admin, so the member who has been here longest becomes the admin.' : 'You will no longer see this group or its messages.',
       confirmLabel: 'Leave group',
       danger: true,
       action: async () => {
@@ -161,9 +204,54 @@ export const GroupInfoModal: React.FC<Props> = ({ group, onClose }) => {
         />
       ) : (
       <div className="space-y-6">
+        <div className="flex items-center gap-4">
+          <GroupAvatar group={group} size="xl" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[17px] font-bold text-[var(--tm-ink)]">{group.name}</p>
+            {!group.can_manage && group.description && <p className="mt-0.5 whitespace-pre-wrap text-[13px] text-[var(--tm-ink-soft)]">{group.description}</p>}
+            {group.can_manage && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                <input
+                  ref={photoInput}
+                  type="file"
+                  accept="image/*"
+                  className="sr-only"
+                  aria-label="Choose a group photo"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) void changePhoto(file);
+                  }}
+                />
+                <Button size="sm" variant="outline" leftIcon={<Camera className="h-4 w-4" />} onClick={() => photoInput.current?.click()}>
+                  {group.icon ? 'Change photo' : 'Add photo'}
+                </Button>
+                {group.icon && (
+                  <Button size="sm" variant="ghost" onClick={() => void removePhoto()}>
+                    Remove photo
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
         {group.can_manage ? (
           <div className="space-y-3">
             <Input label="Group name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+            <div>
+              <label htmlFor="group-description" className="mb-1.5 block text-[13px] font-semibold text-[var(--tm-ink)]">
+                Description
+              </label>
+              <textarea
+                id="group-description"
+                value={description}
+                maxLength={500}
+                rows={3}
+                placeholder="What is this group for?"
+                onChange={(e) => setDescription(e.target.value)}
+                className="w-full resize-none rounded-[var(--tm-radius-md)] border border-[var(--tm-border)] bg-[var(--tm-card)] px-3.5 py-2.5 text-[14px] text-[var(--tm-ink)] outline-none placeholder:text-[var(--tm-ink-muted)] focus:border-[var(--tm-ink-muted)]"
+              />
+            </div>
             <Select
               label="Linked subfolder"
               value={subfolderId}
@@ -197,7 +285,7 @@ export const GroupInfoModal: React.FC<Props> = ({ group, onClose }) => {
         <section>
           <div className="mb-2 flex items-center justify-between">
             <h3 className="text-[13px] font-extrabold text-[var(--tm-ink)]">{group.members.length} members</h3>
-            {!isClient && (
+            {!isClient && !group.direct && (
               <Button size="sm" variant="outline" onClick={() => setAdding((v) => !v)} leftIcon={<UserPlus className="h-4 w-4" />}>
                 Add people
               </Button>
@@ -220,13 +308,28 @@ export const GroupInfoModal: React.FC<Props> = ({ group, onClose }) => {
                 {u.id === group.created_by && (
                   <span className="rounded-full bg-[var(--tm-primary-soft)] px-2 py-0.5 text-[10.5px] font-bold text-[var(--tm-primary-dark)]">Creator</span>
                 )}
+                {admins.includes(u.id) && (
+                  <span className="rounded-full bg-[var(--tm-success-bg)] px-2 py-0.5 text-[10.5px] font-bold text-[var(--tm-success)]">Admin</span>
+                )}
                 {u.role === 'client' && (
                   <span className="rounded-full bg-[var(--tm-info-bg)] px-2 py-0.5 text-[10.5px] font-bold text-[var(--tm-info)]">Client</span>
                 )}
                 {group.can_manage && u.id !== me.id && (
-                  <Button variant="ghost" size="sm" className="ml-auto" aria-label={`Remove ${u.name}`} onClick={() => remove(u)}>
-                    <UserMinus className="h-4 w-4 text-[var(--tm-danger)]" />
-                  </Button>
+                  <span className="ml-auto flex items-center">
+                    {u.role !== 'client' &&
+                      (admins.includes(u.id) ? (
+                        <Button variant="ghost" size="sm" aria-label={`Remove ${u.name} as admin`} title="Remove as admin" onClick={() => void setAdmin(u, false)}>
+                          <ShieldOff className="h-4 w-4 text-[var(--tm-ink-soft)]" />
+                        </Button>
+                      ) : (
+                        <Button variant="ghost" size="sm" aria-label={`Make ${u.name} an admin`} title="Make admin" onClick={() => void setAdmin(u, true)}>
+                          <ShieldCheck className="h-4 w-4 text-[var(--tm-ink-soft)]" />
+                        </Button>
+                      ))}
+                    <Button variant="ghost" size="sm" aria-label={`Remove ${u.name}`} onClick={() => remove(u)}>
+                      <UserMinus className="h-4 w-4 text-[var(--tm-danger)]" />
+                    </Button>
+                  </span>
                 )}
               </li>
             ))}
@@ -236,7 +339,7 @@ export const GroupInfoModal: React.FC<Props> = ({ group, onClose }) => {
         {group.can_invite && <InviteSection group={group} />}
 
         <div className="flex flex-wrap justify-end gap-3 border-t border-[var(--tm-border)] pt-5">
-          {group.created_by !== me.id && (
+          {!group.direct && (
             <Button variant="outline" onClick={leave} leftIcon={<LogOut className="h-4 w-4" />}>
               Leave group
             </Button>

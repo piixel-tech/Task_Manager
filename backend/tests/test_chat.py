@@ -3,10 +3,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.models import File, Notification
+from app.models import File, Notification, TrashItem
 from app.models.chat import ChatGroup, ChatMessage
 from app.models.office import REACTIONS
 from app.services import chat as chat_service
+from app.services.trash import purge
 from app.services.ws_manager import manager
 from tests.test_tasks import team  # noqa: F401  (team is a fixture)
 
@@ -136,7 +137,7 @@ async def test_link_a_group_to_a_subfolder_you_belong_to(client, team):
     assert (await client.patch(url, json={"subfolder_id": str(team.video.id)}, headers=team.mia.headers)).status_code == 422
 
 
-async def test_only_the_creator_renames_or_relinks(client, team, live):
+async def test_only_a_group_admin_renames_or_relinks(client, team, live):
     g = await group(client, team.mia, team.max, team.hana)
     url = f"/chat/groups/{g['id']}"
     assert (await client.patch(url, json={"name": "Hijacked"}, headers=team.max.headers)).status_code == 403
@@ -164,10 +165,10 @@ async def test_any_member_adds_people_and_the_new_ones_are_told(client, team, li
     assert (await client.post(url, json={"user_ids": [team.vic.id]}, headers=team.ollie.headers)).status_code == 403  # not in the group
 
 
-async def test_remove_people_leave_and_the_creator_cannot_leave(client, team, live):
+async def test_remove_people_and_leave(client, team, live):
     g = await group(client, team.mia, team.max, team.hana, team.vic)
     base = f"/chat/groups/{g['id']}/members"
-    assert (await client.delete(f"{base}/{team.hana.id}", headers=team.max.headers)).status_code == 403  # only the creator removes others
+    assert (await client.delete(f"{base}/{team.hana.id}", headers=team.max.headers)).status_code == 403  # only an admin removes others
     await Notification.find_all().delete()
     r = await client.delete(f"{base}/{team.hana.id}", headers=team.mia.headers)
     assert r.status_code == 200 and team.hana.id not in {m["id"] for m in r.json()["members"]}
@@ -177,10 +178,12 @@ async def test_remove_people_leave_and_the_creator_cannot_leave(client, team, li
 
     r = await client.delete(f"{base}/{team.max.id}", headers=team.max.headers)  # leaving
     assert r.status_code == 200 and r.json() is None
-    assert (await client.delete(f"{base}/{team.mia.id}", headers=team.mia.headers)).status_code == 400
     assert (await client.delete(f"{base}/{team.ollie.id}", headers=team.mia.headers)).status_code == 404
     left = (await client.get(f"/chat/groups/{g['id']}", headers=team.mia.headers)).json()
     assert {m["id"] for m in left["members"]} == {team.mia.id, team.vic.id}
+    # The creator may leave too: the member who has been there longest takes over as admin.
+    assert (await client.delete(f"{base}/{team.mia.id}", headers=team.mia.headers)).status_code == 200
+    assert (await client.get(f"/chat/groups/{g['id']}", headers=team.vic.headers)).json()["admin_ids"] == [team.vic.id]
 
 
 async def test_deleting_a_group_removes_messages_and_files(client, team, live):
@@ -344,7 +347,7 @@ async def test_people_added_later_do_not_inherit_unread_or_hold_back_old_ticks(c
     await client.post(f"/chat/groups/{g['id']}/members", json={"user_ids": [team.max.id]}, headers=team.hana.headers)
     await asyncio.sleep(0.02)
     assert (await groups(client, team.max))["Design chat"]["unread_count"] == 0  # history isn't "new" to him
-    assert [m["id"] for m in (await msgs(client, team.max, g))["items"]] == [old["id"]]  # but he can read it
+    assert [m["id"] for m in (await msgs(client, team.max, g))["items"] if m["type"] != "system"] == [old["id"]]  # but he can read it
     await client.post(f"/chat/groups/{g['id']}/read", headers=team.mia.headers)
     assert (await msgs(client, team.hana, g))["items"][0]["status"] == "seen"  # Max isn't owed that old message
 
@@ -422,7 +425,10 @@ async def test_delete_for_everyone_is_the_senders_and_removes_the_content(client
     for who in (team.mia, team.max):
         shown = (await msgs(client, who, g))["items"]
         assert len(shown) == 1 and shown[0]["deleted"] is True and shown[0]["body"] == "" and shown[0]["type"] == "image"
-    assert await File.find_all().count() == 0  # the upload is gone too
+    assert await File.find_all().count() == 1  # the original waits in the Trash with its upload
+    (item,) = await TrashItem.find({"kind": "message"}).to_list()
+    await purge(item)  # emptied from the Trash: now the upload is gone too
+    assert await File.find_all().count() == 0
     assert (await groups(client, team.max))["Design chat"]["last_message"]["preview"] == "This message was deleted"
     assert (await client.delete(url, params={"scope": "everyone"}, headers=team.mia.headers)).status_code == 204  # idempotent
     assert (await client.put(f"{url}/reactions", json={"emoji": "👍"}, headers=team.max.headers)).status_code == 409
@@ -474,6 +480,9 @@ async def test_a_forwarded_file_survives_the_original_being_deleted(client, team
     assert await File.find_all().count() == 1  # the copy still needs it
     assert (await msgs(client, team.max, dst))["items"][0]["file"]["id"] == f["id"]
     await client.delete(f"/chat/messages/{copy['id']}", params={"scope": "everyone"}, headers=team.max.headers)
+    assert await File.find_all().count() == 1  # both originals are in the Trash, which keeps the file
+    for item in await TrashItem.find({"kind": "message"}).to_list():
+        await purge(item)
     assert await File.find_all().count() == 0
 
 

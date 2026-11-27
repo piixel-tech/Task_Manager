@@ -227,6 +227,7 @@ async def outs(requests: Iterable[LeaveRequest]) -> list[LeaveRequestOut]:
                 decided_by=brief(people[r.decided_by]) if r.decided_by in people else None,
                 cancelled_at=as_utc(r.cancelled_at) if r.cancelled_at else None,
                 cancelled_from=r.cancelled_from,
+                decision_seen_at=as_utc(r.decision_seen_at) if r.decision_seen_at else None,
             )
         )
     return out

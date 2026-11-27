@@ -36,7 +36,7 @@ async def task_files_hidden(file: File, user: User) -> bool:
     if file.owner_id == user.id or user.role == "admin":
         return False
     tasks = {t.id: t for t in await Task.find({"asset_ids": file.id}).to_list()}
-    review_task_ids = [r.task_id for r in await TaskReview.find({"file_ids": file.id}).to_list() if r.task_id not in tasks]
+    review_task_ids = [r.task_id for r in await TaskReview.find({"$or": [{"file_ids": file.id}, {"comment_file_ids": file.id}]}).to_list() if r.task_id not in tasks]
     if review_task_ids:
         tasks.update({t.id: t for t in await Task.find({"_id": {"$in": review_task_ids}}).to_list()})
     if not tasks:

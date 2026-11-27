@@ -81,6 +81,7 @@ class LeaveRequestOut(BaseModel):
     decided_by: UserBrief | None
     cancelled_at: datetime | None = None
     cancelled_from: Literal["pending", "approved"] | None = None  # what it was when the employee cancelled it
+    decision_seen_at: datetime | None = None  # when the employee was shown the decision popup
 
 
 class LeaveApprover(UserBrief):

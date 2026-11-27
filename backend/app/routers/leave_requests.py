@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from beanie import PydanticObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
@@ -60,6 +62,19 @@ async def cancel(request_id: PydanticObjectId, user: User = Depends(get_current_
     if req.user_id != user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Request not found")  # someone else's: do not reveal it exists
     return (await outs([await cancel_request(req, user)]))[0]
+
+
+@router.post("/{request_id}/seen", response_model=LeaveRequestOut)
+async def mark_seen(request_id: PydanticObjectId, user: User = Depends(get_current_user)) -> LeaveRequestOut:
+    """The employee has been shown the decision popup (or dismissed it): never show it again, on any device."""
+    require(user, "leave.request")
+    req = await _get_or_404(request_id)
+    if req.user_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Request not found")
+    if req.decision_seen_at is None and req.status != "pending":
+        await LeaveRequest.find(LeaveRequest.id == req.id).update({"$set": {"decision_seen_at": datetime.now(timezone.utc)}})
+        req = await _get_or_404(request_id)  # as stored (the database keeps milliseconds)
+    return (await outs([req]))[0]
 
 
 @router.delete("/{request_id}", status_code=status.HTTP_204_NO_CONTENT)

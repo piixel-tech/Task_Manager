@@ -12,7 +12,7 @@ import { StatusChip, type ChipTone } from '../../components/ui/StatusChip';
 import { dailyTasksApi, type DailyProject, type DailyTaskRow } from '../../services/http/dailyTasksApi';
 import type { ApiPriority, ApiTaskStatus } from '../../services/http/taskApi';
 import { useAuthStore } from '../../store/authStore';
-import { CSV_HEADERS, dayLabel, downloadText, groupByDate, monthLabel, PRIORITY_LABEL, sortRows, STATUS_LABEL, thisMonth, toCsv, type SortDir, type SortKey } from './dailyTasksData';
+import { clientProject, CSV_HEADERS, DATE_PRESETS, dayLabel, downloadText, groupByDate, monthLabel, PRIORITY_LABEL, PROJECT_HEADER, rangeFor, sortRows, STATUS_LABEL, toCsv, type DatePreset, type SortDir, type SortKey } from './dailyTasksData';
 
 const STATUS_TONE: Record<ApiTaskStatus, ChipTone> = { todo: 'neutral', in_progress: 'warn', submitted: 'info', changes_requested: 'bad', approved: 'ok' };
 const PRIORITY_TONE: Record<ApiPriority, ChipTone> = { low: 'neutral', medium: 'info', high: 'warn', urgent: 'bad' };
@@ -30,6 +30,10 @@ const COLUMNS: { key: SortKey; label: string; width: string }[] = [
   { key: 'completed', label: CSV_HEADERS[8], width: 'w-[150px]' }
 ];
 
+/** The first tab: every project the person can see in one sheet. */
+const ALL = 'all';
+const PROJECT_COLUMN: { key: SortKey; label: string; width: string } = { key: 'project', label: PROJECT_HEADER, width: 'w-[200px]' };
+
 const STATUS_OPTIONS = [{ value: '', label: 'All statuses' }, ...(Object.keys(STATUS_LABEL) as ApiTaskStatus[]).map((s) => ({ value: s, label: STATUS_LABEL[s] }))];
 
 const TD = 'px-3 py-2.5 align-top text-[13px] text-[var(--tm-ink-soft)]';
@@ -41,10 +45,11 @@ const TD = 'px-3 py-2.5 align-top text-[13px] text-[var(--tm-ink-soft)]';
 export const DailyTasksPage: React.FC = () => {
   const me = useAuthStore((s) => s.user);
   const prefix = me?.role === 'admin' ? '/admin' : '/app';
-  const month = useMemo(() => thisMonth(), []);
+  const month = useMemo(() => rangeFor('this_month'), []);
 
   const [projects, setProjects] = useState<DailyProject[] | null>(null);
-  const [projectId, setProjectId] = useState('');
+  const [projectId, setProjectId] = useState(ALL);
+  const [preset, setPreset] = useState<DatePreset>('this_month');
   const [from, setFrom] = useState(month.from);
   const [to, setTo] = useState(month.to);
   const [person, setPerson] = useState('');
@@ -60,7 +65,6 @@ export const DailyTasksPage: React.FC = () => {
       .projects()
       .then((list) => {
         setProjects(list);
-        setProjectId((p) => p || list[0]?.id || '');
       })
       .catch((e) => {
         setProjects([]);
@@ -75,11 +79,11 @@ export const DailyTasksPage: React.FC = () => {
   }, [projectId]);
 
   useEffect(() => {
-    if (!projectId || (from && to && to < from)) return;
+    if (from && to && to < from) return;
     let live = true;
     setRows(null);
     dailyTasksApi
-      .list({ projectId, from: from || undefined, to: to || undefined, assigneeId: person || undefined, status: (status || undefined) as ApiTaskStatus | undefined })
+      .list({ projectId: projectId === ALL ? undefined : projectId, from: from || undefined, to: to || undefined, assigneeId: person || undefined, status: (status || undefined) as ApiTaskStatus | undefined })
       .then((r) => {
         if (!live) return;
         setRows(r.rows);
@@ -97,16 +101,29 @@ export const DailyTasksPage: React.FC = () => {
   // Grouped by day while the sheet is in date order (newest first by default); any other sort is one flat list.
   const groups = sort.key === 'date' || sort.key === 'month' ? groupByDate(sorted) : null;
   const personOptions = useMemo(() => [{ value: '', label: 'Everyone' }, ...[...people].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label))], [people]);
-  const projectName = projects?.find((p) => p.id === projectId)?.name ?? 'project';
+  const all = projectId === ALL;
+  const columns = all ? [COLUMNS[0], PROJECT_COLUMN, ...COLUMNS.slice(1)] : COLUMNS;
+  const projectName = all ? 'all-projects' : (projects?.find((p) => p.id === projectId)?.name ?? 'project');
+
+  const pickPreset = (value: string) => {
+    const next = value as DatePreset;
+    setPreset(next);
+    if (next !== 'custom') {
+      const r = rangeFor(next);
+      setFrom(r.from);
+      setTo(r.to);
+    }
+  };
   const rangeBad = !!from && !!to && to < from;
 
   const toggleSort = (key: SortKey) => setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'date' || key === 'month' ? 'desc' : 'asc' }));
 
-  const exportCsv = () => downloadText(`daily-tasks-${projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${from || 'start'}-to-${to || 'now'}.csv`, toCsv(sorted));
+  const exportCsv = () => downloadText(`daily-tasks-${projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${from || 'start'}-to-${to || 'now'}.csv`, toCsv(sorted, all));
 
   const cells = (r: DailyTaskRow) => (
     <>
       <td className={`${TD} whitespace-nowrap tabular-nums`}>{dayLabel(r.date)}</td>
+      {all && <td className={`${TD} text-[12.5px] font-semibold text-[var(--tm-ink)]`}>{clientProject(r) || '—'}</td>}
       <td className={`${TD} whitespace-nowrap`}>{monthLabel(r.date)}</td>
       <td className={`${TD} font-semibold text-[var(--tm-ink)]`}>
         <Link to={`${prefix}/tasks/${r.id}`} className="hover:underline">
@@ -136,7 +153,7 @@ export const DailyTasksPage: React.FC = () => {
     <div className="grid gap-4">
       <PageHeader
         title="Daily tasks"
-        description="Every task of a project as one sheet, newest day first."
+        description="Every task of a project (or all of them) as one sheet, newest day first."
         actions={
           <Button variant="outline" leftIcon={<Download className="h-4 w-4" />} disabled={!rows || rows.length === 0} onClick={exportCsv} title="Saves a CSV file that opens in Excel">
             Export to Excel / CSV
@@ -152,18 +169,18 @@ export const DailyTasksPage: React.FC = () => {
         <EmptyState icon={<TableProperties className="h-6 w-6" />} title="No projects yet" description="Tasks show up here once you are part of a project." />
       ) : (
         <>
-          <PillTabs activeTab={projectId} onChange={setProjectId} tabs={projects.map((p) => ({ id: p.id, label: p.name }))} />
+          <PillTabs activeTab={projectId} onChange={setProjectId} tabs={[{ id: ALL, label: 'All' }, ...projects.map((p) => ({ id: p.id, label: p.name }))]} />
 
           <div className="flex flex-wrap items-center gap-3">
             <FilterPill label="Person" value={person} onChange={setPerson} options={personOptions} />
-            <FilterDate label="From" value={from} max={to || undefined} onChange={setFrom} />
-            <FilterDate label="To" value={to} min={from || undefined} onChange={setTo} />
-            <FilterPill label="Status" value={status} onChange={setStatus} options={STATUS_OPTIONS} />
-            {(from !== month.from || to !== month.to) && (
-              <Button size="sm" variant="ghost" onClick={() => (setFrom(month.from), setTo(month.to))}>
-                This month
-              </Button>
+            <FilterPill label="Date" value={preset} onChange={pickPreset} options={DATE_PRESETS} allValue="this_month" />
+            {preset === 'custom' && (
+              <>
+                <FilterDate label="From" value={from} max={to || undefined} onChange={setFrom} />
+                <FilterDate label="To" value={to} min={from || undefined} onChange={setTo} />
+              </>
             )}
+            <FilterPill label="Status" value={status} onChange={setStatus} options={STATUS_OPTIONS} />
           </div>
           {rangeBad && <p role="alert" className="text-[12.5px] font-medium text-[var(--tm-danger)]">The end date can’t be before the start date.</p>}
 
@@ -175,10 +192,10 @@ export const DailyTasksPage: React.FC = () => {
             <Card className="overflow-hidden p-0">
               {/* Scrolls both ways inside the card: the header row stays on top, and a phone scrolls sideways. */}
               <div className="max-h-[68vh] overflow-auto" tabIndex={0} aria-label="Daily tasks sheet">
-                <table className="w-full min-w-[1360px] table-fixed border-separate border-spacing-0">
+                <table className={`w-full ${all ? 'min-w-[1560px]' : 'min-w-[1360px]'} table-fixed border-separate border-spacing-0`}>
                   <thead>
                     <tr>
-                      {COLUMNS.map((c) => {
+                      {columns.map((c) => {
                         const on = sort.key === c.key;
                         return (
                           <th
@@ -205,7 +222,7 @@ export const DailyTasksPage: React.FC = () => {
                       ? groups.map((g) => (
                           <React.Fragment key={g.date}>
                             <tr>
-                              <th colSpan={COLUMNS.length} scope="colgroup" className="border-b border-[var(--tm-border)] bg-[var(--tm-bg-sunken)] px-3 py-1.5 text-left text-[12px] font-bold text-[var(--tm-ink)]">
+                              <th colSpan={columns.length} scope="colgroup" className="border-b border-[var(--tm-border)] bg-[var(--tm-bg-sunken)] px-3 py-1.5 text-left text-[12px] font-bold text-[var(--tm-ink)]">
                                 {dayLabel(g.date)} <span className="font-medium text-[var(--tm-ink-muted)]">· {g.rows.length} {g.rows.length === 1 ? 'task' : 'tasks'}</span>
                               </th>
                             </tr>

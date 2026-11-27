@@ -10,6 +10,10 @@ export interface DailyProject {
 /** One row of the Daily tasks sheet. */
 export interface DailyTaskRow {
   id: string;
+  project_id: string;
+  project_name: string;
+  /** The project's clients, empty when it has none. */
+  client_names: string[];
   /** YYYY-MM-DD: the day the task was created and handed out. */
   date: string;
   title: string;
@@ -30,7 +34,8 @@ export interface DailyTasks {
 }
 
 export interface DailyTasksFilter {
-  projectId: string;
+  /** Leave out for every project I can see (the "All" tab). */
+  projectId?: string;
   from?: string;
   to?: string;
   assigneeId?: string;

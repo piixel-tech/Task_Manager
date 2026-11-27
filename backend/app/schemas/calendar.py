@@ -60,6 +60,20 @@ class StatusEditBody(BaseModel):
         return (v or "").strip() or None
 
 
+class AuditRow(BaseModel):
+    """One admin correction of a submitted day, for the audit history."""
+
+    user_id: PydanticObjectId
+    user_name: str
+    date: str
+    from_status: DayStatus | None
+    to_status: DayStatus
+    by: PydanticObjectId
+    by_name: str
+    at: datetime
+    reason: str | None
+
+
 class StatusEditOut(BaseModel):
     by_name: str
     at: datetime
@@ -88,6 +102,7 @@ class StatusOut(BaseModel):
     present_to: str | None = None
     present_minutes: int = 0
     edits: list[StatusEditOut] = Field(default_factory=list)  # the full log, admins only
+    locked: bool = True  # a submitted day can only be changed by an admin
 
     @field_validator("set_at", "login_at", "edited_at")
     @classmethod
@@ -104,6 +119,7 @@ class MyToday(BaseModel):
     present_to: str | None = None
     present_minutes: int = 0
     restriction: Restriction | None = None  # set when the day is already WFH / leave / half day
+    locked: bool = False  # submitted: only an admin can change it now
 
 
 class TodayRow(BaseModel):

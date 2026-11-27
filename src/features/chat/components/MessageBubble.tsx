@@ -1,6 +1,6 @@
 import { useLongPress } from '../../../hooks/useLongPress';
 import React, { useState } from 'react';
-import { CheckSquare, CornerUpRight, Eye, FileText, Forward, Info, ListPlus, MoreHorizontal, Pin, PinOff, Reply, Trash2 } from 'lucide-react';
+import { Check, CheckSquare, Mic, Copy, CornerUpRight, ExternalLink, Eye, FileText, Forward, Info, ListPlus, MoreHorizontal, Pencil, Pin, PinOff, Reply, Star, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../../store/authStore';
 import { Avatar } from '../../../components/ui/Avatar';
@@ -11,10 +11,14 @@ import { focusEndLabel, useFocusOf } from '../../../store/useFocusStore';
 import { assetApi } from '../../../services/http/taskApi';
 import { toast } from '../../../store/useToastStore';
 import type { ChatGroup, ChatMessage } from '../../../services/http/chatApi';
-import { clock, mmss, REACTIONS, statusOf } from '../chatUtils';
-import { AuthAudio } from './AuthAudio';
+import { clock, playedByAll, REACTIONS, statusOf } from '../chatUtils';
+import { useOutboxStore } from '../../../store/useOutboxStore';
+import { VoiceNote } from './VoiceNote';
+import { isMedia, openChatGallery } from '../chatGallery';
+import { useSwipeReply } from '../../../hooks/useSwipeReply';
 import { ApprovalCard } from './ApprovalCard';
 import { Ticks } from './Ticks';
+import { PollCard } from './PollCard';
 import { DriveFileViewer } from '../../google/DriveFileViewer';
 import { DriveKindIcon } from '../../google/DriveKindIcon';
 import { AssetDownloadButton } from '../../../components/ui/AssetDownloadButton';
@@ -32,6 +36,17 @@ interface Props {
   onDelete: (m: ChatMessage, scope: 'me' | 'everyone') => void;
   onInfo: (m: ChatMessage) => void;
   onPin: (m: ChatMessage) => void;
+  /** Tapping a quoted reply: scroll to the original (loading it first if it is old). */
+  onJump?: (messageId: string) => void;
+  onEdit?: (m: ChatMessage) => void;
+  /** Start selecting (or, while selecting, tick or untick this message). */
+  onSelect?: (m: ChatMessage) => void;
+  /** Selection mode is on: the row is a checkbox and nothing else. */
+  selecting?: boolean;
+  selected?: boolean;
+  onStar?: (m: ChatMessage) => void;
+  /** I starred this message. */
+  starred?: boolean;
   /** Team members: turn this message into a task. */
   onCreateTask?: (m: ChatMessage) => void;
   /** Briefly highlighted after a jump to this message. */
@@ -40,8 +55,18 @@ interface Props {
   animate?: boolean;
 }
 
+const EDIT_WINDOW_MS = 15 * 60 * 1000;
+
+const host = (url: string) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+};
+
 /** One message: text, image, file or voice note, with reply quote, forward label, reactions, time and ticks. */
-export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSender, onReply, onReact, onForward, onDelete, onInfo, onPin, onCreateTask, flash, animate = true }) => {
+export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSender, onReply, onReact, onForward, onDelete, onInfo, onPin, onJump, onEdit, onSelect, selecting = false, selected = false, onStar, starred, onCreateTask, flash, animate = true }) => {
   const navigate = useNavigate();
   const area = useAuthStore((s) => (s.user?.role === 'admin' ? '/admin' : '/app'));
   const mine = m.sender?.id === meId;
@@ -51,8 +76,22 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
   // Only clients answer approvals; everyone else just watches the status change.
   const isClient = group.members.find((u) => u.id === meId)?.role === 'client';
   const [menu, setMenu] = useState(false);
-  const press = useLongPress(() => !m.deleted && setMenu(true));
-  const status = statusOf(m, group);
+  // On a phone a long press starts selecting messages (where selecting is available); otherwise it opens the menu.
+  const local = m.local; // not accepted by the server yet: sending, or failed with retry / delete
+  const [failMenu, setFailMenu] = useState(false);
+  const press = useLongPress(() => !m.deleted && !selecting && !local && (onSelect ? onSelect(m) : setMenu(true)));
+  const swipe = useSwipeReply(() => onReply(m), !m.deleted && !selecting && !local);
+  const canEdit = !!onEdit && mine && !m.deleted && ['text', 'file', 'image'].includes(m.type) && Date.now() - new Date(m.created_at).getTime() < EDIT_WINDOW_MS;
+  const copyText = async () => {
+    try {
+      await navigator.clipboard.writeText(m.text || m.body);
+      toast.success('Copied');
+    } catch {
+      toast.error('Could not copy');
+    }
+  };
+  const firstLink = !m.deleted && m.type === 'text' ? m.links[0] : undefined;
+  const status = local ? local.state : statusOf(m, group);
   const nameOf = (id: string) => (id === meId ? 'You' : (group.members.find((u) => u.id === id)?.name ?? 'Former member'));
 
   const act = (fn: () => void) => () => {
@@ -61,10 +100,29 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
   };
 
   const [previewDrive, setPreviewDrive] = useState(false);
-  const open = () => m.file && assetApi.open(m.file).catch((err) => toast.error('Could not open the file', err.message));
+  // Photos and videos open as one gallery of the whole chat's media; anything else opens by itself.
+  const open = () => {
+    if (!m.file || local) return;
+    if (!m.file.drive && isMedia(m.file)) return void openChatGallery(group.id, m.file);
+    assetApi.open(m.file).catch((err) => toast.error('Could not open the file', err.message));
+  };
 
   return (
-    <div id={`msg-${m.id}`} className={`group/msg flex items-end gap-2 ${mine ? 'flex-row-reverse' : ''}`}>
+    <div
+      id={`msg-${m.id}`}
+      {...swipe.handlers}
+      style={swipe.offset ? { transform: `translateX(${swipe.offset}px)` } : undefined}
+      className={`group/msg relative flex items-end gap-2 ${swipe.offset ? '' : 'transition-transform'} ${mine ? 'flex-row-reverse' : ''} ${selecting ? `rounded-[var(--tm-radius-md)] pl-8 ${selected ? 'bg-[var(--tc-other-bg)]' : ''}` : ''}`}
+    >
+      {selecting && !m.deleted && !local && (
+        <>
+          <span aria-hidden className={`absolute left-1.5 top-1/2 grid h-5 w-5 -translate-y-1/2 place-items-center rounded-full border-2 ${selected ? 'border-[var(--tm-ink)] bg-[var(--tm-ink)] text-[var(--tm-card)]' : 'border-[var(--tm-border-strong)]'}`}>
+            {selected && <Check className="h-3 w-3" strokeWidth={3} />}
+          </span>
+          <button type="button" aria-label={selected ? 'Unselect message' : 'Select message'} aria-pressed={selected} onClick={() => onSelect?.(m)} className="absolute inset-0 z-20 cursor-pointer" />
+        </>
+      )}
+      {swipe.offset > 8 && <Reply aria-hidden className="absolute -left-8 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--tm-ink-muted)]" style={{ opacity: Math.min(1, swipe.offset / 64) }} />}
       {!mine && (
         <div className="w-8 shrink-0">
           {showSender && (
@@ -84,8 +142,8 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
             m.deleted
               ? 'border border-dashed border-[var(--tm-border-strong)] bg-transparent'
               : mine
-                ? 'rounded-br-[6px] bg-[var(--tc-mine-bg)] text-[var(--tc-mine-ink)] [--tm-ink:var(--tc-mine-ink)] [--tm-ink-soft:color-mix(in_srgb,var(--tc-mine-ink)_90%,var(--tc-mine-bg))] [--tm-ink-muted:color-mix(in_srgb,var(--tc-mine-ink)_65%,var(--tc-mine-bg))] [--tm-primary-dark:var(--tc-mine-ink)] [--tm-card-muted:color-mix(in_srgb,var(--tc-mine-ink)_12%,transparent)] [--tm-bg-sunken:color-mix(in_srgb,var(--tc-mine-ink)_14%,transparent)]'
-                : 'rounded-bl-[6px] bg-[var(--tc-other-bg)] text-[var(--tm-ink)]'
+                ? 'rounded-br-[6px] bg-[var(--tc-mine-bg)] text-[var(--tc-mine-ink)] [--tm-ink-muted:color-mix(in_srgb,var(--tm-ink)_76%,var(--tc-mine-bg))]'
+                : 'rounded-bl-[6px] bg-[var(--tc-recv-bg)] text-[var(--tm-ink)] shadow-soft-xs'
           }`}
         >
           {showSender && !mine && !m.deleted && (
@@ -107,28 +165,59 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
                 </p>
               )}
               {m.reply && (
-                <a
-                  href={`#msg-${m.reply.id}`}
-                  className="mb-1.5 block rounded-[var(--tm-radius-sm)] border-l-[3px] border-current bg-[var(--tm-card-muted)] px-3 py-1.5 text-[12px]"
+                <button
+                  type="button"
+                  onClick={() => onJump?.(m.reply!.id)}
+                  aria-label="Go to the original message"
+                  className="mb-1.5 block w-full rounded-none border-l-[3px] border-[var(--tm-primary-dark)] bg-[color-mix(in_srgb,var(--tm-ink)_5%,transparent)] px-3 py-1.5 text-left text-[12px] hover:opacity-80"
                 >
                   <span className="block font-semibold text-[var(--tm-ink)]">{m.reply.sender?.id === meId ? 'You' : (m.reply.sender?.name ?? 'Former member')}</span>
                   <span className={`line-clamp-2 ${m.reply.deleted ? 'italic' : ''} text-[var(--tm-ink-soft)]`}>{m.reply.preview}</span>
-                </a>
+                </button>
               )}
 
-              {m.type === 'image' && m.file && (
-                <button type="button" onClick={open} aria-label="Open photo" className="mb-1 block overflow-hidden rounded-[var(--tm-radius-md)]">
+              {m.type === 'image' && m.album && m.album.length > 1 && (
+                <div className="mb-1 w-64 max-w-full">
+                  <div className="grid grid-cols-2 gap-0.5 overflow-hidden rounded-[var(--tm-radius-md)]" role="group" aria-label={`${m.album.length} photos`}>
+                    {m.album.slice(0, 4).map((a, i) => (
+                      <button
+                        key={a.file.id}
+                        type="button"
+                        onClick={() => void openChatGallery(group.id, a.file)}
+                        aria-label={`Open photo ${i + 1} of ${m.album!.length}`}
+                        className={`relative block aspect-square overflow-hidden ${m.album!.length === 3 && i === 0 ? 'col-span-2 aspect-[2/1]' : ''}`}
+                      >
+                        <AuthImage url={a.file.url} thumb={480} alt={a.caption || a.file.name} className="h-full w-full object-cover" placeholderClassName="aspect-square" />
+                        {i === 3 && m.album!.length > 4 && (
+                          <span className="absolute inset-0 grid place-items-center bg-black/55 text-[20px] font-bold text-white">+{m.album!.length - 4}</span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                  {m.album.some((a) => a.caption) && (
+                    <ol className="mt-1.5 space-y-0.5 text-[12px] text-[var(--tm-ink-soft)]">
+                      {m.album.map((a, i) => a.caption && (
+                        <li key={a.file.id} className="truncate">
+                          <span className="font-semibold tabular-nums">{i + 1}.</span> {a.caption}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+              )}
+              {m.type === 'image' && m.file && !(m.album && m.album.length > 1) && (
+                <button type="button" onClick={open} aria-label="Open photo" className="mb-1 block overflow-hidden rounded-[16px]">
                   <AuthImage url={m.file.url} thumb={640} alt={m.body || 'Photo'} className="max-h-72 w-full max-w-xs object-cover" placeholderClassName="aspect-[4/3]" />
                 </button>
               )}
+              {m.type === 'poll' && m.poll && !m.deleted && <PollCard message={m} group={group} meId={meId} />}
               {m.type === 'voice' && m.file && (
                 <div className="py-1">
-                  <AuthAudio url={m.file.url} />
-                  {m.duration != null && <p className="mt-0.5 text-[11px] text-[var(--tm-ink-muted)]">🎤 {mmss(m.duration)}</p>}
+                  <VoiceNote item={{ id: m.id, groupId: group.id, url: m.file.url, seconds: m.duration, from: mine ? 'You' : (m.sender?.name ?? ''), mine }} />
                 </div>
               )}
               {m.type === 'file' && m.file && (
-                <div className="mb-1 flex w-full max-w-xs items-stretch gap-1.5">
+                <div className="tc-card mb-1 flex w-full max-w-xs items-center gap-1.5">
                   {!m.file.drive ? (
                     <div className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[var(--tm-radius-sm)] py-1">
                       <button type="button" onClick={open} aria-label={`Preview ${m.file.name}`} className="flex min-w-0 flex-1 items-center gap-2.5 text-left hover:opacity-80">
@@ -179,8 +268,23 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
               {m.type === 'approval' && m.approval && (
                 <ApprovalCard reminder={m.reminder} approval={m.approval} canAnswer={isClient && m.approval.status === 'pending'} />
               )}
-              {m.body && m.type !== 'approval' && (m.html ? <RichText html={m.body} meId={meId} /> : <p className="whitespace-pre-wrap break-words text-[14px] leading-snug">{m.body}</p>)}
+              {m.body && m.type !== 'approval' && m.type !== 'poll' && (m.html ? <RichText html={m.body} meId={meId} /> : <p className="whitespace-pre-wrap break-words text-[14px] leading-snug">{m.body}</p>)}
             </>
+          )}
+
+          {firstLink && (
+            <a
+              href={firstLink}
+              target="_blank"
+              rel="noopener noreferrer nofollow"
+              className="mt-1.5 flex max-w-xs items-center gap-2 rounded-[var(--tm-radius-sm)] border-l-[3px] border-current bg-[var(--tm-card-muted)] px-3 py-2 text-[12px] hover:opacity-80"
+            >
+              <ExternalLink className="h-4 w-4 shrink-0 text-[var(--tm-ink-soft)]" />
+              <span className="min-w-0">
+                <span className="block truncate font-bold text-[var(--tm-ink)]">{host(firstLink)}</span>
+                <span className="block truncate text-[var(--tm-ink-muted)]">{firstLink}</span>
+              </span>
+            </a>
           )}
 
           {m.task && !m.deleted && (
@@ -196,16 +300,40 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
           )}
 
           <div className="mt-0.5 flex items-center justify-end gap-1 text-[10.5px] text-[var(--tm-ink-muted)]">
+            {starred && <Star className="h-3 w-3" fill="currentColor" aria-label="Starred" />}
             {pinned && <Pin className="h-3 w-3" aria-label="Pinned" />}
+            {m.edited_at && <span>Edited</span>}
             {clock(m.created_at)}
-            {mine && !m.deleted && (
+            {mine && m.type === 'voice' && !m.deleted && !local && (
+              <Mic className={`h-3 w-3 ${playedByAll(m, group) ? 'text-sky-500' : ''}`} aria-label={playedByAll(m, group) ? 'Listened to' : 'Not listened to yet'} />
+            )}
+            {mine && !m.deleted && local?.state === 'failed' && (
+              <span className="relative">
+                <button type="button" onClick={() => setFailMenu((v) => !v)} aria-label="Not sent. Retry or delete" aria-expanded={failMenu} className="rounded-full">
+                  <Ticks status="failed" />
+                </button>
+                {failMenu && (
+                  <span role="menu" className="glass-strong absolute bottom-full right-0 z-30 mb-1 flex w-44 flex-col rounded-[var(--tm-radius-md)] p-1.5 text-left text-[12.5px] font-semibold text-[var(--tm-ink)]">
+                    {local.error && <span className="px-2.5 pb-1 pt-0.5 text-[11.5px] font-medium text-[var(--tm-danger)]">{local.error}</span>}
+                    <button type="button" role="menuitem" className="rounded-full px-2.5 py-1.5 text-left hover:bg-[var(--tm-bg-sunken)]" onClick={() => (setFailMenu(false), useOutboxStore.getState().retry(m.client_id!))}>
+                      Try again
+                    </button>
+                    <button type="button" role="menuitem" className="rounded-full px-2.5 py-1.5 text-left text-[var(--tm-danger)] hover:bg-[var(--tm-bg-sunken)]" onClick={() => (setFailMenu(false), useOutboxStore.getState().discard(m.client_id!))}>
+                      Delete
+                    </button>
+                  </span>
+                )}
+              </span>
+            )}
+            {mine && !m.deleted && local?.state === 'sending' && <Ticks status="sending" />}
+            {mine && !m.deleted && !local && (
               <button type="button" onClick={() => onInfo(m)} aria-label="Message info" className="rounded-full hover:bg-[var(--tm-bg-sunken)]">
                 <Ticks status={status} />
               </button>
             )}
           </div>
 
-          {!m.deleted && (
+          {!m.deleted && !selecting && !local && (
             <button
               type="button"
               aria-label="Message actions"
@@ -221,7 +349,7 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
         </div>
 
         {m.reactions.length > 0 && (
-          <div className={`-mt-2 flex flex-wrap gap-1 ${mine ? 'justify-end pr-2' : 'pl-2'}`}>
+          <div className={`relative z-10 -mt-2.5 flex flex-wrap gap-1 ${mine ? 'justify-end pr-2' : 'pl-2'}`}>
             {m.reactions.map((r) => (
               <button
                 key={r.emoji}
@@ -229,7 +357,7 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
                 onClick={() => onReact(m, r.emoji)}
                 title={r.user_ids.map(nameOf).join(', ')}
                 aria-pressed={r.user_ids.includes(meId)}
-                className={`inline-flex h-5 items-center gap-1 rounded-full border px-1.5 text-[11.5px] ${
+                className={`inline-flex h-5 items-center gap-1 rounded-full border px-1.5 text-[11.5px] shadow-soft-xs ${
                   r.user_ids.includes(meId) ? 'border-[var(--tm-ink)] bg-[var(--tc-other-bg)]' : 'border-[var(--tm-border)] bg-[var(--tm-card)]'
                 }`}
               >
@@ -255,7 +383,11 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
                 ))}
               </div>
               <MenuItem icon={<Reply className="h-4 w-4" />} label="Reply" onClick={act(() => onReply(m))} />
-              {m.type !== 'approval' && <MenuItem icon={<Forward className="h-4 w-4" />} label="Forward" onClick={act(() => onForward(m))} />}
+              {onSelect && <MenuItem icon={<CheckSquare className="h-4 w-4" />} label="Select" onClick={act(() => onSelect(m))} />}
+              {m.type !== 'approval' && (m.text || m.body) && <MenuItem icon={<Copy className="h-4 w-4" />} label="Copy" onClick={act(() => void copyText())} />}
+              {canEdit && <MenuItem icon={<Pencil className="h-4 w-4" />} label="Edit" onClick={act(() => onEdit!(m))} />}
+              {onStar && <MenuItem icon={<Star className="h-4 w-4" fill={starred ? 'currentColor' : 'none'} />} label={starred ? 'Unstar' : 'Star'} onClick={act(() => onStar(m))} />}
+              {m.type !== 'approval' && m.type !== 'poll' && <MenuItem icon={<Forward className="h-4 w-4" />} label="Forward" onClick={act(() => onForward(m))} />}
               {onCreateTask && !m.task && m.type !== 'approval' && (
                 <MenuItem icon={<ListPlus className="h-4 w-4" />} label="Create task" onClick={act(() => onCreateTask(m))} />
               )}

@@ -3,7 +3,7 @@ import { useIsPhone } from '../../../hooks/useBreakpoint';
 import { useKeyboardViewport } from '../../../hooks/useKeyboardViewport';
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { MessageSquare } from 'lucide-react';
+import { MessageSquare, PanelLeftOpen } from 'lucide-react';
 import { ChatInfoPanel } from './ChatInfoPanel';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { useAuthStore } from '../../../store/authStore';
@@ -13,6 +13,8 @@ import { ChatSearchModal } from './ChatSearchModal';
 import { GroupInfoModal } from './GroupInfoModal';
 import { GroupList } from './GroupList';
 import { NewGroupModal } from './NewGroupModal';
+import { StarredModal } from './StarredModal';
+import { MiniPlayer } from './MiniPlayer';
 
 /**
  * Group list on the left, the open conversation on the right (one at a time on a phone).
@@ -33,8 +35,28 @@ export const ChatWorkspace: React.FC<{ canCreate: boolean; heightClass?: string 
   const [params, setParams] = useSearchParams();
   const [creating, setCreating] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
-  const [panelOpen, setPanelOpen] = useState(true);
+  // The info panel starts closed, on every conversation, and opens only from the info button in the header.
+  const [panelOpen, setPanelOpen] = useState(false);
+  // The chat list can be folded away on a desktop (remembered per person); a phone always shows it as before.
+  const listKey = `tm-chat-list-collapsed:${me.id}`;
+  const [listCollapsed, setListCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(listKey) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleList = () =>
+    setListCollapsed((c) => {
+      try {
+        localStorage.setItem(listKey, c ? '0' : '1');
+      } catch {
+        /* a convenience only */
+      }
+      return !c;
+    });
   const [search, setSearch] = useState<null | 'all' | 'mentions'>(null);
+  const [starred, setStarred] = useState<null | { groupId?: string }>(null);
 
   const active = groups.find((g) => g.id === activeId) ?? null;
   const wanted = params.get('group');
@@ -52,6 +74,8 @@ export const ChatWorkspace: React.FC<{ canCreate: boolean; heightClass?: string 
       setParams({ group: wanted }, { replace: true });
     });
   }, [wantedMessage, wanted, activeId, setParams]);
+
+  useEffect(() => setPanelOpen(false), [activeId]); // a different conversation starts with the panel closed
 
   // Leaving the page closes the conversation, so new messages count as unread again.
   useEffect(() => () => setActive(null), [setActive]);
@@ -71,30 +95,56 @@ export const ChatWorkspace: React.FC<{ canCreate: boolean; heightClass?: string 
     setParams(id ? { group: id } : {}, { replace: true });
   };
 
+  const openNote = (groupId: string, messageId: string) => {
+    select(groupId);
+    void useChatStore.getState().jumpTo(groupId, messageId);
+  };
+
   return (
     <>
+      {!(phone && active) && <MiniPlayer onOpenChat={openNote} />}
       <div
         className={`flex ${heightClass} min-h-[440px] gap-4`}
       >
-        <aside className={`${active ? 'hidden lg:block' : 'block'} w-full shrink-0 overflow-hidden rounded-[var(--tm-radius-xl)] border border-[var(--tm-border)] bg-[var(--tm-card)] p-3 lg:w-[320px]`}>
-          <GroupList groups={groups} loaded={loaded} activeId={activeId} meId={me.id} onSelect={select} onNew={canCreate ? () => setCreating(true) : undefined}
+        {listCollapsed && (
+          <button
+            type="button"
+            onClick={toggleList}
+            aria-label="Show chat list"
+            title="Show chat list"
+            className="tc-glass hidden w-12 shrink-0 items-start justify-center rounded-[24px] pt-3 text-[var(--tm-ink-soft)] transition-colors hover:text-[var(--tm-ink)] lg:flex"
+          >
+            <span className="grid h-9 w-9 place-items-center rounded-full hover:bg-[var(--tm-bg-sunken)]">
+              <PanelLeftOpen className="h-5 w-5" />
+            </span>
+          </button>
+        )}
+        <aside className={`${listCollapsed ? (active ? 'hidden' : 'block lg:hidden') : active ? 'hidden lg:block' : 'block'} w-full shrink-0 tc-glass overflow-hidden rounded-[24px] p-3 lg:w-[340px]`}>
+          <GroupList groups={groups} loaded={loaded} activeId={activeId} meId={me.id} onSelect={select} onNew={canCreate ? () => setCreating(true) : undefined} onCollapse={toggleList}
             onSearch={() => setSearch('all')}
             onMentions={() => setSearch('mentions')}
+            onStarred={() => setStarred({})}
           />
         </aside>
 
         {phone && active ? (
           createPortal(
             <div
-              className="fixed inset-x-0 top-0 z-[60] flex flex-col overflow-hidden bg-[var(--tm-card)]"
+              className="fixed inset-x-0 top-0 z-[60] flex flex-col overflow-hidden bg-[var(--tc-area)]"
               style={{ height: vp ? vp.height : '100dvh', transform: vp ? `translateY(${vp.top}px)` : undefined }}
             >
-              <Conversation group={active} onBack={() => select(null)} onInfo={() => setShowInfo(true)} panelOpen={panelOpen} onTogglePanel={() => setPanelOpen((o) => !o)} />
+              {/* The page behind a full-screen chat is hidden, so a playing voice note gets its bar here too. */}
+              <div className="px-2 pt-2 empty:hidden">
+                <MiniPlayer onOpenChat={openNote} />
+              </div>
+              <div className="min-h-0 flex-1">
+                <Conversation group={active} onBack={() => select(null)} onInfo={() => setShowInfo(true)} panelOpen={panelOpen} onTogglePanel={() => setPanelOpen((o) => !o)} />
+              </div>
             </div>,
             document.body
           )
         ) : null}
-        <section className={`${active ? (phone ? 'hidden' : 'block') : 'hidden lg:flex'} min-w-0 flex-1 overflow-hidden rounded-[var(--tm-radius-xl)] border border-[var(--tm-border)] bg-[var(--tm-card)] lg:items-center lg:justify-center`}>
+        <section className={`${active ? (phone ? 'hidden' : 'block') : 'hidden lg:flex'} tc-glass min-w-0 flex-1 overflow-hidden rounded-[24px] lg:items-center lg:justify-center`}>
           {active ? (
             phone ? null : <Conversation group={active} onBack={() => select(null)} onInfo={() => setShowInfo(true)} panelOpen={panelOpen} onTogglePanel={() => setPanelOpen((o) => !o)} />
           ) : (
@@ -108,9 +158,17 @@ export const ChatWorkspace: React.FC<{ canCreate: boolean; heightClass?: string 
           )}
         </section>
 
-        {active && panelOpen && (
-          <aside className="hidden w-[320px] shrink-0 overflow-hidden rounded-[var(--tm-radius-xl)] border border-[var(--tm-border)] bg-[var(--tm-card)] xl:block">
-            <ChatInfoPanel group={active} meId={me.id} onManage={() => setShowInfo(true)} />
+        {active && (
+          <aside
+            aria-hidden={!panelOpen}
+            inert={!panelOpen}
+            className={`tc-glass hidden shrink-0 overflow-hidden rounded-[24px] transition-[width,margin,opacity] duration-300 ease-out motion-reduce:transition-none xl:block ${
+              panelOpen ? 'w-[320px] opacity-100' : '-ml-4 w-0 border-0 opacity-0'
+            }`}
+          >
+            <div className="h-full w-[320px]">
+              <ChatInfoPanel group={active} meId={me.id} onClose={() => setPanelOpen(false)} onManage={() => setShowInfo(true)} onOpenStarred={() => setStarred({ groupId: active.id })} />
+            </div>
           </aside>
         )}
       </div>
@@ -126,6 +184,16 @@ export const ChatWorkspace: React.FC<{ canCreate: boolean; heightClass?: string 
         />
       )}
       <GroupInfoModal group={showInfo ? active : null} onClose={() => setShowInfo(false)} />
+      <StarredModal
+        isOpen={starred !== null}
+        groupId={starred?.groupId}
+        onClose={() => setStarred(null)}
+        onOpen={(groupId, messageId) => {
+          setStarred(null);
+          select(groupId);
+          void useChatStore.getState().jumpTo(groupId, messageId);
+        }}
+      />
       <ChatSearchModal
         isOpen={search !== null}
         mentionsOnly={search === 'mentions'}

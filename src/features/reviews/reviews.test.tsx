@@ -139,7 +139,9 @@ describe('the Reviews page', () => {
     expect(await screen.findByText('Sent back')).toBeTruthy();
     expect(screen.getByText(/Under review/)).toBeTruthy();
     expect(screen.getByText(/Completed/)).toBeTruthy();
-    expect(screen.getByText('Finished work')).toBeTruthy();
+    expect(screen.queryByText('Finished work')).toBeNull(); // Completed starts folded
+    fireEvent.click(screen.getByRole('button', { name: /Completed/ }));
+    expect(await screen.findByText('Finished work')).toBeTruthy();
     expect(screen.queryByText('Cleared before')).toBeNull(); // cleared from my list earlier
     fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
     await waitFor(() => expect(clear).toHaveBeenCalledWith('mine'));
@@ -152,6 +154,7 @@ describe('the Reviews page', () => {
     vi.spyOn(reviewApi, 'rounds').mockResolvedValue([review({ id: 'z', decision: 'approved', decided_by: hal, decided_at: days(1), can_decide: false })]);
     const hide = vi.spyOn(reviewApi, 'hide').mockResolvedValue({ ok: true });
     open();
+    fireEvent.click(await screen.findByRole('button', { name: /Completed/ })); // Completed starts folded
     fireEvent.click(await screen.findByRole('button', { name: /Remove/ }));
     await waitFor(() => expect(hide).toHaveBeenCalledWith('z', 'mine'));
   });

@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.core.db import close_db, init_db
+from app.integrations import rotation
 from app.integrations.google import credentials as google_credentials
 from app.models import Company
 from app.services.scheduler import start_scheduler, stop_scheduler
@@ -31,6 +32,8 @@ async def warn_about_google_config() -> None:
 async def lifespan(app: FastAPI):
     await init_db()
     await warn_about_google_config()
+    rotation.log_keys()
+    await rotation.reencrypt_with_primary()
     start_scheduler()
     yield
     stop_scheduler()

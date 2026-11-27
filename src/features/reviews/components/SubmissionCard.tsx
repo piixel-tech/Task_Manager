@@ -4,6 +4,7 @@ import { Button } from '../../../components/ui/Button';
 import type { Review } from '../../../services/http/reviewApi';
 import { formatDate } from '../../../utils/time';
 import { ago, FileTiles, RoundBadge } from './ReviewCard';
+import { RichBody } from './RichBody';
 
 const STEPS = ['Submitted', 'In review', 'Approved'];
 
@@ -62,7 +63,8 @@ export const SubmissionCard: React.FC<{
           <p className="text-[12px] font-semibold text-[var(--tm-danger)]">
             {r.decided_by?.name ?? 'The reviewer'} sent it back{r.decided_at ? ` · ${ago(r.decided_at)}` : ''}
           </p>
-          <p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-[var(--tm-ink)]">{r.comments || 'No comments were left.'}</p>
+          {r.comments ? <RichBody text={r.comments} html={r.comments_html} className="mt-1 text-[13px] text-[var(--tm-ink)]" /> : <p className="mt-1 text-[13px] leading-relaxed text-[var(--tm-ink)]">No comments were left.</p>}
+          {(r.comment_files?.length ?? 0) > 0 && <div className="mt-2"><FileTiles files={r.comment_files!} /></div>}
         </div>
       ) : (
         <div className="mt-3 space-y-2.5">

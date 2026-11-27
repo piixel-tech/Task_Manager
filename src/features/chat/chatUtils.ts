@@ -8,6 +8,8 @@ export function previewOf(m: ChatMessage): string {
   if (m.type === 'approval') return `${m.reminder ? '⏰ Reminder' : '✅ Approval'}: ${m.text || m.approval?.question || ''}`;
   if (m.type === 'image') return `📷 ${m.text || 'Photo'}`;
   if (m.type === 'voice') return '🎤 Voice message';
+  if (m.type === 'system') return m.text || m.body;
+  if (m.type === 'poll') return `📊 Poll: ${m.poll?.question ?? m.text}`;
   if (m.type === 'file') return `📎 ${m.text || m.file?.name || 'File'}`;
   return m.text;
 }
@@ -18,6 +20,14 @@ export function recipientsOf(m: ChatMessage, group: ChatGroup): string[] {
   return group.members
     .map((u) => u.id)
     .filter((id) => id !== m.sender?.id && new Date(group.joined_at[id] ?? group.created_at).getTime() <= sent);
+}
+
+/** A voice note everyone it was meant for has listened to (the sender's mic turns blue). */
+export function playedByAll(m: ChatMessage, group: ChatGroup | undefined): boolean {
+  if (!group || !m.played_by?.length) return false;
+  const heard = new Set(m.played_by.map((r) => r.user_id));
+  const rec = recipientsOf(m, group);
+  return rec.length > 0 && rec.every((id) => heard.has(id));
 }
 
 /** ✓ sent, ✓✓ delivered to everyone, blue ✓✓ seen by everyone. */
@@ -83,4 +93,15 @@ export function scheduleOptions(now = new Date()): { label: string; hint: string
     { label: 'Tomorrow 9:00 AM', hint: hint(tomorrow), when: tomorrow },
     { label: 'Next Monday 9:00 AM', hint: hint(monday), when: monday }
   ];
+}
+
+/** "Online", or "last seen today at 3:10 PM" / "last seen yesterday at ..." / "last seen 3 Nov". Empty when it was never known. */
+export function presenceLabel(p: { online: boolean; last_seen: string | null } | undefined): string {
+  if (!p) return '';
+  if (p.online) return 'Online';
+  if (!p.last_seen) return '';
+  const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(p.last_seen).setHours(0, 0, 0, 0)) / 86_400_000);
+  if (days <= 0) return `last seen today at ${clock(p.last_seen)}`;
+  if (days === 1) return `last seen yesterday at ${clock(p.last_seen)}`;
+  return `last seen ${new Date(p.last_seen).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
 }

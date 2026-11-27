@@ -15,6 +15,7 @@ MAX_SCHEDULED_FILES = 5
 MAX_MEMBERS = 50
 MAX_VOICE_SECONDS = 60 * 60
 MAX_APPROVAL_FILES = 10
+MAX_ALBUM = 10
 
 Status = Literal["sent", "delivered", "seen"]
 
@@ -36,13 +37,59 @@ class GroupCreate(BaseModel):
 
 class GroupUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=500)
     subfolder_id: PydanticObjectId | None = None  # send null to unlink
 
     clean_name = field_validator("name")(lambda v: _name(v) if v is not None else v)
 
 
+class PollCreate(BaseModel):
+    question: str = Field(min_length=1, max_length=300)
+    options: list[str] = Field(min_length=2, max_length=10)
+    multiple: bool = False
+    client_id: str | None = Field(default=None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+    @model_validator(mode="after")
+    def _clean(self) -> "PollCreate":
+        self.question = " ".join(self.question.split())
+        self.options = [" ".join(o.split()) for o in self.options]
+        if not self.question:
+            raise ValueError("A poll needs a question")
+        if any(not o or len(o) > 100 for o in self.options):
+            raise ValueError("Every option needs some text (up to 100 characters)")
+        if len({o.lower() for o in self.options}) != len(self.options):
+            raise ValueError("Two options are the same")
+        return self
+
+
+class PollVote(BaseModel):
+    option_ids: list[str] = Field(default_factory=list, max_length=10)  # empty takes my vote back
+
+
+class DirectOpen(BaseModel):
+    user_id: PydanticObjectId  # the one person to chat with
+
+
+class GroupIcon(BaseModel):
+    file_id: PydanticObjectId  # an image the admin uploaded
+
+
+class NotifyMode(BaseModel):
+    mode: Literal["all", "mentions"]
+
+
 class MembersAdd(BaseModel):
     user_ids: list[PydanticObjectId] = Field(min_length=1, max_length=MAX_MEMBERS)
+
+
+class AlbumItemIn(BaseModel):
+    file_id: PydanticObjectId
+    caption: str = Field(default="", max_length=300)
+
+
+class AlbumItemOut(BaseModel):
+    file: FileOut
+    caption: str = ""
 
 
 class MessageCreate(BaseModel):
@@ -50,11 +97,23 @@ class MessageCreate(BaseModel):
     body: str = Field(default="", max_length=MAX_HTML)
     html: bool = False  # body is HTML from the rich editor
     file_id: PydanticObjectId | None = None
+    album: list[AlbumItemIn] = Field(default_factory=list, max_length=MAX_ALBUM)  # 2 to 10 pictures as one message (type "image")
     duration: int | None = Field(default=None, ge=0, le=MAX_VOICE_SECONDS)
     reply_to: PydanticObjectId | None = None
+    client_id: str | None = Field(default=None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")  # made by the sender's app; the same id is never posted twice
 
     @model_validator(mode="after")
     def _shape(self) -> "MessageCreate":
+        if self.type in ("system", "poll"):
+            raise ValueError("Group updates and polls are made through their own endpoints")
+        if self.album:
+            if self.type != "image" or len(self.album) < 2:
+                raise ValueError("An album is two or more pictures sent as an image message")
+            if len({a.file_id for a in self.album}) != len(self.album):
+                raise ValueError("The same picture is in the album twice")
+            self.file_id = self.album[0].file_id
+            for a in self.album:
+                a.caption = " ".join(a.caption.split())
         if not self.html and len(self.body) > MAX_BODY:
             raise ValueError(f"Keep messages under {MAX_BODY} characters")
         self.body = self.body.strip()
@@ -124,19 +183,45 @@ class LastMessage(BaseModel):
     mine: bool
 
 
+class PresenceOut(BaseModel):
+    online: bool
+    last_seen: datetime | None = None
+
+
+class StarredItem(BaseModel):
+    group_id: PydanticObjectId
+    group_name: str
+    message: MessageOut
+
+
+class MessageEdit(BaseModel):
+    body: str = Field(max_length=MAX_HTML)
+    html: bool = False
+
+
 class GroupOut(BaseModel):
     id: PydanticObjectId
     name: str
     members: list[UserBrief]
     joined_at: dict[str, datetime]  # user id -> when they joined: messages sent earlier don't wait on them for ticks
     created_by: PydanticObjectId
+    direct: bool = False  # one-to-one: `name` is the other person's name
+    description: str = ""
+    icon: FileOut | None = None  # the group's photo
+    admin_ids: list[PydanticObjectId] = Field(default_factory=list)
+    is_admin: bool = False  # the viewer is a group admin
+    notify_mode: Literal["all", "mentions"] = "all"  # the viewer's choice: every message, or only @mentions and approvals
     subfolder: SubfolderBrief | None
     last_message: LastMessage | None
     unread_count: int
-    can_manage: bool  # the creator: rename, link, remove people, delete
+    can_manage: bool  # a group admin: rename, icon, description, admins, remove people, delete
     can_invite: bool  # admins and heads of the linked subfolder: make client invite links
     can_pin: bool  # team members: pin and unpin messages
     pinned_ids: list[PydanticObjectId]  # newest pin first
+    pinned: bool = False  # the viewer pinned this chat to the top of their list
+    archived: bool = False  # the viewer archived it
+    marked_unread: bool = False  # the viewer marked it unread by hand
+    presence: dict[str, "PresenceOut"] = Field(default_factory=dict)  # member id -> online / last seen
     created_at: datetime
 
 
@@ -186,6 +271,18 @@ class ReceiptOut(BaseModel):
     at: datetime
 
 
+class PollOptionOut(BaseModel):
+    id: str
+    text: str
+    voter_ids: list[PydanticObjectId]  # who chose it (the count is its length)
+
+
+class PollOut(BaseModel):
+    question: str
+    multiple: bool
+    options: list[PollOptionOut]
+
+
 class MessageOut(BaseModel):
     """Same for every viewer, so one copy can be pushed to the whole group."""
 
@@ -199,6 +296,8 @@ class MessageOut(BaseModel):
     mentions: list[PydanticObjectId]
     links: list[str]
     file: FileOut | None
+    album: list[AlbumItemOut] = Field(default_factory=list)  # two or more pictures in one message
+    poll: PollOut | None = None  # type "poll"
     duration: int | None
     reply: ReplyOut | None
     forwarded_from: UserBrief | None
@@ -208,8 +307,11 @@ class MessageOut(BaseModel):
     reactions: list[ReactionOut]
     delivered_to: list[ReceiptOut]
     seen_by: list[ReceiptOut]
+    played_by: list[ReceiptOut] = Field(default_factory=list)  # voice notes: who has played it
     status: Status  # ✓ sent, ✓✓ delivered to everyone, blue ✓✓ seen by everyone
     deleted: bool  # deleted for everyone
+    edited_at: datetime | None = None
+    client_id: str | None = None  # echoed to the sender so the app can match its own pending message
     created_at: datetime
 
 

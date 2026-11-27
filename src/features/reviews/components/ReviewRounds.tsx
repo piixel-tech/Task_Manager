@@ -7,6 +7,7 @@ import { toast } from '../../../store/useToastStore';
 import { assetApi, type Asset } from '../../../services/http/taskApi';
 import type { Review, ReviewDecision } from '../../../services/http/reviewApi';
 import { formatDate } from '../../../utils/time';
+import { RichBody } from './RichBody';
 
 const DECISION: Record<ReviewDecision, { label: string; tone: string }> = {
   pending: { label: 'Waiting for review', tone: 'bg-[var(--tm-warning-bg)] text-[var(--tm-warning)]' },
@@ -63,17 +64,17 @@ const Person: React.FC<{ who: Review['submitted_by'] }> = ({ who }) =>
     <span className="font-semibold text-[var(--tm-ink-muted)]">Unknown</span>
   );
 
-/** Every round of a task, newest first: what was submitted, then the decision with comments, who and when. */
+/** The back-and-forth on a task, oldest first: each round is the assignee's message (note and files), then the reviewer's answer (feedback and files). */
 export const ReviewRounds: React.FC<{ rounds: Review[] }> = ({ rounds }) => (
   <ol className="space-y-4">
-    {[...rounds].reverse().map((r) => (
+    {[...rounds].sort((a, b) => a.round - b.round).map((r) => (
       <li key={r.id} className="space-y-3 rounded-[var(--tm-radius-md)] border border-[var(--tm-border)] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[13px] font-extrabold text-[var(--tm-ink)]">Round {r.round}</span>
           <DecisionPill decision={r.decision} />
         </div>
 
-        <div className="space-y-2 text-[13px]">
+        <div className="space-y-2 rounded-[var(--tm-radius-md)] bg-[var(--tm-card-muted)] p-3 text-[13px]">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[var(--tm-ink-muted)]">
             {r.no_review ? (
               <>
@@ -81,17 +82,17 @@ export const ReviewRounds: React.FC<{ rounds: Review[] }> = ({ rounds }) => (
               </>
             ) : (
               <>
-                <Person who={r.submitted_by} /> submitted on {when(r.created_at)} to <Person who={r.approver} />
+                <Person who={r.submitted_by} /> {r.round > 1 ? 'replied and resubmitted' : 'submitted'} on {when(r.created_at)} to <Person who={r.approver} />
               </>
             )}
           </p>
-          <p className="whitespace-pre-wrap leading-relaxed text-[var(--tm-ink-bg)]">{r.note}</p>
+          <RichBody text={r.note} html={r.note_html} className="text-[var(--tm-ink)]" />
           <SubmissionFiles files={r.files} />
         </div>
 
         {r.decision !== 'pending' && !r.no_review && (
           <div
-            className={`space-y-1 rounded-[var(--tm-radius-md)] p-3 text-[13px] ${
+            className={`ml-4 space-y-2 rounded-[var(--tm-radius-md)] p-3 text-[13px] ${
               r.decision === 'changes_requested' ? 'bg-[var(--tm-danger-bg)]' : 'bg-[var(--tm-success-bg)]'
             }`}
           >
@@ -100,11 +101,8 @@ export const ReviewRounds: React.FC<{ rounds: Review[] }> = ({ rounds }) => (
               {r.decision === 'approved' ? 'approved' : 'requested changes'}
               {r.decided_at && ` · ${when(r.decided_at)}`}
             </p>
-            {r.comments ? (
-              <p className="whitespace-pre-wrap leading-relaxed text-[var(--tm-ink)]">{r.comments}</p>
-            ) : (
-              <p className="text-[var(--tm-ink-muted)]">No comments.</p>
-            )}
+            {r.comments ? <RichBody text={r.comments} html={r.comments_html} className="text-[var(--tm-ink)]" /> : <p className="text-[var(--tm-ink-muted)]">No comments.</p>}
+            <SubmissionFiles files={r.comment_files ?? []} />
           </div>
         )}
       </li>

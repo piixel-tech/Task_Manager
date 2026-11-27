@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CalendarClock, CheckSquare, Users } from 'lucide-react';
+import { CalendarClock, CheckSquare, Star, Users, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Avatar } from '../../../components/ui/Avatar';
 import { PersonLink } from '../../../components/ui/PersonLink';
@@ -9,12 +9,13 @@ import { useChatStore } from '../../../store/useChatStore';
 import { isMutedKey, useMutesStore } from '../../../store/useMutesStore';
 import { chatApi, type ChatGroup, type Scheduled } from '../../../services/http/chatApi';
 import { SharedTabs } from './SharedTabs';
+import { GroupAvatar } from './GroupAvatar';
 
 const LABEL = 'pb-2 text-[12px] font-semibold text-[var(--tm-ink-muted)]';
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 /** Right column: who is in the chat, what was shared, tasks made from it, scheduled messages and mute. Managing the group stays in the group info dialog. */
-export const ChatInfoPanel: React.FC<{ group: ChatGroup; meId: string; onManage: () => void; onOpenScheduled?: () => void }> = ({ group, meId, onManage, onOpenScheduled }) => {
+export const ChatInfoPanel: React.FC<{ group: ChatGroup; meId: string; onClose?: () => void; onManage: () => void; onOpenScheduled?: () => void; onOpenStarred?: () => void }> = ({ group, meId, onClose, onManage, onOpenScheduled, onOpenStarred }) => {
   const navigate = useNavigate();
   const prefix = useAuthStore((s) => (s.user?.role === 'admin' ? '/admin' : '/app'));
   const isClient = useAuthStore((s) => s.user?.role === 'client');
@@ -41,16 +42,32 @@ export const ChatInfoPanel: React.FC<{ group: ChatGroup; meId: string; onManage:
   const people = group.members.length === 2 ? group.members.find((u) => u.id !== meId) : undefined;
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-y-auto p-5">
+    <div className="relative flex h-full min-h-0 flex-col overflow-y-auto p-5">
+      {onClose && (
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close chat info"
+          title="Close"
+          className="absolute right-3 top-3 z-10 grid h-9 w-9 place-items-center rounded-full text-[var(--tm-ink-soft)] transition-colors hover:bg-[var(--tm-bg-sunken)] hover:text-[var(--tm-ink)]"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      )}
       <div className="flex flex-col items-center gap-1.5 pb-5 text-center">
         {people ? (
           <Avatar name={people.name} src={people.avatar_url ?? undefined} size="xl" />
         ) : (
-          <span className="grid h-20 w-20 place-items-center rounded-full bg-[var(--tc-other-bg)] text-[var(--tm-ink-soft)]">
-            <Users className="h-9 w-9" />
-          </span>
+          group.members.length > 2 ? (
+            <GroupAvatar group={group} size="2xl" />
+          ) : (
+            <span className="grid h-20 w-20 place-items-center rounded-full bg-[var(--tc-other-bg)] text-[var(--tm-ink-soft)]">
+              <Users className="h-9 w-9" />
+            </span>
+          )
         )}
         <h2 className="mt-1 text-[17px] font-bold text-[var(--tm-ink)]">{group.name}</h2>
+        {group.description && <p className="max-w-full whitespace-pre-wrap break-words text-[12.5px] text-[var(--tm-ink-soft)]">{group.description}</p>}
         <p className="text-[12.5px] text-[var(--tm-ink-muted)]">
           {group.members.length > 2 ? 'Group' : 'Chat'} · {group.members.length} members
         </p>
@@ -114,6 +131,15 @@ export const ChatInfoPanel: React.FC<{ group: ChatGroup; meId: string; onManage:
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {onOpenStarred && (
+        <section className="pb-4">
+          <button type="button" onClick={onOpenStarred} className="flex w-full items-center gap-2.5 rounded-[var(--tm-radius-md)] px-1.5 py-2 text-left hover:bg-[var(--tc-other-bg)]">
+            <Star className="h-4 w-4 shrink-0 text-[var(--tm-ink-muted)]" />
+            <span className="text-[13.5px] font-medium text-[var(--tm-ink)]">Starred messages</span>
+          </button>
         </section>
       )}
 

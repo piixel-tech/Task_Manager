@@ -11,6 +11,8 @@ export interface EmailStatus {
   setup_problem: string | null;
   redirect_uri: string;
   sender: EmailSender | null;
+  /** The two encryption keys: only fingerprints, never the keys. */
+  keys?: { name: string; role: string; state: 'ok' | 'missing' | 'invalid'; fingerprint: string | null }[];
 }
 
 export interface EmailLogRow {

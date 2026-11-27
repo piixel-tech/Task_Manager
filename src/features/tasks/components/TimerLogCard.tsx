@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Timer } from 'lucide-react';
 import { Avatar } from '../../../components/ui/Avatar';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/Card';
+import { socket } from '../../../services/socket';
 import { timerApi, type TimerLog, type TimerLogEntry } from '../../../services/http/timerApi';
 import { useTimerStore } from '../../../store/useTimerStore';
 import { formatDuration } from '../../../utils/format';
@@ -38,6 +39,9 @@ export const TimerLogCard: React.FC<{ taskId: string }> = ({ taskId }) => {
   const [log, setLog] = useState<TimerLog | null>(null);
   const [fetchedAt, setFetchedAt] = useState(() => Date.now());
   const [hidden, setHidden] = useState(false);
+  const [pushed, setPushed] = useState(0); // a timer on this task moved (pushed over the websocket): fetch the log again
+
+  useEffect(() => socket.on('task_timer', (e: { task_id?: string }) => e?.task_id === taskId && setPushed((n) => n + 1)), [taskId]);
 
   useEffect(() => {
     let live = true;
@@ -53,7 +57,7 @@ export const TimerLogCard: React.FC<{ taskId: string }> = ({ taskId }) => {
     return () => {
       live = false;
     };
-  }, [taskId, rev]);
+  }, [taskId, rev, pushed]);
 
   const running = !!log?.entries.some((e) => e.running);
   const now = useNow(running);

@@ -6,7 +6,7 @@ import { toast } from './useToastStore';
 
 interface DailyStatusState {
   /** My status for today; `status` is null until I answer the popup. */
-  today: ({ date: string; status: DayStatus | null; half?: HalfOfDay | null; restriction?: DayRestriction | null } & PresentSlot) | null;
+  today: ({ date: string; status: DayStatus | null; half?: HalfOfDay | null; restriction?: DayRestriction | null; locked?: boolean } & PresentSlot) | null;
   mineLoaded: boolean;
   overview: TodayRow[];
   overviewLoaded: boolean;
@@ -24,6 +24,9 @@ interface DailyStatusState {
   closeEditor: () => void;
   reset: () => void;
 }
+
+/** What the person is told when they try to change a submitted day. */
+export const LOCKED_MESSAGE = 'Your attendance has already been submitted. Please contact your administrator if you need to make any changes.';
 
 export const useDailyStatusStore = create<DailyStatusState>((set, get) => ({
   today: null,
@@ -62,7 +65,7 @@ export const useDailyStatusStore = create<DailyStatusState>((set, get) => ({
   setMine: async (status, half) => {
     const saved = await statusApi.setToday(status, half);
     set((state) => ({
-      today: { date: saved.date, status: saved.status, half: saved.half ?? null, present_from: saved.present_from, present_to: saved.present_to, present_minutes: saved.present_minutes },
+      today: { locked: true, date: saved.date, status: saved.status, half: saved.half ?? null, present_from: saved.present_from, present_to: saved.present_to, present_minutes: saved.present_minutes },
       editing: false,
       overview: state.overview.map((row) =>
         row.user_id === saved.user_id ? { ...row, status: saved.status, half: saved.half ?? null, login_at: saved.login_at ?? row.login_at } : row
@@ -75,7 +78,7 @@ export const useDailyStatusStore = create<DailyStatusState>((set, get) => ({
   setSlot: async (from, to) => {
     const saved = await statusApi.setPresentSlot(from, to);
     set((state) => ({
-      today: { ...(state.today ?? { date: saved.date }), date: saved.date, status: saved.status, half: saved.half ?? null, present_from: saved.present_from, present_to: saved.present_to, present_minutes: saved.present_minutes, restriction: state.today?.restriction },
+      today: { ...(state.today ?? { date: saved.date }), locked: true, date: saved.date, status: saved.status, half: saved.half ?? null, present_from: saved.present_from, present_to: saved.present_to, present_minutes: saved.present_minutes, restriction: state.today?.restriction },
       editing: false,
       overview: state.overview.map((row) =>
         row.user_id === saved.user_id ? { ...row, status: saved.status, half: saved.half ?? null, present_from: saved.present_from, present_to: saved.present_to, present_minutes: saved.present_minutes } : row
@@ -85,7 +88,11 @@ export const useDailyStatusStore = create<DailyStatusState>((set, get) => ({
     void get().loadMine(); // the rules for today may have changed (the day now has a status)
   },
 
-  openEditor: () => set({ editing: true }),
+  // A submitted day cannot be changed by the person: say so instead of opening the picker.
+  openEditor: () => {
+    if (get().today?.locked) toast.info('Attendance already submitted', LOCKED_MESSAGE);
+    else set({ editing: true });
+  },
   closeEditor: () => set({ editing: false }),
   reset: () =>
     set({ today: null, mineLoaded: false, overview: [], overviewLoaded: false, editing: false })

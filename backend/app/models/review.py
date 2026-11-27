@@ -15,11 +15,14 @@ class TaskReview(Document):
     round: int  # 1, 2, 3... per task
     submitted_by: PydanticObjectId
     approver_id: PydanticObjectId  # the head picked on the submit form
-    note: str
+    note: str  # sanitized HTML when `note_html`
+    note_html: bool = False
     file_ids: list[PydanticObjectId] = Field(default_factory=list)
     decision: ReviewDecision = "pending"
     no_review: bool = False  # a head/admin completed it directly, nobody reviewed it
-    comments: str | None = None
+    comments: str | None = None  # the reviewer's feedback: sanitized HTML when `comments_html`
+    comments_html: bool = False
+    comment_file_ids: list[PydanticObjectId] = Field(default_factory=list)  # files and links the reviewer attached to the feedback
     decided_by: PydanticObjectId | None = None  # the approver, or an admin stepping in
     decided_at: datetime | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

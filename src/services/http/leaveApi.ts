@@ -29,6 +29,8 @@ export interface LeaveRequest {
   decided_by: UserBrief | null;
   /** What it was when it was cancelled. */
   cancelled_from?: 'pending' | 'approved' | null;
+  /** When the employee was shown the decision popup (set once, so no device shows it again). */
+  decision_seen_at?: string | null;
 }
 
 /** An admin a request can be sent to, with their company (the picker groups by it). */
@@ -74,6 +76,10 @@ export const leaveApi = {
   /** Remove my own request from my list (pending, rejected or cancelled). An approved one has to be cancelled first. */
   remove: async (id: string): Promise<void> => {
     await call(() => api.delete(`/leave-requests/${id}`), 'Could not delete the request');
+  },
+  /** The decision popup was shown or dismissed: remembered on the server so it never appears again. */
+  markSeen: async (id: string): Promise<void> => {
+    await call(() => api.post(`/leave-requests/${id}/seen`), 'Could not save that');
   },
   /** Pending, or approved but not started yet. It stays on record as "cancelled". */
   cancel: async (id: string): Promise<void> => {

@@ -9,6 +9,7 @@ import type { Review } from '../../../services/http/reviewApi';
 import { formatDate } from '../../../utils/time';
 import { ReviewActions } from './ReviewActions';
 import { DecisionPill } from './ReviewRounds';
+import { plainText } from '../reviewData';
 
 export const ago = (iso: string) => formatDistanceToNow(parseISO(iso), { addSuffix: true });
 
@@ -91,7 +92,7 @@ export const ReviewCard: React.FC<{
       {r.project_name} › {r.subfolder_name}
     </p>
 
-    {r.note && <p className="mt-3 line-clamp-3 whitespace-pre-wrap rounded-xl bg-[var(--tm-card-muted)] px-3.5 py-2.5 text-[13px] leading-relaxed text-[var(--tm-ink-soft)]">{r.note}</p>}
+    {r.note && <p className="mt-3 line-clamp-3 whitespace-pre-wrap rounded-xl bg-[var(--tm-card-muted)] px-3.5 py-2.5 text-[13px] leading-relaxed text-[var(--tm-ink-soft)]">{plainText(r.note, r.note_html)}</p>}
     {r.files.length > 0 && (
       <div className="mt-3">
         <FileTiles files={r.files} />
@@ -102,7 +103,7 @@ export const ReviewCard: React.FC<{
       <p className="mt-3 text-[12.5px] text-[var(--tm-ink-muted)]">
         <strong className="text-[var(--tm-ink)]">{r.decided_by?.name ?? 'Someone'}</strong> {r.decision === 'approved' ? 'approved' : 'sent it back'}
         {r.decided_at && ` · ${formatDate(r.decided_at, 'MMM d, h:mm a')}`}
-        {r.comments && <span className="mt-1 block whitespace-pre-wrap text-[var(--tm-ink-soft)]">{r.comments}</span>}
+        {r.comments && <span className="mt-1 block whitespace-pre-wrap text-[var(--tm-ink-soft)]">{plainText(r.comments, r.comments_html)}</span>}
       </p>
     )}
 

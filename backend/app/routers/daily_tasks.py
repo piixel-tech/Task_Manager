@@ -31,6 +31,9 @@ class DailyProject(BaseModel):
 
 class DailyTaskRow(BaseModel):
     id: PydanticObjectId
+    project_id: PydanticObjectId
+    project_name: str
+    client_names: list[str]  # the project's clients (people), empty when it has none
     date: str  # YYYY-MM-DD (office time): the day the task was created and handed out
     title: str
     details: str  # plain text, shortened
@@ -57,13 +60,14 @@ async def _headed(user: User) -> list[Subfolder]:
     return await Subfolder.find({"head_ids": user.id}).to_list()
 
 
-async def _scope(user: User, project_id: PydanticObjectId) -> dict:
-    """The Mongo condition for the tasks this person may see in a project."""
+async def _scope(user: User, project_id: PydanticObjectId | None) -> dict:
+    """The Mongo condition for the tasks this person may see in a project (or, with no project, in every project: the "All" tab)."""
+    where = {"project_id": project_id} if project_id else {}
     if user.role == "admin":
-        return {"project_id": project_id}
-    headed = [s.id for s in await _headed(user) if s.project_id == project_id]
+        return where
+    headed = [s.id for s in await _headed(user) if project_id is None or s.project_id == project_id]
     mine = {"assignee_id": user.id}
-    return {"project_id": project_id, "$or": [mine, {"subfolder_id": {"$in": headed}}] if headed else [mine]}
+    return {**where, "$or": [mine, {"subfolder_id": {"$in": headed}}] if headed else [mine]}
 
 
 @router.get("/projects", response_model=list[DailyProject])
@@ -86,20 +90,20 @@ def _day_start(d: date) -> datetime:
 
 @router.get("", response_model=DailyTasksOut)
 async def daily_tasks(
-    project_id: PydanticObjectId,
+    project_id: PydanticObjectId | None = None,
     start: date | None = Query(None, alias="from"),
     end: date | None = Query(None, alias="to"),
     assignee_id: PydanticObjectId | None = None,
     task_status: TaskStatus | None = Query(None, alias="status"),
     user: User = Depends(get_current_user),
 ) -> DailyTasksOut:
-    """One project's tasks as rows, newest first, for a range of dates (the day each task was created) and optional person and status."""
+    """One project's tasks as rows (without `project_id`: every project the person can see), newest first, for a range of dates (the day each task was created) and optional person and status."""
     require(user, "daily_tasks.view")
-    if await Project.get(project_id) is None:
+    if project_id and await Project.get(project_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
     if start and end and end < start:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The end date cannot be before the start date")
-    if user.role != "admin" and project_id not in {p.id for p in await my_projects(user)}:
+    if project_id and user.role != "admin" and project_id not in {p.id for p in await my_projects(user)}:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Insufficient permissions")
 
     conditions: list[dict] = [await _scope(user, project_id)]
@@ -119,7 +123,8 @@ async def daily_tasks(
     truncated = len(tasks) > MAX_ROWS
     tasks = tasks[:MAX_ROWS]
 
-    people = await load_users([t.assignee_id for t in tasks])
+    projects = {p.id: p for p in await Project.find({"_id": {"$in": list({t.project_id for t in tasks})}}).to_list()} if tasks else {}
+    people = await load_users([*(t.assignee_id for t in tasks), *(c for p in projects.values() for c in p.client_ids)])
     approved = [t.id for t in tasks if t.status == "approved"]
     done_on: dict[PydanticObjectId, datetime] = {}
     if approved:
@@ -130,6 +135,9 @@ async def daily_tasks(
     rows = [
         DailyTaskRow(
             id=t.id,
+            project_id=t.project_id,
+            project_name=projects[t.project_id].name if t.project_id in projects else "",
+            client_names=[people[c].name for c in (projects[t.project_id].client_ids if t.project_id in projects else []) if c in people],
             date=to_local_date(t.created_at).isoformat(),
             title=t.title,
             details=_plain(t.description, t.description_html),

@@ -23,6 +23,9 @@ export const tokenStore = {
   }
 };
 
+/** The request never reached the server (offline, server asleep, timed out): safe to try again later. */
+export class NetworkError extends Error {}
+
 export const api = axios.create({ baseURL: BASE_URL });
 
 // Called when the session can no longer be refreshed. The auth store registers

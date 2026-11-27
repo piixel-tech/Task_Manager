@@ -87,3 +87,26 @@ async def test_filters_by_date_range_person_and_status(client, team):
     assert names(await rows(client, team.admin, team, status="approved")) == []
     assert names(await rows(client, team.admin, team, status="todo")) == ["Max", "Mia"]
     assert (await rows(client, team.admin, team, **{"from": tomorrow, "to": today})).status_code == 422
+
+
+async def test_all_tab_is_every_project_i_can_see_with_the_same_visibility_rules(client, team):
+    async def everything(who, **params):
+        q = "&".join(f"{k}={v}" for k, v in params.items())
+        return await client.get("/daily-tasks" + (f"?{q}" if q else ""), headers=who.headers)
+
+    await create(client, team.hana, team.design, team.mia, title="Mia's task")
+    await create(client, team.hana, team.design, team.max, title="Max's task")
+    await create(client, team.vic, team.video, team.vic, title="Vic's own task")
+    assert names(await everything(team.mia)) == ["Mia's task"]
+    assert names(await everything(team.hana)) == ["Max's task", "Mia's task"]
+    assert names(await everything(team.admin)) == ["Max's task", "Mia's task", "Vic's own task"]
+    assert (await everything(team.cleo)).status_code == 403
+    assert (await client.get("/daily-tasks")).status_code == 401
+
+    got = (await everything(team.mia)).json()["rows"][0]
+    assert got["project_name"] == "Acme" and got["project_id"] == str(team.project.id) and got["client_names"] == []
+    # the same filters apply
+    assert names(await everything(team.admin, assignee_id=team.max.id)) == ["Max's task"]
+    today = today_local().isoformat()
+    assert len((await everything(team.admin, **{"from": today, "to": today})).json()["rows"]) == 3
+    assert (await everything(team.admin, **{"from": "2000-01-01", "to": "2000-01-02"})).json()["rows"] == []

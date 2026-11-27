@@ -60,3 +60,11 @@ export function submissionStats(latest: Review[], all: Review[], now: Date = new
     approvedMonth: all.filter((r) => r.decision === 'approved' && sameMonth(r.decided_at, now)).length
   };
 }
+
+/** Plain text of a review note or comment, for one-line previews and notifications (older ones are plain already). */
+export const plainText = (text: string | null | undefined, html?: boolean): string => {
+  if (!text) return '';
+  if (!html) return text;
+  const doc = new DOMParser().parseFromString(text.replace(/<\/(p|li|blockquote|pre)>|<br\s*\/?>/gi, '$&\n'), 'text/html');
+  return (doc.body.textContent ?? '').replace(/\n{3,}/g, '\n\n').trim();
+};

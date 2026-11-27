@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ArrowUpRight, Check, MessageSquareX } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
-import { Textarea } from '../../../components/ui/Input';
 import { useConfirm } from '../../../hooks/useConfirm';
 import { useFieldErrors } from '../../../hooks/useFieldErrors';
 import { reviewApi, type Review } from '../../../services/http/reviewApi';
+import type { Asset } from '../../../services/http/taskApi';
+import { RichNoteField, type RichNoteHandle } from './RichNoteField';
 
 interface Props {
   review: Pick<Review, 'id' | 'task_title' | 'submitted_by'>;
@@ -20,11 +21,21 @@ interface Props {
 export const ReviewActions: React.FC<Props> = ({ review, onDone, size = 'sm', variant = 'default', onOpen }) => {
   const confirm = useConfirm();
   const [asking, setAsking] = useState(false);
-  const [comments, setComments] = useState('');
+  const comments = useRef<RichNoteHandle>(null);
+  const [files, setFiles] = useState<Asset[]>([]);
+  const [formKey, setFormKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const f = useFieldErrors<'comments'>();
 
   const who = review.submitted_by?.name ?? 'The assignee';
+
+  // Closing the form without sending: nothing was sent, so the files uploaded for it go too.
+  const cancel = () => {
+    comments.current?.discardUploads();
+    setFiles([]);
+    setFormKey((k) => k + 1);
+    setAsking(false);
+  };
 
   const approve = async () => {
     const ok = await confirm({
@@ -41,22 +52,25 @@ export const ReviewActions: React.FC<Props> = ({ review, onDone, size = 'sm', va
 
   const requestChanges = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!comments.trim()) return f.fail({ comments: 'Say what needs to change' });
+    if (comments.current?.isEmpty() ?? true) return f.fail({ comments: 'Say what needs to change' });
     f.reset();
     setError(null);
+    const html = comments.current?.html() ?? '';
     const ok = await confirm({
       title: `Request changes on “${review.task_title}”?`,
       message: `${who} is notified with your comments and can resubmit.`,
       confirmLabel: 'Request changes',
       danger: true,
       action: async () => {
-        await reviewApi.requestChanges(review.id, comments.trim());
+        await reviewApi.requestChanges(review.id, html, files.map((a) => a.id));
       },
       successTitle: 'Changes requested'
     });
     if (ok) {
+      comments.current?.keepUploads();
       setAsking(false);
-      setComments('');
+      setFiles([]);
+      setFormKey((k) => k + 1);
       onDone();
     }
   };
@@ -104,26 +118,25 @@ export const ReviewActions: React.FC<Props> = ({ review, onDone, size = 'sm', va
         </div>
       )}
 
-      <Modal isOpen={asking} onClose={() => setAsking(false)} title="Request changes" maxWidth="lg">
+      <Modal isOpen={asking} onClose={cancel} title="Request changes" maxWidth="lg">
         <form noValidate onSubmit={requestChanges} className="space-y-4">
           {error && (
             <div className="tm-error px-4 py-3 text-xs font-semibold">{error}</div>
           )}
-          <Textarea
+          <RichNoteField
+            key={formKey}
+            ref={comments}
             label="Comments (required)"
-            rows={5}
+            name="comments"
             placeholder="What should be fixed or improved?"
-            value={comments}
-            data-field="comments"
             error={f.errors.comments}
-            onChange={(e) => {
-              setComments(e.target.value);
-              f.clear('comments');
-            }}
+            files={files}
+            onFiles={setFiles}
+            onEdit={() => f.clear('comments')}
             autoFocus
           />
           <div className="flex justify-end gap-3 border-t border-[var(--tm-border)] pt-5">
-            <Button variant="outline" type="button" onClick={() => setAsking(false)}>
+            <Button variant="outline" type="button" onClick={cancel}>
               Cancel
             </Button>
             <Button type="submit">Send back</Button>

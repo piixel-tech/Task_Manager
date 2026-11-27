@@ -22,6 +22,8 @@ export interface DayRestriction {
 }
 
 export interface MyToday extends PresentSlot {
+  /** The day has been submitted: only an admin can change it now. */
+  locked?: boolean;
   date: string;
   status: DayStatus | null;
   half?: HalfOfDay | null;

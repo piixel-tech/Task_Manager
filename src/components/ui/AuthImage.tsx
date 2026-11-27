@@ -61,6 +61,11 @@ export const AuthImage: React.FC<Props> = ({ url, thumb, placeholderClassName = 
 
   useEffect(() => {
     if (!near) return;
+    if (url.startsWith('blob:')) {
+      setSrc(url); // a picture still waiting to be sent: already on this device
+      setFailed(false);
+      return;
+    }
     const path = pathOf(url, thumb);
     let cancelled = false;
     setSrc(null);

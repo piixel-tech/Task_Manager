@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import { useMotionPrefs } from '../../components/ui/useMotionPrefs';
 import { useIsPhone } from '../../hooks/useBreakpoint';
+import { accountApi } from '../../services/http/accountApi';
+import { useAuthStore } from '../../store/authStore';
 
 /** Colours come from the current theme, so the burst always matches it. */
 const COLORS = ['var(--tm-primary)', 'var(--tm-primary-light)', 'var(--tm-primary-dark)', 'var(--tm-warning)', 'var(--tm-success)'];
@@ -123,16 +125,22 @@ const memory = new Set<string>();
  */
 export const DailyBurst: React.FC<{ storageKey: string; symbols?: string[] }> = ({ storageKey, symbols }) => {
   const [play, setPlay] = useState(false);
+  const saved = useAuthStore((s) => s.user?.settings); // loaded from the account: what was already played on any device
   useEffect(() => {
     if (memory.has(storageKey)) return;
     memory.add(storageKey);
+    if (saved?.celebrated?.includes(storageKey)) return;
     try {
       if (localStorage.getItem(storageKey)) return;
       localStorage.setItem(storageKey, '1');
     } catch {
       /* storage unavailable: it still plays once for this visit */
     }
+    void accountApi
+      .markCelebrated(storageKey)
+      .then((s) => useAuthStore.setState((st) => (st.user?.settings ? { user: { ...st.user, settings: { ...st.user.settings, celebrated: s.celebrated } } } : st)))
+      .catch(() => undefined);
     setPlay(true);
-  }, [storageKey]);
+  }, [storageKey, saved]);
   return play ? <CelebrationBurst symbols={symbols} onDone={() => setPlay(false)} /> : null;
 };

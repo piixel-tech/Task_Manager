@@ -28,7 +28,8 @@ class Settings(BaseSettings):
     # --- Integrations (see backend/README.md > Google Calendar) ---
     # Fernet key(s) that encrypt third-party tokens at rest. Comma-separated: the first encrypts, all can decrypt (key rotation).
     # Generate one with:  python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-    INTEGRATIONS_FERNET_KEY: str = ""
+    INTEGRATIONS_FERNET_KEY: str = ""  # primary: the only key that encrypts
+    INTEGRATIONS_FERNET_KEY_2: str = ""  # optional second key, accepted for decrypting; tokens under it are moved to the primary key. Never auto-generated.
     FRONTEND_URL: str = "http://localhost:5173"  # where the OAuth callback sends the browser back to
     # Google keys are per company, GOOGLE_<COMPANY>_CLIENT_ID / _CLIENT_SECRET / _API_KEY (see integrations/google/credentials.py).
     # Must match an "Authorized redirect URI" in Google Cloud exactly.

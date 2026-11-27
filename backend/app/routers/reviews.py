@@ -10,6 +10,7 @@ from app.models.task import OPEN_STATUSES
 from app.schemas.project import UserBrief
 from app.schemas.review import ApproveBody, ChangesBody, HideBody, ReviewOut, ReviewSubmit
 from app.services import email as mail
+from app.services import richtext
 from app.services.activity import log_task
 from app.services.projects import brief, get_subfolder_or_404, subfolders_of
 from app.services.reviews import eligible_approvers, get_review_or_404, review_outs
@@ -17,6 +18,22 @@ from app.services.task_access import require_task_access
 from app.services.tasks import check_assets, get_task_or_404, link_for, notify_task, now_utc, stop_timers
 
 router = APIRouter(tags=["reviews"])
+
+
+def _rich(text: str, html: bool, empty: str) -> tuple[str, bool, str]:
+    """(what to store, is it HTML, its plain text). Rich text is cleaned and must still say something."""
+    if not html:
+        return text, False, text
+    clean = richtext.sanitize(text)
+    plain = richtext.read(clean)[0]
+    if not plain:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, empty)
+    return clean, True, plain
+
+
+def _short(text: str, limit: int = 240) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
 # --- Submitting (the assignee) ------------------------------------------------------------------
@@ -66,6 +83,7 @@ async def submit_task(task_id: PydanticObjectId, body: ReviewSubmit, user: User 
         if body.approver_id not in [p.id for p in await eligible_approvers(sub, task)]:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Pick a head of this subfolder as the approver")
     await check_assets(body.file_ids, user)
+    note, note_html, _ = _rich(body.note, body.note_html, "Write a short note about what you did")
 
     # Claim the submission atomically so a double click or second tab can't create two rounds.
     new_status = "approved" if done else "submitted"
@@ -83,7 +101,8 @@ async def submit_task(task_id: PydanticObjectId, body: ReviewSubmit, user: User 
             round=round_no,
             submitted_by=user.id,
             approver_id=user.id,
-            note=body.note,
+            note=note,
+            note_html=note_html,
             file_ids=list(dict.fromkeys(body.file_ids)),
             decision="approved",
             no_review=True,
@@ -100,7 +119,8 @@ async def submit_task(task_id: PydanticObjectId, body: ReviewSubmit, user: User 
         round=round_no,
         submitted_by=user.id,
         approver_id=body.approver_id,
-        note=body.note,
+        note=note,
+        note_html=note_html,
         file_ids=list(dict.fromkeys(body.file_ids)),
     )
     await review.insert()
@@ -199,14 +219,16 @@ async def hide_review(review_id: PydanticObjectId, body: HideBody, user: User = 
 
 
 # --- Deciding (the approver, or an admin) -------------------------------------------------------------
-async def _decide(review_id: PydanticObjectId, user: User, decision: str, comments: str | None) -> tuple[TaskReview, Task]:
+async def _decide(
+    review_id: PydanticObjectId, user: User, decision: str, comments: str | None, *, html: bool = False, file_ids: list[PydanticObjectId] | None = None
+) -> tuple[TaskReview, Task]:
     review = await get_review_or_404(review_id)
     task = await get_task_or_404(review.task_id)
     sub = await Subfolder.get(task.subfolder_id)
     require(user, "task.review", sub, approver_id=review.approver_id)
 
     claimed = await TaskReview.find({"_id": review.id, "decision": "pending"}).update(
-        {"$set": {"decision": decision, "comments": comments, "decided_by": user.id, "decided_at": now_utc()}}
+        {"$set": {"decision": decision, "comments": comments, "comments_html": html, "comment_file_ids": file_ids or [], "decided_by": user.id, "decided_at": now_utc()}}
     )
     if not claimed or claimed.modified_count != 1:
         raise HTTPException(status.HTTP_409_CONFLICT, "This review was already decided")
@@ -225,7 +247,7 @@ async def approve(review_id: PydanticObjectId, body: ApproveBody | None = None, 
         [review.submitted_by, task.assignee_id],
         type="review_approved",
         title=f"Approved: {task.title}",
-        body=f"{user.name} approved your work." + (f" “{review.comments}”" if review.comments else ""),
+        body=f"{user.name} approved your work." + (f" “{_short(richtext.read(review.comments)[0] if review.comments_html else review.comments)}”" if review.comments else ""),
         task=task,
         actor=user,
     )
@@ -235,7 +257,9 @@ async def approve(review_id: PydanticObjectId, body: ApproveBody | None = None, 
 @router.post("/reviews/{review_id}/request-changes", response_model=ReviewOut)
 async def request_changes(review_id: PydanticObjectId, body: ChangesBody, user: User = Depends(get_current_user)) -> ReviewOut:
     """Send it back with comments. The assignee fixes it and resubmits (a new round)."""
-    review, task = await _decide(review_id, user, "changes_requested", body.comments)
+    await check_assets(body.file_ids, user)
+    comments, html, plain = _rich(body.comments, body.comments_html, "Say what needs to change")
+    review, task = await _decide(review_id, user, "changes_requested", comments, html=html, file_ids=list(dict.fromkeys(body.file_ids)))
     await Task.find({"_id": task.id}).update({"$set": {"status": "changes_requested"}})
     schedule_push([task.assignee_id])  # back on their calendar
     await log_task(task, user, "requested changes")
@@ -243,7 +267,7 @@ async def request_changes(review_id: PydanticObjectId, body: ChangesBody, user: 
         [review.submitted_by, task.assignee_id],
         type="review_changes_requested",
         title=f"Changes requested: {task.title}",
-        body=f"{user.name}: “{body.comments}”",
+        body=f"{user.name}: “{_short(plain)}”",
         task=task,
         actor=user,
     )

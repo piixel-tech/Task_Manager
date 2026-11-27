@@ -17,6 +17,7 @@ export const installRealtimeCache = () => {
     if (t.startsWith('project_') || t.startsWith('subfolder_')) stale('projects', 'project', 'subfolder');
   });
   const offTimer = socket.on('timer', () => stale('tasks'));
+  const offTaskTimer = socket.on('task_timer', () => stale('tasks'));
   const offConnected = socket.on('connected', () => stale('tasks', 'projects', 'project', 'subfolder')); // what was missed while away
 
   // Any play / pause of my own timer (the store's counter) changes the task lists.
@@ -48,6 +49,7 @@ export const installRealtimeCache = () => {
     api.interceptors.response.eject(writes);
     offNote();
     offTimer();
+    offTaskTimer();
     offConnected();
     offRev();
     offAuth();

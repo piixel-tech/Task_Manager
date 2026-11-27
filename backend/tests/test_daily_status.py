@@ -2,6 +2,7 @@ from app.core.timeutil import today_local
 from app.models.daily_status import DailyStatus
 
 TODAY = None
+LOCKED = "Your attendance has already been submitted. Please contact your administrator if you need to make any changes."
 
 
 def today() -> str:
@@ -19,14 +20,17 @@ async def test_status_is_null_until_set(client, alice):
     assert r.json()["date"] == today()
 
 
-async def test_set_then_change_same_day_keeps_one_record(client, alice):
+async def test_the_first_answer_is_final_and_a_second_one_is_refused(client, alice):
     r = await client.put("/daily-status/today", json={"status": "present"}, headers=alice.headers)
     assert r.status_code == 200 and r.json()["status"] == "present"
 
     r = await client.put("/daily-status/today", json={"status": "wfh"}, headers=alice.headers)
-    assert r.json()["status"] == "wfh"
+    assert r.status_code == 409 and r.json()["detail"] == LOCKED
+    again = await client.put("/daily-status/today", json={"status": "present"}, headers=alice.headers)  # even the same answer
+    assert again.status_code == 409
 
-    assert (await client.get("/daily-status/me/today", headers=alice.headers)).json()["status"] == "wfh"
+    me = (await client.get("/daily-status/me/today", headers=alice.headers)).json()
+    assert me["status"] == "present" and me["locked"] is True
     assert await DailyStatus.find(DailyStatus.user_id == alice.user.id).count() == 1
 
 
@@ -35,9 +39,10 @@ async def test_invalid_status_rejected(client, alice):
     assert r.status_code == 422
 
 
-async def test_every_status_value_accepted(client, alice):
+async def test_every_status_value_accepted(client, make_user):
     for value in ["present", "wfh", "half_day", "leave"]:
-        r = await client.put("/daily-status/today", json={"status": value}, headers=alice.headers)
+        person = await make_user("employee", f"Person {value}")
+        r = await client.put("/daily-status/today", json={"status": value}, headers=person.headers)
         assert r.status_code == 200, value
 
 
@@ -101,23 +106,15 @@ async def test_a_half_day_records_which_half(client, alice):
     r = await client.put("/daily-status/today", json={"status": "half_day", "half": "first"}, headers=alice.headers)
     assert r.status_code == 200 and r.json()["half"] == "first"
     assert (await client.get("/daily-status/me/today", headers=alice.headers)).json()["half"] == "first"
-    r = await client.put("/daily-status/today", json={"status": "wfh"}, headers=alice.headers)
-    assert r.json()["half"] is None  # only a half day has a half
     assert (await client.put("/daily-status/today", json={"status": "half_day", "half": "third"}, headers=alice.headers)).status_code == 422
 
 
 async def test_joining_after_lunch_makes_the_set_time_the_login(client, alice):
     from datetime import datetime, timedelta, timezone
 
-    early = datetime.now(timezone.utc) - timedelta(hours=5)
-    await client.put("/daily-status/today", json={"status": "present"}, headers=alice.headers)
-    await DailyStatus.find({"user_id": alice.user.id}).update({"$set": {"first_set_at": early}})
     r = await client.put("/daily-status/today", json={"status": "half_day", "half": "second"}, headers=alice.headers)
     assert r.json()["half"] == "second"
-    assert datetime.fromisoformat(r.json()["login_at"].replace("Z", "+00:00")) > early + timedelta(hours=4)  # now, not this morning
-
-    r = await client.put("/daily-status/today", json={"status": "wfh"}, headers=alice.headers)  # on to WFH: login stays
-    assert r.json()["login_at"]
+    assert datetime.fromisoformat(r.json()["login_at"].replace("Z", "+00:00")) > datetime.now(timezone.utc) - timedelta(minutes=5)  # now
 
 
 # --- Admin edits ----------------------------------------------------------------------------------------------------
@@ -179,21 +176,22 @@ async def _approved(person, admin, **over):
     return await LeaveRequest(**data).insert()
 
 
-async def test_present_does_not_overwrite_wfh_leave_or_half_day(client, alice):
+async def test_present_does_not_overwrite_wfh_leave_or_half_day(client, make_user):
     for chosen in ("wfh", "half_day", "leave"):
-        await client.put("/daily-status/today", json={"status": chosen}, headers=alice.headers)
-        r = await client.put("/daily-status/today", json={"status": "present"}, headers=alice.headers)
+        person = await make_user("employee", f"Person {chosen}")
+        await client.put("/daily-status/today", json={"status": chosen}, headers=person.headers)
+        r = await client.put("/daily-status/today", json={"status": "present"}, headers=person.headers)
         assert r.status_code == 409, chosen
-        assert (await client.get("/daily-status/me/today", headers=alice.headers)).json()["status"] == chosen  # unchanged
-    assert (await client.get("/daily-status/me/today", headers=alice.headers)).json()["restriction"]["allow_slot"] is False  # leave
+        assert (await client.get("/daily-status/me/today", headers=person.headers)).json()["status"] == chosen  # unchanged
+    assert (await client.get("/daily-status/me/today", headers=person.headers)).json()["restriction"]["allow_slot"] is False  # leave
 
 
 async def test_remaining_hours_are_recorded_beside_the_half_day_and_the_hours_worked_out(client, alice, admin):
-    await client.put("/daily-status/today", json={"status": "half_day", "half": "first"}, headers=alice.headers)
+    await _approved(alice, admin, duration="first_half")  # the half day is the approved leave; the hours are the person's first submission
     assert (await client.put("/daily-status/today/present-slot", json={"from_time": "14:00", "to_time": "18:30"}, headers=alice.headers)).status_code == 200
     me = (await client.get("/daily-status/me/today", headers=alice.headers)).json()
     assert me["status"] == "half_day" and me["present_from"] == "14:00" and me["present_to"] == "18:30" and me["present_minutes"] == 270
-    assert me["restriction"]["off_half"] == "second"  # they worked the first half, the rest is the leave
+    assert me["restriction"]["off_half"] == "first"  # the morning is the leave
     row = next(x for x in (await client.get("/daily-status", headers=admin.headers)).json() if x["user_id"] == alice.id)
     assert row["status"] == "half_day" and row["present_minutes"] == 270
     team = (await client.get(f"/daily-status/team?from={today()}&to={today()}", headers=admin.headers)).json()
@@ -204,10 +202,9 @@ async def test_a_slot_needs_sensible_times_and_a_status_to_sit_beside(client, al
     assert (await client.put("/daily-status/today/present-slot", json={"from_time": "10:00", "to_time": "12:00"}, headers=alice.headers)).status_code == 409  # nothing set
     await client.put("/daily-status/today", json={"status": "wfh"}, headers=alice.headers)
     assert (await client.put("/daily-status/today/present-slot", json={"from_time": "12:00", "to_time": "10:00"}, headers=alice.headers)).status_code == 422
-    assert (await client.put("/daily-status/today/present-slot", json={"from_time": "10:00", "to_time": "12:00"}, headers=alice.headers)).status_code == 200
-    await client.put("/daily-status/today", json={"status": "leave"}, headers=alice.headers)  # changing the status drops the slot
-    assert (await client.get("/daily-status/me/today", headers=alice.headers)).json()["present_minutes"] == 0
-    assert (await client.put("/daily-status/today/present-slot", json={"from_time": "10:00", "to_time": "12:00"}, headers=alice.headers)).status_code == 409  # leave: no slot
+    # a submitted day is locked: hours can't be added to it afterwards either
+    r = await client.put("/daily-status/today/present-slot", json={"from_time": "10:00", "to_time": "12:00"}, headers=alice.headers)
+    assert r.status_code == 409 and r.json()["detail"] == LOCKED
 
 
 async def test_an_approved_request_blocks_present_and_a_half_day_one_allows_the_remaining_hours(client, alice, admin):
@@ -309,14 +306,13 @@ async def test_a_working_day_starts_absent_until_the_person_sets_it(client, make
     # ...but the login popup still asks (Absent by default is not a choice)
     assert (await client.get("/daily-status/me/today", headers=person.headers)).json()["status"] is None
     # setting a status changes the day and records the login time
+    assert (await client.get("/daily-status/me/today", headers=person.headers)).json()["locked"] is False  # still open
     r = await client.put("/daily-status/today", json={"status": "present"}, headers=person.headers)
     assert r.status_code == 200 and r.json()["status"] == "present" and r.json()["login_at"] is not None
-    first_login = r.json()["login_at"]
-    r = await client.put("/daily-status/today", json={"status": "wfh"}, headers=person.headers)
-    assert r.json()["status"] == "wfh" and r.json()["login_at"] == first_login  # the login stays the first time they set it
+    assert (await client.get("/daily-status/me/today", headers=person.headers)).json()["locked"] is True
     assert await DailyStatus.find(DailyStatus.user_id == person.user.id, DailyStatus.date == today()).count() == 1
     rows = (await client.get(f"/daily-status?date={today()}&attendance=true", headers=admin.headers)).json()
-    assert next(r for r in rows if r["user_id"] == str(person.user.id))["status"] == "wfh"
+    assert next(r for r in rows if r["user_id"] == str(person.user.id))["status"] == "present"
 
 
 def test_late_and_early_are_hours_and_minutes():

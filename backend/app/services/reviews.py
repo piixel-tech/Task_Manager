@@ -23,7 +23,7 @@ async def review_outs(reviews: list[TaskReview], viewer: User) -> list[ReviewOut
     subs = {s.id: s for s in await Subfolder.find({"_id": {"$in": unique(t.subfolder_id for t in tasks.values())}}).to_list()}
     projects = {p.id: p for p in await Project.find({"_id": {"$in": unique(t.project_id for t in tasks.values())}}).to_list()}
     people = await load_users([i for r in reviews for i in (r.submitted_by, r.approver_id, r.decided_by) if i])
-    files = {f.id: f for f in await File.find({"_id": {"$in": unique(x for r in reviews for x in r.file_ids)}}).to_list()}
+    files = {f.id: f for f in await File.find({"_id": {"$in": unique(x for r in reviews for x in [*r.file_ids, *r.comment_file_ids])}}).to_list()}
 
     out = []
     for r in reviews:
@@ -42,10 +42,13 @@ async def review_outs(reviews: list[TaskReview], viewer: User) -> list[ReviewOut
                 submitted_by=brief(people[r.submitted_by]) if r.submitted_by in people else None,
                 approver=brief(people[r.approver_id]) if r.approver_id in people else None,
                 note=r.note,
+                note_html=r.note_html,
                 files=[FileOut.model_validate(files[f], from_attributes=True) for f in r.file_ids if f in files],
                 decision=r.decision,
                 no_review=r.no_review,
                 comments=r.comments,
+                comments_html=r.comments_html,
+                comment_files=[FileOut.model_validate(files[f], from_attributes=True) for f in r.comment_file_ids if f in files],
                 decided_by=brief(people[r.decided_by]) if r.decided_by in people else None,
                 decided_at=r.decided_at,
                 created_at=r.created_at,

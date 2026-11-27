@@ -1,4 +1,5 @@
 import React from 'react';
+import { Mic } from 'lucide-react';
 import { Avatar } from '../../../components/ui/Avatar';
 import { Modal } from '../../../components/ui/Modal';
 import type { ChatGroup, ChatMessage } from '../../../services/http/chatApi';
@@ -35,6 +36,19 @@ export const MessageInfoModal: React.FC<{ message: ChatMessage | null; group: Ch
         <p className="rounded-[var(--tm-radius-sm)] bg-[var(--tm-card-muted)] p-3.5 text-[13px] text-[var(--tm-ink-soft)]">
           Sent {when(message.created_at)}
         </p>
+        {message.type === 'voice' && (
+          <section>
+            <h3 className="flex items-center gap-1.5 text-[12.5px] font-extrabold uppercase tracking-wide text-[var(--tm-ink-muted)]">
+              <Mic className="h-3.5 w-3.5 text-sky-500" /> Played by
+            </h3>
+            <ul className="divide-y divide-[var(--tm-border)]">
+              {(message.played_by ?? []).length === 0 && <li className="py-2 text-[13px] text-[var(--tm-ink-muted)]">No one yet</li>}
+              {(message.played_by ?? []).map((r) => (
+                <Row key={r.user_id} id={r.user_id} at={r.at} />
+              ))}
+            </ul>
+          </section>
+        )}
         <section>
           <h3 className="flex items-center gap-1.5 text-[12.5px] font-extrabold uppercase tracking-wide text-[var(--tm-ink-muted)]">
             <Ticks status="seen" /> Seen by

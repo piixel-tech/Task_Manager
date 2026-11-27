@@ -18,12 +18,18 @@ export interface Review {
   round: number;
   submitted_by: UserBrief | null;
   approver: UserBrief | null;
+  /** HTML from the rich editor when `note_html`, otherwise plain text. */
   note: string;
+  note_html?: boolean;
   files: Asset[];
   decision: ReviewDecision;
   /** Completed directly by a head/admin, nobody reviewed it. */
   no_review?: boolean;
+  /** The reviewer's feedback: HTML when `comments_html`. */
   comments: string | null;
+  comments_html?: boolean;
+  /** Files and links the reviewer attached to the feedback. */
+  comment_files?: Asset[];
   decided_by: UserBrief | null;
   decided_at: string | null;
   created_at: string;
@@ -34,7 +40,9 @@ export interface Review {
 }
 
 export interface SubmitInput {
+  /** HTML from the rich editor. */
   note: string;
+  note_html?: boolean;
   approver_id?: string;
   /** 'done' completes the task without review (heads and admins only). */
   mode?: 'review' | 'done';
@@ -75,6 +83,7 @@ export const reviewApi = {
   clearFinished: (scope: ReviewScope) => changed(call<{ cleared: number }>(() => api.post('/reviews/clear', { scope }), 'Could not clear your list')),
   approve: (id: string, comments?: string) =>
     changed(call<Review>(() => api.post(`/reviews/${id}/approve`, { comments: comments || null }), 'Could not approve the task')),
-  requestChanges: (id: string, comments: string) =>
-    changed(call<Review>(() => api.post(`/reviews/${id}/request-changes`, { comments }), 'Could not request changes'))
+  /** `comments` is the rich editor's HTML; `fileIds` are files or links attached to the feedback. */
+  requestChanges: (id: string, comments: string, fileIds: string[] = []) =>
+    changed(call<Review>(() => api.post(`/reviews/${id}/request-changes`, { comments, comments_html: true, file_ids: fileIds }), 'Could not request changes'))
 };

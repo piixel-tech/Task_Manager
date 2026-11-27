@@ -19,7 +19,8 @@ def _text(value: str | None) -> str | None:
 
 
 class ReviewSubmit(BaseModel):
-    note: str  # required: say what was done
+    note: str  # required: say what was done (HTML from the rich editor when note_html)
+    note_html: bool = False
     approver_id: PydanticObjectId | None = None  # required unless mode == "done"
     mode: Literal["review", "done"] = "review"
     file_ids: list[PydanticObjectId] = Field(default_factory=list, max_length=MAX_FILES)
@@ -43,7 +44,9 @@ class ApproveBody(BaseModel):
 
 
 class ChangesBody(BaseModel):
-    comments: str  # required: the employee needs to know what to fix
+    comments: str  # required: the employee needs to know what to fix (HTML from the rich editor when comments_html)
+    comments_html: bool = False
+    file_ids: list[PydanticObjectId] = Field(default_factory=list, max_length=MAX_FILES)
 
     @field_validator("comments")
     @classmethod
@@ -65,10 +68,13 @@ class ReviewOut(BaseModel):
     submitted_by: UserBrief | None
     approver: UserBrief | None
     note: str
+    note_html: bool = False
     files: list[FileOut]
     decision: ReviewDecision
     no_review: bool = False
     comments: str | None
+    comments_html: bool = False
+    comment_files: list[FileOut] = Field(default_factory=list)
     decided_by: UserBrief | None
     decided_at: datetime | None
     created_at: datetime

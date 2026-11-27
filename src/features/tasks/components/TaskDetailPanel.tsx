@@ -3,7 +3,9 @@ import { differenceInCalendarDays, parseISO } from 'date-fns';
 import { AlertCircle, ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, Check, Folder, Pause, Play, Send } from 'lucide-react';
 import { Avatar } from '../../../components/ui/Avatar';
 import { PersonLink } from '../../../components/ui/PersonLink';
-import type { ApiPriority, ApiTask, ApiTaskStatus } from '../../../services/http/taskApi';
+import type { ApiPriority, ApiTask, ApiTaskStatus, Asset } from '../../../services/http/taskApi';
+import { RichBody } from '../../reviews/components/RichBody';
+import { SubmissionFiles } from '../../reviews/components/ReviewRounds';
 import { formatDate } from '../../../utils/time';
 import { formatDuration } from '../../../utils/format';
 import { isOverdue, StatusDot } from './TaskMeta';
@@ -74,6 +76,9 @@ export const TaskDetailPanel: React.FC<{
   meId?: string;
   /** Shown in a box above the facts (the reviewer's comments on a task sent back). */
   requestedChanges?: string | null;
+  /** The requested changes are HTML from the rich editor, and the files or links the reviewer attached to them. */
+  requestedHtml?: boolean;
+  requestedFiles?: Asset[];
   busy: boolean;
   /** Seconds the running timer has added since the task was loaded (used when `since` is not given). */
   tick?: number;
@@ -82,7 +87,7 @@ export const TaskDetailPanel: React.FC<{
   onToggleTimer: () => void;
   onSubmit: () => void;
   onOpen: () => void;
-}> = ({ task, meId, requestedChanges, busy, tick = 0, since, onToggleTimer, onSubmit, onOpen }) => {
+}> = ({ task, meId, requestedChanges, requestedHtml, requestedFiles, busy, tick = 0, since, onToggleTimer, onSubmit, onOpen }) => {
   const late = isOverdue(task);
   const lateDays = late && task.due_date ? differenceInCalendarDays(new Date(), parseISO(task.due_date)) : 0;
   const prio = PRIORITY_LOOK[task.priority];
@@ -199,7 +204,12 @@ export const TaskDetailPanel: React.FC<{
       {requestedChanges !== undefined && requestedChanges !== null && (
         <section className="mt-3 rounded-2xl border border-[var(--tp-card-border)] bg-[var(--tp-card)] p-3.5">
           <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--tp-muted)]">Requested changes</h3>
-          <p className="whitespace-pre-wrap text-[13px] font-medium">{requestedChanges}</p>
+          <RichBody text={requestedChanges} html={requestedHtml} className="text-[13px] font-medium" />
+          {requestedFiles && requestedFiles.length > 0 && (
+            <div className="mt-2">
+              <SubmissionFiles files={requestedFiles} />
+            </div>
+          )}
         </section>
       )}
 

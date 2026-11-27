@@ -60,6 +60,8 @@ class UserSettings(BaseModel):
     hints: bool = True
     tour: str | None = Field(default=None, max_length=40)
     greeting: GreetingPrefs = GreetingPrefs()
+    # Celebration bursts already played ("tm.celebrate.<user>.<day>.own"), newest last. Kept on the account so another device or a new login does not replay them. Written only by POST /me/celebrated.
+    celebrated: list[str] = Field(default_factory=list, max_length=30)
 
     @field_validator("palette")
     @classmethod

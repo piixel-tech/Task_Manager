@@ -197,8 +197,8 @@ def can(
         return client and user.id in (getattr(subfolder, "client_ids", None) or [])
     if action == "chat.pin":  # pin or unpin a message: the team members of the group (clients read pins)
         return staff and member
-    if action == "chat.manage":  # rename, link a subfolder, remove people, delete: the creator
-        return staff and member and creator_id == user.id
+    if action == "chat.manage":  # rename, icon, description, admins, remove people, delete: the group's admins (the creator, on older groups)
+        return staff and member and not getattr(subfolder, "direct", False) and user.id in (getattr(subfolder, "admin_ids", None) or [creator_id])
     if action == "chat.link":  # link a group to a subfolder you can work in (pass the subfolder)
         return admin or worker
 

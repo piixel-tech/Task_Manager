@@ -38,7 +38,7 @@ export const StartMeetButton: React.FC<{ groupId: string }> = ({ groupId }) => {
     });
 
   return (
-    <Button variant="ghost" size="sm" aria-label="Start Google Meet" title="Start Google Meet" onClick={start}>
+    <Button variant="ghost" size="sm" className="tc-ico" aria-label="Start Google Meet" title="Start Google Meet" onClick={start}>
       <Video className="h-5 w-5" />
     </Button>
   );

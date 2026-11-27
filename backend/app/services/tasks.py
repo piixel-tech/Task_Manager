@@ -266,7 +266,7 @@ async def delete_tasks(tasks: list[Task]) -> None:
     ids = [t.id for t in tasks]
     await TimeLog.find({"task_id": {"$in": ids}}).delete()
     reviews = await TaskReview.find({"task_id": {"$in": ids}}).to_list()
-    for f in await File.find({"_id": {"$in": unique(x for r in reviews for x in r.file_ids)}}).to_list():
+    for f in await File.find({"_id": {"$in": unique(x for r in reviews for x in [*r.file_ids, *r.comment_file_ids])}}).to_list():
         if f.storage_key:
             await storage.delete(f.storage_key)
         await f.delete()

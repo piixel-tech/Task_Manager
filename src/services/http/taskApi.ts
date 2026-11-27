@@ -1,4 +1,5 @@
-import { api, getErrorMessage } from '../api';
+import axios from 'axios';
+import { api, getErrorMessage, NetworkError } from '../api';
 import { runJob } from '../jobs';
 import { usePreviewStore } from '../../store/usePreviewStore';
 import type { UserBrief } from './projectApi';
@@ -177,6 +178,7 @@ export const assetApi = {
                 ctl.finish(i);
               } catch (err) {
                 if (ctl.interrupted(err)) continue; // paused: the same file starts again after Resume
+                if (axios.isAxiosError(err) && !err.response) throw new NetworkError(getErrorMessage(err, `Could not upload ${files[i].name}`));
                 throw new Error(getErrorMessage(err, `Could not upload ${files[i].name}`));
               }
             }

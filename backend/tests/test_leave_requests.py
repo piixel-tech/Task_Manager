@@ -381,3 +381,16 @@ async def test_an_email_problem_never_breaks_the_request(client, team, monkeypat
 
     monkeypatch.setattr(mail, "send_email", boom)
     assert (await ask(client, team)).status_code == 201
+
+
+async def test_the_decision_popup_is_marked_seen_once_for_every_device(client, team):
+    req = (await ask(client, team)).json()
+    assert (await client.post(f"/leave-requests/{req['id']}/seen", headers=team.eva.headers)).json()["decision_seen_at"] is None  # still pending
+    await client.post(f"/leave-requests/{req['id']}/approve", headers=team.ada.headers)
+    assert (await client.get("/leave-requests/mine", headers=team.eva.headers)).json()[0]["decision_seen_at"] is None
+    r = await client.post(f"/leave-requests/{req['id']}/seen", headers=team.eva.headers)
+    assert r.status_code == 200 and r.json()["decision_seen_at"]
+    first = r.json()["decision_seen_at"]
+    assert (await client.post(f"/leave-requests/{req['id']}/seen", headers=team.eva.headers)).json()["decision_seen_at"] == first
+    assert (await client.get("/leave-requests/mine", headers=team.eva.headers)).json()[0]["decision_seen_at"] == first
+    assert (await client.post(f"/leave-requests/{req['id']}/seen", headers=team.ada.headers)).status_code == 403  # admins cannot ask for leave

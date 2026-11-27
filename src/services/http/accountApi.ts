@@ -55,6 +55,8 @@ export interface UserSettings {
   hints: boolean;
   /** The first-login tour this person has finished ("employee-1", "admin-1"), so it is shown once. */
   tour: string | null;
+  /** Celebration bursts already played (kept on the account so no device replays them). */
+  celebrated?: string[];
   /** Dashboard greeting personalisation. */
   greeting: GreetingPrefs;
 }
@@ -100,6 +102,7 @@ async function call<T>(fn: () => Promise<{ data: T }>, fallback: string): Promis
 
 export const accountApi = {
   updateProfile: (input: ProfileInput) => call<unknown>(() => api.patch('/me/profile', input), 'Could not save your profile'),
+  markCelebrated: (key: string) => call<UserSettings>(() => api.post('/me/celebrated', { key }), 'Could not save that'),
   saveSettings: (settings: UserSettings) => call<UserSettings>(() => api.put('/me/settings', settings), 'Could not save your settings'),
   changePassword: async (current_password: string, new_password: string): Promise<void> => {
     try {

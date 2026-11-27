@@ -105,7 +105,10 @@ nothing fails. The frontend gets the right client ID and API key from `GET /api/
 is never sent). All companies share the one `GOOGLE_REDIRECT_URI`, so register it in each company's Google Cloud project.
 
 Keep `INTEGRATIONS_FERNET_KEY` safe and backed up: if it is lost, stored tokens can't be read and everyone has to reconnect.
-To rotate it, put the new key first and keep the old one after a comma (`NEW,OLD`); new tokens use the first key, old ones still decrypt.
+`INTEGRATIONS_FERNET_KEY` is the primary: the only key that encrypts. `INTEGRATIONS_FERNET_KEY_2` (optional) is also accepted for decrypting, so
+to rotate, put the new key in `INTEGRATIONS_FERNET_KEY` and the old one in `INTEGRATIONS_FERNET_KEY_2`. Tokens locked with either key work, and
+those under the second key are re-encrypted with the primary at startup. The startup log and Settings > Email (admin) show each key's
+fingerprint (never the key). The app never generates keys.
 Never commit `.env`.
 
 ### Google Cloud setup (once)

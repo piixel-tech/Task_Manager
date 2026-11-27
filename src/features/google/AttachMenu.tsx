@@ -29,6 +29,8 @@ interface Props {
   label?: string;
   /** Offer "Paste link" (a plain web link saved as an attachment). Defaults to on wherever uploads are offered. */
   links?: boolean;
+  /** Offer "Poll" (chats only). */
+  onPoll?: () => void;
 }
 
 type NewKind = 'document' | 'spreadsheet';
@@ -38,7 +40,7 @@ type NewKind = 'document' | 'spreadsheet';
  * Upload from device, Google Drive, Google Doc, Google Sheet, and Create new Doc / Sheet. Admins, employees and clients get
  * the same component; clients have no Google connection, so for them it is just the upload.
  */
-export const AttachMenu: React.FC<Props> = ({ onUpload, onAdded, variant = 'button', direction = 'down', disabled, busy, label = 'Attach', links }) => {
+export const AttachMenu: React.FC<Props> = ({ onUpload, onAdded, variant = 'button', direction = 'down', disabled, busy, label = 'Attach', links, onPoll }) => {
   const { reduced } = useMotionPrefs();
   const role = useAuthStore((s) => s.user?.role);
   const google = role !== 'client';
@@ -148,7 +150,7 @@ export const AttachMenu: React.FC<Props> = ({ onUpload, onAdded, variant = 'butt
   };
 
   // Nothing but an upload to offer: skip the menu and open the file chooser directly.
-  const uploadOnly = !!onUpload && !showLinks && !google;
+  const uploadOnly = !!onUpload && !showLinks && !google && !onPoll;
 
   const addLink = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -260,6 +262,12 @@ export const AttachMenu: React.FC<Props> = ({ onUpload, onAdded, variant = 'butt
                       {onUpload && <TopTile icon={<Upload className="h-5 w-5" />} label="Upload" onClick={choose(() => input.current?.click())} />}
                       {showLinks && <TopTile icon={<Link2 className="h-5 w-5" />} label="Paste link" onClick={() => setView('link')} />}
                     </div>
+                  )}
+                  {onPoll && (
+                    <>
+                      <SectionLabel>Ask the group</SectionLabel>
+                      <MenuRow label="Poll" onClick={choose(onPoll)} />
+                    </>
                   )}
                   {google && (
                     <>

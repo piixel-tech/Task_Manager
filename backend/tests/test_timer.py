@@ -238,3 +238,23 @@ async def test_only_admins_can_list_active_timers(client, team):
     assert (await client.get("/timer/active")).status_code == 401
     for who in (team.mia, team.hana):
         assert (await client.get("/timer/active", headers=who.headers)).status_code == 403
+
+
+async def test_task_timer_events_reach_the_people_on_the_task(client, team, monkeypatch):
+    sent = []
+
+    async def record(user_ids, event, data):
+        sent.append((set(user_ids), event, data))
+
+    monkeypatch.setattr("app.services.timer.manager.send_to_users", record)
+    t = await make_task(client, team, title="Live")
+    task = await Task.get(t["id"])
+    await start(client, team.mia, t)
+    ev = [s for s in sent if s[1] == "task_timer"]
+    assert len(ev) == 1 and ev[0][2]["task_id"] == t["id"] and ev[0][2]["running"] is True and ev[0][2]["user"]["id"] == str(team.mia.user.id)
+    assert {task.created_by, task.assignee_id, team.admin.user.id} <= ev[0][0]
+
+    sent.clear()
+    await client.post("/timer/pause", headers=team.mia.headers)
+    ev = [s for s in sent if s[1] == "task_timer"]
+    assert len(ev) == 1 and ev[0][2]["running"] is False and ev[0][2]["started_at"] is None

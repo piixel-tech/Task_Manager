@@ -795,3 +795,51 @@ async def test_webhook_triggers_an_incremental_sync_and_checks_the_token(client,
 
     ghost = "0" * 32
     assert (await client.post("/integrations/google/webhook", headers={"X-Goog-Channel-ID": ghost, "X-Goog-Channel-Token": channel_token(ghost), "X-Goog-Resource-State": "exists"})).status_code == 404
+
+
+# --- Two Fernet keys ----------------------------------------------------------------------------------------------------------
+def test_tokens_locked_with_either_key_decrypt_and_new_ones_use_the_primary(monkeypatch):
+    from cryptography.fernet import Fernet
+
+    from app.core.config import settings
+    from app.integrations import crypto
+
+    old, new = Fernet.generate_key().decode(), Fernet.generate_key().decode()
+    locked_old = Fernet(old.encode()).encrypt(b"secret").decode()
+    monkeypatch.setattr(settings, "INTEGRATIONS_FERNET_KEY", new)
+    monkeypatch.setattr(settings, "INTEGRATIONS_FERNET_KEY_2", old)
+    assert crypto.decrypt_checked(locked_old) == ("secret", True)  # opened with the second key: should be moved
+    fresh = crypto.encrypt("again")
+    assert Fernet(new.encode()).decrypt(fresh.encode()) == b"again"  # new tokens always use the primary
+    assert crypto.decrypt_checked(fresh) == ("again", False)
+    infos = {k.role: k for k in crypto.key_infos()}
+    assert infos["primary"].fingerprint == crypto.fingerprint(new) and infos["secondary"].state == "ok"
+    assert new not in repr(infos) and old not in repr(infos)  # only fingerprints
+
+    monkeypatch.setattr(settings, "INTEGRATIONS_FERNET_KEY_2", "")
+    assert crypto.key_infos()[1].state == "missing"
+    try:
+        crypto.decrypt(locked_old)
+        raise AssertionError("should not decrypt without the second key")
+    except crypto.CryptoError:
+        pass
+    monkeypatch.setattr(settings, "INTEGRATIONS_FERNET_KEY_2", "not-a-key")
+    assert crypto.key_infos()[1].state == "invalid" and crypto.key_is_valid()  # a broken extra key does not stop the primary
+
+
+async def test_stored_tokens_move_to_the_primary_key_automatically(monkeypatch):
+    from cryptography.fernet import Fernet
+    from beanie import PydanticObjectId
+
+    from app.core.config import settings
+    from app.integrations import crypto, rotation
+    from app.models import EmailSender
+
+    old, new = Fernet.generate_key().decode(), Fernet.generate_key().decode()
+    sender = await EmailSender(address="a@b.c", refresh_token=Fernet(old.encode()).encrypt(b"r1").decode(), connected_by=PydanticObjectId()).insert()
+    monkeypatch.setattr(settings, "INTEGRATIONS_FERNET_KEY", new)
+    monkeypatch.setattr(settings, "INTEGRATIONS_FERNET_KEY_2", old)
+    assert await rotation.reencrypt_with_primary() >= 1
+    stored = (await EmailSender.get(sender.id)).refresh_token
+    assert Fernet(new.encode()).decrypt(stored.encode()) == b"r1"
+    assert await rotation.reencrypt_with_primary() == 0  # nothing left to move

@@ -37,6 +37,8 @@ export interface RichEditorProps {
   /** Controls at the left and right of the bottom row (attach, voice note, send...). */
   leading?: React.ReactNode;
   trailing?: React.ReactNode;
+  /** Chat variant: more controls inside the rounded box, at its right (photo picker, voice note). */
+  inside?: React.ReactNode;
   /** Tallest the writing area grows before it scrolls. */
   maxHeightClass?: string;
   label?: string;
@@ -135,7 +137,7 @@ function mentionPopup() {
  * emoji and @mentions. It produces HTML; the server cleans it again before storing, and RichText shows it safely.
  */
 export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function RichEditor(
-  { initialHtml = '', placeholder = 'Type a message', people, onChange, onSubmit, autoFocus, disabled, leading, trailing, maxHeightClass = 'max-h-40', label = 'Message', variant = 'default' },
+  { initialHtml = '', placeholder = 'Type a message', people, onChange, onSubmit, autoFocus, disabled, leading, trailing, inside, maxHeightClass = 'max-h-40', label = 'Message', variant = 'default' },
   ref
 ) {
   const peopleRef = useRef(people);
@@ -150,7 +152,7 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
-  const [formatOpen, setFormatOpen] = useState(true);
+  const [formatOpen, setFormatOpen] = useState(false);
 
   const editor = useEditor({
     content: initialHtml,
@@ -387,9 +389,23 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
           </div>
         )}
         <div className="flex items-end gap-2">
-          <div className="flex shrink-0 items-center gap-0.5 pb-0.5">{leading}</div>
-          <div className="flex min-w-0 flex-1 items-end gap-1 rounded-[var(--tm-radius-xl)] bg-[var(--tc-other-bg)] py-1 pl-4 pr-1.5">
-            <div className={`${maxHeightClass} min-w-0 flex-1 cursor-text overflow-y-auto py-1.5`} onClick={() => editor.commands.focus()}>
+          <div className="tc-glass-pill flex min-w-0 flex-1 items-end gap-1 rounded-[26px] py-1 pl-2 pr-1.5 max-md:flex-wrap max-md:justify-end">
+            <button
+              type="button"
+              title="Emoji"
+              aria-label="Emoji"
+              aria-expanded={emojiOpen}
+              disabled={disabled}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setEmojiOpen((o) => !o);
+                setLinkOpen(false);
+              }}
+              className={`${small} mb-px max-md:hidden`}
+            >
+              <Smile className="h-[18px] w-[18px]" />
+            </button>
+            <div className={`${maxHeightClass} min-w-0 flex-1 cursor-text overflow-y-auto py-1.5 max-md:order-first max-md:basis-full max-md:pl-2`} onClick={() => editor.commands.focus()}>
               <EditorContent editor={editor} />
             </div>
             <button
@@ -404,21 +420,8 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
             >
               Aa
             </button>
-            <button
-              type="button"
-              title="Emoji"
-              aria-label="Emoji"
-              aria-expanded={emojiOpen}
-              disabled={disabled}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                setEmojiOpen((o) => !o);
-                setLinkOpen(false);
-              }}
-              className={`${small} max-md:hidden`}
-            >
-              <Smile className="h-[18px] w-[18px]" />
-            </button>
+            <div className="flex shrink-0 items-center gap-0.5">{leading}</div>
+            {inside}
           </div>
           <div className="flex shrink-0 items-center gap-1 pb-0.5">{trailing}</div>
         </div>

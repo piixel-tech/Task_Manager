@@ -13,7 +13,7 @@ from app.models import File, Session, User
 from app.schemas.user import UserOut
 from app.services.celebrations import apply_dates
 from app.services.notify import is_muted
-from app.services.prefs import UserSettings
+from app.services.prefs import UserSettings, settings_of
 from app.services.themes import CUSTOM_PALETTE
 
 router = APIRouter(prefix="/me", tags=["me"])
@@ -112,9 +112,25 @@ async def save_settings(body: UserSettings, user: User = Depends(get_current_use
 
         if not await can_use(user, body.palette.split(":", 1)[1]):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "That theme isn't available to you")
+    body.celebrated = settings_of(user).celebrated  # not the client's copy: it only changes through /me/celebrated
     user.settings = body.model_dump()
     await user.save()
     return body
+
+
+class CelebratedBody(BaseModel):
+    key: str = Field(min_length=1, max_length=80)
+
+
+@router.post("/celebrated", response_model=UserSettings)
+async def mark_celebrated(body: CelebratedBody, user: User = Depends(get_current_user)) -> UserSettings:
+    """A one-time celebration burst was shown: remember it on the account (any device) so it is not played again."""
+    current = settings_of(user)
+    if body.key not in current.celebrated:
+        current.celebrated = [*current.celebrated, body.key][-30:]
+        user.settings = current.model_dump()
+        await user.save()
+    return current
 
 
 @router.post("/password", status_code=status.HTTP_204_NO_CONTENT)

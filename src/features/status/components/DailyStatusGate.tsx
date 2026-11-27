@@ -44,7 +44,10 @@ export const DailyStatusGate: React.FC = () => {
   useEffect(() => {
     if (!isStaff) return;
     loadMine();
-    const off = socket.on('daily_status', () => loadOverview());
+    const off = socket.on('daily_status', (e: { user_id?: string }) => {
+      loadOverview();
+      if (e?.user_id === useAuthStore.getState().user?.id) loadMine(); // an admin corrected my day: show it at once
+    });
     return () => {
       off();
       reset();
@@ -64,6 +67,17 @@ export const DailyStatusGate: React.FC = () => {
   // Admins don't set a daily status, so they are never asked.
   const needsAnswer = user?.role === 'employee' && mineLoaded && today?.status === null && !skipped && !offToday;
   const open = needsAnswer || (editing && user?.role !== 'admin');
+
+  // The "Set my status" link in the reminder email and notification (?status=open) opens the picker, even after "Skip for now".
+  useEffect(() => {
+    if (!mineLoaded || user?.role !== 'employee') return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('status') !== 'open') return;
+    url.searchParams.delete('status');
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    setSkipped(false);
+    if (today?.status !== null) useDailyStatusStore.getState().openEditor();
+  }, [mineLoaded, user?.role, today?.status]);
 
   // Start from the current answer each time the popup opens.
   useEffect(() => {
@@ -91,6 +105,7 @@ export const DailyStatusGate: React.FC = () => {
       await setMine(choice, choice === 'half_day' ? half : undefined);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save your status');
+      void loadMine(); // it may have been submitted from another tab: the lock shows
     } finally {
       setSaving(false);
     }

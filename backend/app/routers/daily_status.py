@@ -12,13 +12,13 @@ from app.models import User, Workspace
 from app.models.daily_status import DailyStatus, StatusEdit
 from app.models.leave_request import LeaveRequest
 from app.models.project import Subfolder
-from app.schemas.calendar import MyToday, PresentSlot, Restriction, StatusEditBody, StatusEditOut, StatusOut, StatusSet, TodayRow, slot_minutes
+from app.schemas.calendar import AuditRow, MyToday, PresentSlot, Restriction, StatusEditBody, StatusEditOut, StatusOut, StatusSet, TodayRow, slot_minutes
 from app.services import attendance as att
 from app.services.attendance_summary import MonthSummary, month_summary, render_month_pdf
 from app.services.notify import notify
 from app.services.storage import Storage, get_storage
 from app.services.workspace import get_workspace
-from app.services.projects import client_team_ids, load_users
+from app.services.projects import client_team_ids, load_users, unique
 from app.services.ws_manager import manager
 
 router = APIRouter(prefix="/daily-status", tags=["daily-status"])
@@ -78,6 +78,15 @@ async def status_outs(records: list[DailyStatus], viewer: User) -> list[StatusOu
     return out
 
 
+LOCKED_MESSAGE = "Your attendance has already been submitted. Please contact your administrator if you need to make any changes."
+
+
+def is_locked(record: DailyStatus | None) -> bool:
+    """Once the day's attendance has been submitted (by the person, or corrected by an admin) the person can't change it any more.
+    Only the Absent a day starts with, before anything is chosen, is still open."""
+    return record is not None and not att.is_default_absent(record)
+
+
 WHY = {"wfh": "work from home", "half_day": "a half day", "leave": "leave"}
 
 
@@ -126,6 +135,7 @@ async def my_today(user: User = Depends(get_current_user)) -> MyToday:
     if record is not None and att.is_default_absent(record):  # Absent by default = nothing chosen yet, so the popup still asks
         return MyToday(date=today, status=None, restriction=await restriction_for(user.id, today, None))
     return MyToday(
+        locked=is_locked(record),
         date=today, status=record.status if record else None, set_at=record.set_at if record else None, half=record.half if record else None,
         present_from=record.present_from if record else None, present_to=record.present_to if record else None,
         present_minutes=record.present_minutes if record else 0, restriction=await restriction_for(user.id, today, record),
@@ -140,6 +150,8 @@ async def set_today(body: StatusSet, user: User = Depends(get_current_user)) -> 
     today = today_local().isoformat()
     now = datetime.now(timezone.utc)
     record = await DailyStatus.find_one(DailyStatus.user_id == user.id, DailyStatus.date == today)
+    if is_locked(record):  # submitted already: no edit, update or second submission (the buttons are only a courtesy)
+        raise HTTPException(status.HTTP_409_CONFLICT, LOCKED_MESSAGE)
     if record is not None and att.is_default_absent(record):
         record.first_set_at = now  # the day started Absent: this is the login
     if body.status == "present":  # the whole day Present never overwrites WFH / leave / half day
@@ -150,8 +162,8 @@ async def set_today(body: StatusSet, user: User = Depends(get_current_user)) -> 
         record = DailyStatus(user_id=user.id, date=today, status=body.status, first_set_at=now)
         try:
             await record.insert()
-        except DuplicateKeyError:  # two tabs answered the popup at once
-            record = await DailyStatus.find_one(DailyStatus.user_id == user.id, DailyStatus.date == today)
+        except DuplicateKeyError:  # two tabs answered the popup at once: the first answer stands
+            raise HTTPException(status.HTTP_409_CONFLICT, LOCKED_MESSAGE)
     half = None
     if body.status == "half_day":
         half = body.half or ("second" if now.astimezone(tz()).hour >= AFTER_LUNCH_HOUR else "first")
@@ -183,6 +195,8 @@ async def mark_present_slot(body: PresentSlot, user: User = Depends(get_current_
     today = today_local().isoformat()
     now = datetime.now(timezone.utc)
     record = await DailyStatus.find_one(DailyStatus.user_id == user.id, DailyStatus.date == today)
+    if is_locked(record):
+        raise HTTPException(status.HTTP_409_CONFLICT, LOCKED_MESSAGE)
     rule = await restriction_for(user.id, today, record)
     default_absent = record is not None and att.is_default_absent(record)
     if rule is None:
@@ -199,7 +213,7 @@ async def mark_present_slot(body: PresentSlot, user: User = Depends(get_current_
             try:
                 await record.insert()
             except DuplicateKeyError:
-                record = await DailyStatus.find_one(DailyStatus.user_id == user.id, DailyStatus.date == today)
+                raise HTTPException(status.HTTP_409_CONFLICT, LOCKED_MESSAGE)
     record.present_from, record.present_to = body.from_time, body.to_time
     record.present_minutes = slot_minutes(body.from_time, body.to_time)
     record.set_at = now
@@ -223,6 +237,8 @@ async def edit_day(user_id: PydanticObjectId, day: str, body: StatusEditBody, ad
     now = datetime.now(timezone.utc)
     record = await DailyStatus.find_one(DailyStatus.user_id == user_id, DailyStatus.date == when)
     created = record is None
+    if is_locked(record) and not body.note:  # a correction of a submitted day is kept in the audit history with its reason
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Give a reason for correcting a submitted day")
     before_login = None if created else _login_of(record)  # an auto-made Absent day has no login to keep
     if body.login_time:
         hh, mm = int(body.login_time[:2]), int(body.login_time[3:])
@@ -266,6 +282,30 @@ async def edit_day(user_id: PydanticObjectId, day: str, body: StatusEditBody, ad
             link="/app/calendar", actor_id=admin.id,
         )
     return (await status_outs([record], admin))[0]
+
+
+@router.get("/audit", response_model=list[AuditRow])
+async def correction_history(
+    user_id: PydanticObjectId | None = Query(None),
+    month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$", description="YYYY-MM"),
+    admin: User = Depends(get_current_user),
+) -> list[AuditRow]:
+    """Admin: every correction made to a submitted day (newest first): who, when, from what to what, and why."""
+    require(admin, "status.edit")
+    query: dict = {"edits.0": {"$exists": True}}
+    if user_id:
+        query["user_id"] = user_id
+    if month:
+        query["date"] = {"$regex": f"^{month}-"}
+    records = await DailyStatus.find(query).to_list()
+    people = await load_users(unique([r.user_id for r in records] + [e.by for r in records for e in r.edits]))
+    name = lambda uid: people[uid].name if uid in people else "Former member"  # noqa: E731
+    rows = [
+        AuditRow(user_id=r.user_id, user_name=name(r.user_id), date=r.date, from_status=e.from_status, to_status=e.to_status, by=e.by, by_name=name(e.by), at=as_utc(e.at), reason=e.note)
+        for r in records
+        for e in r.edits
+    ]
+    return sorted(rows, key=lambda x: x.at, reverse=True)
 
 
 @router.get("", response_model=list[TodayRow])

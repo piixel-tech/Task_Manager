@@ -5,6 +5,7 @@ import { Button } from '../../../components/ui/Button';
 import { SkeletonRows } from '../../../components/ui/Skeleton';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { assetApi } from '../../../services/http/taskApi';
+import { isMedia, openChatGallery } from '../chatGallery';
 import { toast } from '../../../store/useToastStore';
 import { chatApi, type ChatMessage, type LinkItem } from '../../../services/http/chatApi';
 
@@ -71,7 +72,11 @@ export const SharedTabs: React.FC<Props> = ({ groupId, onOpenMessage }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupId, kind]);
 
-  const open = (m: ChatMessage) => m.file && assetApi.open(m.file, files.flatMap((x) => (x.file ? [x.file] : []))).catch((err) => toast.error('Could not open the file', err.message));
+  // The Media tab opens the chat's whole gallery on the one you picked; Docs open the file by itself.
+  const open = (m: ChatMessage) =>
+    kind === 'media' && m.file && !m.file.drive && isMedia(m.file)
+      ? void openChatGallery(groupId, m.file)
+      : m.file && assetApi.open(m.file, files.flatMap((x) => (x.file ? [x.file] : []))).catch((err) => toast.error('Could not open the file', err.message));
   const empty = !loading && !error && (kind === 'links' ? links.length === 0 : files.length === 0);
 
   return (

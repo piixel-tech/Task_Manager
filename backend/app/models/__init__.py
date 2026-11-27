@@ -21,6 +21,7 @@ from app.models.push_subscription import PushSubscription
 from app.models.session import Session
 from app.models.requirement import Requirement
 from app.models.review import TaskReview
+from app.models.status_reminder import StatusReminderSent
 from app.models.task import Task, TimeLog
 from app.models.trash import TrashItem
 from app.models.user import User
@@ -57,6 +58,7 @@ __all__ = [
     "Subfolder",
     "Task",
     "TaskActivity",
+    "StatusReminderSent",
     "TaskReview",
     "TimeLog",
     "TrashItem",

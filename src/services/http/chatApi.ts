@@ -1,8 +1,9 @@
-import { api, getErrorMessage } from '../api';
+import axios from 'axios';
+import { api, getErrorMessage, NetworkError } from '../api';
 import type { UserBrief } from './projectApi';
 import type { Asset } from './taskApi';
 
-export type MessageType = 'text' | 'file' | 'image' | 'voice' | 'approval';
+export type MessageType = 'text' | 'file' | 'image' | 'voice' | 'approval' | 'system' | 'poll';
 export type MessageStatus = 'sent' | 'delivered' | 'seen';
 
 export interface Receipt {
@@ -61,6 +62,10 @@ export interface ChatMessage {
   mentions: string[];
   links: string[];
   file: Asset | null;
+  /** Two or more pictures sent as one message (`file` is the first of them), each with its own caption. */
+  album?: { file: Asset; caption: string }[];
+  /** Polls: the question, the options and who chose each. */
+  poll?: { question: string; multiple: boolean; options: { id: string; text: string; voter_ids: string[] }[] } | null;
   /** Voice notes: seconds. */
   duration: number | null;
   reply: { id: string; sender: UserBrief | null; type: MessageType; preview: string; deleted: boolean } | null;
@@ -73,9 +78,17 @@ export interface ChatMessage {
   reactions: { emoji: string; user_ids: string[] }[];
   delivered_to: Receipt[];
   seen_by: Receipt[];
+  /** Voice notes: who has played it (never the sender). */
+  played_by?: Receipt[];
   status: MessageStatus;
   /** Deleted for everyone. */
   deleted: boolean;
+  /** The sender changed the text (possible for 15 minutes). */
+  edited_at?: string | null;
+  /** Echoed back to the sender: matches the message to the one waiting in the outbox. */
+  client_id?: string | null;
+  /** Only on a message of mine that the server has not accepted yet (never from the API). */
+  local?: { state: 'sending' | 'failed'; error?: string };
   created_at: string;
 }
 
@@ -86,6 +99,18 @@ export interface ChatGroup {
   /** User id -> when they joined. */
   joined_at: Record<string, string>;
   created_by: string;
+  /** A one-to-one chat: `name` is the other person's name, and there are no group settings. */
+  direct?: boolean;
+  /** What the group is for (admins edit it). */
+  description?: string;
+  /** The group's photo; without one the initials show. */
+  icon?: Asset | null;
+  /** Who runs the group (the creator at first). */
+  admin_ids?: string[];
+  /** I am one of them. */
+  is_admin?: boolean;
+  /** My choice for this group: every message, or only @mentions and approvals. */
+  notify_mode?: 'all' | 'mentions';
   subfolder: { id: string; name: string; project_id: string } | null;
   last_message: { preview: string; sender: UserBrief | null; at: string; mine: boolean } | null;
   unread_count: number;
@@ -97,7 +122,29 @@ export interface ChatGroup {
   can_pin: boolean;
   /** Newest pin first. */
   pinned_ids: string[];
+  /** I pinned this chat to the top of my list. */
+  pinned?: boolean;
+  /** I archived this chat (it returns when a new message arrives, unless it is muted). */
+  archived?: boolean;
+  /** I marked it unread by hand: a dot until I open it. */
+  marked_unread?: boolean;
+  /** Member id -> online now / when last seen. */
+  presence?: Record<string, { online: boolean; last_seen: string | null }>;
   created_at: string;
+}
+
+/** One photo or video of a chat's gallery (an album contributes each of its pictures). */
+export interface GalleryItem {
+  message_id: string;
+  file: Asset;
+  caption: string;
+}
+
+/** A starred message with the chat it is in (the Starred page). */
+export interface StarredItem {
+  group_id: string;
+  group_name: string;
+  message: ChatMessage;
 }
 
 export interface MessagePage {
@@ -163,16 +210,21 @@ export interface SendInput {
   type?: MessageType;
   body?: string;
   file_id?: string;
+  /** 2 to 10 pictures as one message (type "image"). */
+  album?: { file_id: string; caption?: string }[];
   duration?: number;
   reply_to?: string;
   /** `body` is HTML from the rich editor. */
   html?: boolean;
+  /** Made by this app for each send: the server never posts the same one twice. */
+  client_id?: string;
 }
 
 async function call<T>(fn: () => Promise<{ data: T }>, fallback: string): Promise<T> {
   try {
     return (await fn()).data;
   } catch (err) {
+    if (axios.isAxiosError(err) && !err.response) throw new NetworkError(getErrorMessage(err, fallback));
     throw new Error(getErrorMessage(err, fallback));
   }
 }
@@ -180,10 +232,17 @@ async function call<T>(fn: () => Promise<{ data: T }>, fallback: string): Promis
 export const chatApi = {
   groups: () => call<ChatGroup[]>(() => api.get('/chat/groups'), 'Could not load your chats'),
   group: (id: string) => call<ChatGroup>(() => api.get(`/chat/groups/${id}`), 'Could not load the group'),
+  /** Open the one-to-one chat with this person (started if it does not exist yet). */
+  openDirect: (user_id: string) => call<ChatGroup>(() => api.post('/chat/direct', { user_id }), 'Could not open the chat'),
   createGroup: (name: string, member_ids: string[], subfolder_id: string | null) =>
     call<ChatGroup>(() => api.post('/chat/groups', { name, member_ids, subfolder_id }), 'Could not create the group'),
-  updateGroup: (id: string, patch: { name?: string; subfolder_id?: string | null }) =>
+  updateGroup: (id: string, patch: { name?: string; description?: string; subfolder_id?: string | null }) =>
     call<ChatGroup>(() => api.patch(`/chat/groups/${id}`, patch), 'Could not update the group'),
+  setIcon: (id: string, file_id: string) => call<ChatGroup>(() => api.put(`/chat/groups/${id}/icon`, { file_id }), 'Could not change the group photo'),
+  removeIcon: (id: string) => call<ChatGroup>(() => api.delete(`/chat/groups/${id}/icon`), 'Could not remove the group photo'),
+  makeAdmin: (id: string, userId: string) => call<ChatGroup>(() => api.put(`/chat/groups/${id}/admins/${userId}`), 'Could not make that person an admin'),
+  removeAdmin: (id: string, userId: string) => call<ChatGroup>(() => api.delete(`/chat/groups/${id}/admins/${userId}`), 'Could not remove that admin'),
+  setNotifyMode: (id: string, mode: 'all' | 'mentions') => call<ChatGroup>(() => api.put(`/chat/groups/${id}/notify`, { mode }), 'Could not change the notification setting'),
   addMembers: (id: string, user_ids: string[]) =>
     call<ChatGroup>(() => api.post(`/chat/groups/${id}/members`, { user_ids }), 'Could not add people'),
   removeMember: (id: string, userId: string) =>
@@ -195,10 +254,28 @@ export const chatApi = {
   send: (id: string, input: SendInput) =>
     call<ChatMessage>(() => api.post(`/chat/groups/${id}/messages`, input), 'Could not send the message'),
   markRead: (id: string) => call<{ unread_count: number }>(() => api.post(`/chat/groups/${id}/read`), 'Could not mark as read'),
+  createPoll: (groupId: string, input: { question: string; options: string[]; multiple: boolean }) =>
+    call<ChatMessage>(() => api.post(`/chat/groups/${groupId}/polls`, input), 'Could not send the poll'),
+  votePoll: (messageId: string, option_ids: string[]) =>
+    call<ChatMessage>(() => api.put(`/chat/messages/${messageId}/poll/vote`, { option_ids }), 'Could not save your vote'),
+  markPlayed: (messageId: string) => call<ChatMessage>(() => api.post(`/chat/messages/${messageId}/played`), 'Could not save that you listened'),
   react: (messageId: string, emoji: string) =>
     call<ChatMessage>(() => api.put(`/chat/messages/${messageId}/reactions`, { emoji }), 'Could not react'),
   deleteMessage: (messageId: string, scope: 'me' | 'everyone') =>
     call<void>(() => api.delete(`/chat/messages/${messageId}`, { params: { scope } }), 'Could not delete the message'),
+  gallery: (groupId: string) => call<GalleryItem[]>(() => api.get(`/chat/groups/${groupId}/gallery`), 'Could not load the photos'),
+  edit: (messageId: string, body: string, html: boolean) =>
+    call<ChatMessage>(() => api.patch(`/chat/messages/${messageId}`, { body, html }), 'Could not edit the message'),
+  starredMessages: () => call<StarredItem[]>(() => api.get('/chat/starred/messages'), 'Could not load starred messages'),
+  archive: (id: string) => call<ChatGroup>(() => api.put(`/chat/groups/${id}/archive`), 'Could not archive the chat'),
+  unarchive: (id: string) => call<ChatGroup>(() => api.delete(`/chat/groups/${id}/archive`), 'Could not unarchive the chat'),
+  markUnread: (id: string) => call<ChatGroup>(() => api.put(`/chat/groups/${id}/unread`), 'Could not mark the chat unread'),
+  clearUnread: (id: string) => call<ChatGroup>(() => api.delete(`/chat/groups/${id}/unread`), 'Could not mark the chat read'),
+  starred: () => call<string[]>(() => api.get('/chat/starred'), 'Could not load starred messages'),
+  star: (messageId: string) => call<void>(() => api.put(`/chat/messages/${messageId}/star`), 'Could not star the message'),
+  unstar: (messageId: string) => call<void>(() => api.delete(`/chat/messages/${messageId}/star`), 'Could not unstar the message'),
+  pinChat: (id: string) => call<ChatGroup>(() => api.put(`/chat/groups/${id}/pin-chat`), 'Could not pin the chat'),
+  unpinChat: (id: string) => call<ChatGroup>(() => api.delete(`/chat/groups/${id}/pin-chat`), 'Could not unpin the chat'),
   forward: (messageId: string, group_ids: string[]) =>
     call<ChatMessage[]>(() => api.post(`/chat/messages/${messageId}/forward`, { group_ids }), 'Could not forward the message'),
 

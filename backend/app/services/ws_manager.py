@@ -32,6 +32,9 @@ class ConnectionManager:
                 pass
             self.disconnect(user_id, ws)
 
+    def online_ids(self) -> list[PydanticObjectId]:
+        return list(self._connections)
+
     def is_online(self, user_id: PydanticObjectId) -> bool:
         return bool(self._connections.get(user_id))
 

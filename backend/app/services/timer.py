@@ -12,6 +12,7 @@ from app.models.task import OPEN_STATUSES
 from app.schemas.task import ActiveCompany, ActiveTimer, ActiveTimers, ActiveTimerTask, TimerCurrent, TimerTask
 from app.services import richtext
 from app.services.projects import brief, load_users, subfolders_of
+from app.services.task_access import participant_ids
 from app.services.ws_manager import manager
 
 log = logging.getLogger(__name__)
@@ -91,6 +92,19 @@ async def publish_change(user_id: PydanticObjectId, *, started: TimeLog | None =
             sub = await Subfolder.get(task.subfolder_id) if task else None
             if sub is None:
                 continue
+            # The task page of everyone on the task (assigner, assignee, reviewer) and every admin, wherever they are.
+            people = {*await participant_ids(task), *(a.id for a in await User.find(User.role == "admin", User.is_active == True).to_list())}  # noqa: E712
+            await manager.send_to_users(
+                people,
+                "task_timer",
+                {
+                    "task_id": str(task.id),
+                    "running": running,
+                    "started_at": as_utc(entry.started_at).isoformat() if running else None,
+                    "total_seconds": task.total_seconds,
+                    "user": brief(user).model_dump(mode="json"),
+                },
+            )
             await manager.send_to_users(
                 await viewers(sub),
                 "presence",

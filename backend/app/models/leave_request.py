@@ -27,6 +27,7 @@ class LeaveRequest(Document):
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     decided_at: datetime | None = None
     decided_by: PydanticObjectId | None = None
+    decision_seen_at: datetime | None = None  # the employee has seen the approved / rejected popup (once per decision, on any device)
     deleted_at: datetime | None = None  # soft delete: the employee removed it from their list; it stays on record
     cancelled_at: datetime | None = None  # the employee cancelled it (it stays on record, status "cancelled")
     cancelled_from: Literal["pending", "approved"] | None = None  # what it was when it was cancelled
