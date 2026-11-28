@@ -401,6 +401,7 @@ export const AdminUsersPage: React.FC = () => {
       const message = err.message || 'Something went wrong';
       if (confirm.kind === 'deactivate' || confirm.kind === 'rehire' || confirm.kind === 'sendlink' || confirm.kind === 'delete' || confirm.kind === 'resendInvite' || confirm.kind === 'cancelInvite') showToast(message);
       else setFormError(message);
+      if (confirm.kind === 'invite') fetchData(); // the invitation may have been saved even though its email failed: show it so it can be resent
     } finally {
       setBusy(false);
     }

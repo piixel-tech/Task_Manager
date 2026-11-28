@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { addMonths, eachDayOfInterval, endOfMonth, endOfWeek, format, isSameMonth, parseISO, startOfDay, startOfMonth, startOfWeek } from 'date-fns';
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { LeaveRequest } from '../../../services/http/leaveApi';
+import { useWorkspaceStore } from '../../../store/useWorkspaceStore';
 import { effectiveEnd, iso, isTaken, marksByDay, nextSelection, TYPE_LABEL, STATUS_LABEL, type Selection } from '../leaveUtils';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -30,8 +31,13 @@ const StepChip: React.FC<{ done: boolean; label: string; day: string | null; pen
 
 /** A month grid: click the first day, click the last day (or the same day again for one day), the range is highlighted. Days already asked for show as pending or approved. */
 export const LeaveCalendar: React.FC<Props> = ({ requests, value, onChange }) => {
+  const workspace = useWorkspaceStore((s) => s.workspace);
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
   const today = iso(startOfDay(new Date()));
+  // Today counts as completed once the working day (Settings > Workspace) has ended.
+  const workEnd = workspace?.work_end;
+  const now = new Date();
+  const dayOver = !!workEnd && now.getHours() * 60 + now.getMinutes() >= Number(workEnd.slice(0, 2)) * 60 + Number(workEnd.slice(3, 5));
   const marks = useMemo(() => marksByDay(requests), [requests]);
   const end = effectiveEnd(value);
 
@@ -84,8 +90,8 @@ export const LeaveCalendar: React.FC<Props> = ({ requests, value, onChange }) =>
         {days.map((d, idx) => {
           const key = iso(d);
           const col = idx % 7;
-          const weekend = col >= 5;
-          const past = key < today;
+          const weekend = workspace ? workspace.weekly_off.includes(col) : col === 6; // follows the weekly off in Settings
+          const past = key < today || (key === today && dayOver);
           const dayMarks = marks.get(key);
           const taken = isTaken(dayMarks);
           const disabled = past || taken;
@@ -97,7 +103,7 @@ export const LeaveCalendar: React.FC<Props> = ({ requests, value, onChange }) =>
           const title = dayMarks?.length
             ? dayMarks.map((m) => `${TYPE_LABEL[m.type]} (${STATUS_LABEL[m.status].toLowerCase()})`).join(', ')
             : past
-              ? 'This day has passed'
+              ? 'This day is already completed, so leave can’t be requested for it'
               : undefined;
 
           let tone = 'text-[var(--tm-ink)] hover:bg-[var(--tm-bg-sunken)]';
@@ -154,7 +160,7 @@ export const LeaveCalendar: React.FC<Props> = ({ requests, value, onChange }) =>
           <span className="h-3.5 w-3.5 rounded-full bg-[var(--tm-warning-bg)] ring-1 ring-[var(--tm-warning-ring)]" /> Pending
         </li>
         <li className="flex items-center gap-1.5">
-          <span className="h-3.5 w-3.5 rounded-full bg-[var(--tm-card-muted)] ring-1 ring-[var(--tm-border)]" /> Weekend
+          <span className="h-3.5 w-3.5 rounded-full bg-[var(--tm-card-muted)] ring-1 ring-[var(--tm-border)]" /> Weekly off
         </li>
       </ul>
     </div>

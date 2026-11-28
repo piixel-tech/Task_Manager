@@ -61,6 +61,20 @@ def apply_dates(user: User, data: dict) -> None:
         user.joined_on = clean_joined(data.pop("joined_on"), today)
 
 
+def ordinal(n: int) -> str:
+    """22 -> "22nd", 11 -> "11th", 103 -> "103rd"."""
+    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
+
+
+def age_on(birth_year: int | None, today: date) -> int | None:
+    """The age they turn on a birthday that falls on `today` (worked out every time, never stored)."""
+    if not birth_year:
+        return None
+    age = today.year - birth_year
+    return age if age > 0 else None
+
+
 def joined_on(user: User) -> str:
     """The day they joined: the date set on their profile, otherwise the day the account was made."""
     return user.joined_on or user.created_at.date().isoformat()
@@ -109,7 +123,7 @@ async def todays(today: date) -> list[dict]:
         company = companies.get(u.company_id)
         base = {"user_id": str(u.id), "name": u.name, "avatar_url": u.avatar_url, "company": company}
         if is_birthday(u.birthday, today):
-            out.append({**base, "kind": "birthday", "label": "Birthday"})
+            out.append({**base, "kind": "birthday", "label": "Birthday", "age": age_on(u.birth_year, today)})
         months = milestone_months(joined_on(u), today)
         if months:
             out.append({**base, "kind": "milestone", "months": months, "duration": milestone_duration(months), "label": milestone_label(months, company)})
@@ -135,7 +149,8 @@ def _where(c: dict) -> str:
 def _about(c: dict) -> str:
     """What everyone else is told: "Today is Kanisha's birthday" / "Kanisha completes 1 year at Piixel today"."""
     if c["kind"] == "birthday":
-        return f"Today is {_first(c['name'])}'s birthday"
+        age = c.get("age")
+        return f"Today is {_first(c['name'])}'s {ordinal(age)} Birthday" if age else f"Today is {_first(c['name'])}'s birthday"
     return f"{_first(c['name'])} completes {c['duration']} {_where(c)} today"
 
 

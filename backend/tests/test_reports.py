@@ -177,3 +177,45 @@ async def test_the_report_shows_the_half_of_a_half_day_and_an_admin_edit(client,
 
     days = [d for d in (await client.get(url(team.mia.user), headers=team.mia.headers)).json()["attendance"]["days"] if d["status"] != "absent"]  # today starts Absent
     assert days == [{"date": day, "status": "half_day", "login_time": "14:05", "half": "second", "edited": True, "edited_by": team.admin.user.name, "present_from": None, "present_to": None, "present_minutes": 0, "late_minutes": 305}]
+
+
+async def test_a_weekly_off_worked_counts_as_a_working_day(team):
+    from app.models import Workspace
+    from app.services.monthly_report import _schedule
+
+    first = today_local().replace(day=1)
+    sunday = first + timedelta(days=(6 - first.weekday()) % 7)
+    last = (first + timedelta(days=31)).replace(day=1) - timedelta(days=1)
+    ws = await Workspace.find_one() or await Workspace().insert()
+    ws.weekly_off, ws.holidays = [6], []
+    await ws.save()
+    await DailyStatus.find({"user_id": team.mia.user.id}).delete()
+    far = last + timedelta(days=1)  # "today" after the month so every day counts
+    base, off = await _schedule(team.mia.user, first, last, far)
+    assert sunday.isoformat() in off
+    await DailyStatus(user_id=team.mia.user.id, date=sunday.isoformat(), status="wfh", set_at=datetime.now(timezone.utc)).insert()
+    after, off2 = await _schedule(team.mia.user, first, last, far)
+    assert after == base + 1 and sunday.isoformat() not in off2
+
+
+async def test_approved_leave_is_not_a_working_day_and_shows_on_the_calendar(client, team):
+    from app.models import LeaveRequest, Workspace
+    from app.services.monthly_report import _schedule
+
+    first = today_local().replace(day=1)
+    last = (first + timedelta(days=31)).replace(day=1) - timedelta(days=1)
+    ws = await Workspace.find_one() or await Workspace().insert()
+    ws.weekly_off, ws.holidays = [6], []
+    await ws.save()
+    far = last + timedelta(days=1)
+    mon = first + timedelta(days=(7 - first.weekday()) % 7)
+    await LeaveRequest.find({"user_id": team.mia.user.id}).delete()
+    base, _ = await _schedule(team.mia.user, first, last, far)
+    await LeaveRequest(user_id=team.mia.user.id, company_id=team.mia.user.company_id, type="leave", start_date=mon.isoformat(), end_date=(mon + timedelta(days=1)).isoformat(),
+                       duration="full", reason="x", admin_id=team.admin.user.id, admin_ids=[team.admin.user.id], status="approved").insert()
+    after, _ = await _schedule(team.mia.user, first, last, far)
+    assert after == base - 2
+    r = await client.get(f"/daily-status/users/{team.mia.user.id}?from={mon}&to={mon}", headers=team.mia.headers)
+    rows = [x for x in r.json() if x["date"] == mon.isoformat()]
+    assert rows and rows[0]["status"] == "leave" and rows[0]["approved_leave"] is True
+    await LeaveRequest.find({"user_id": team.mia.user.id}).delete()

@@ -180,22 +180,22 @@ export const TaskDetailPage: React.FC = () => {
                 Submit for review
               </Button>
             )}
+            {(task.can_edit || task.can_edit_details) && (
+              <Button variant="outline" size="sm" onClick={() => setEditing(true)} leftIcon={<Pencil className="h-4 w-4" />}>
+                Edit
+              </Button>
+            )}
             {task.can_edit && (
-              <>
-                <Button variant="outline" size="sm" onClick={() => setEditing(true)} leftIcon={<Pencil className="h-4 w-4" />}>
-                  Edit
-                </Button>
-                <Button variant="danger" size="sm" onClick={remove} leftIcon={<Trash2 className="h-4 w-4" />}>
-                  Delete
-                </Button>
-              </>
+              <Button variant="danger" size="sm" onClick={remove} leftIcon={<Trash2 className="h-4 w-4" />}>
+                Delete
+              </Button>
             )}
           </>
         }
       />
 
       {/* Assets sit at the top so the brief is the first thing the assignee sees. */}
-      {(task.assets.length > 0 || (task.can_edit && task.status !== 'approved')) && (
+      {(task.assets.length > 0 || ((task.can_edit || task.can_edit_details) && task.status !== 'approved')) && (
         <Card>
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -203,7 +203,7 @@ export const TaskDetailPage: React.FC = () => {
 <CardTitle className="text-base font-extrabold">Assets ({task.assets.length})</CardTitle>
 <CardDescription>Files and links for this task.</CardDescription>
 </div>
-              {task.can_edit && task.status !== 'approved' && (
+              {(task.can_edit || task.can_edit_details) && task.status !== 'approved' && (
                 <div className="flex flex-wrap items-center gap-2">
                   <AttachMenu
                     onUpload={async (files) => {

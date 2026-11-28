@@ -1,6 +1,8 @@
 import { api, getErrorMessage } from '../api';
 
 export interface Celebration {
+  /** Birthdays: the age they turn today, when their birth year is known. */
+  age?: number | null;
   user_id: string;
   name: string;
   avatar_url: string | null;

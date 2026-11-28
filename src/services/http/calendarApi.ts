@@ -71,6 +71,8 @@ export interface StatusEntry extends PresentSlot {
   login_at?: string | null;
   late_minutes?: number | null;
   half?: HalfOfDay | null;
+  /** Not a stored status: the day is covered by approved leave (shown as an approved holiday). */
+  approved_leave?: boolean;
   /** "Edited by admin": an admin changed this day. */
   edited?: boolean;
   edited_by_name?: string | null;

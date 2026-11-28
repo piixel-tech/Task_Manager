@@ -232,9 +232,15 @@ async def test_head_edits_and_assignee_is_told(client, team):
 
 async def test_only_admin_head_or_creator_may_edit(client, team):
     t = await make_task(client, team, assignee=team.mia)  # created by the head
-    for who in (team.mia, team.max, team.vic, team.ollie):  # assignee, other member, sibling head, outsider
+    for who in (team.max, team.vic, team.ollie):  # other member, sibling head, outsider
         r = await client.patch(f"/tasks/{t['id']}", json={"title": "Nope"}, headers=who.headers)
         assert r.status_code == 403, who.user.name
+    # the assignee may edit the details, but not hand the task over or delete it
+    assert (await client.patch(f"/tasks/{t['id']}", json={"title": "By assignee"}, headers=team.mia.headers)).status_code == 200
+    assert (await client.patch(f"/tasks/{t['id']}", json={"assignee_id": team.max.id}, headers=team.mia.headers)).status_code == 403
+    assert (await client.delete(f"/tasks/{t['id']}", headers=team.mia.headers)).status_code == 403
+    got = (await client.get(f"/tasks/{t['id']}", headers=team.mia.headers)).json()
+    assert got["can_edit_details"] is True and got["can_edit"] is False
     assert (await client.patch(f"/tasks/{t['id']}", json={"title": "Yes"}, headers=team.admin.headers)).status_code == 200
 
     own = (await create(client, team.mia, team.design, team.mia)).json()  # an employee edits a task they created

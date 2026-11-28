@@ -1,4 +1,4 @@
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 from beanie import PydanticObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -76,6 +76,32 @@ async def status_outs(records: list[DailyStatus], viewer: User) -> list[StatusOu
             )
         )
     return out
+
+
+async def with_approved_leave(outs: list[StatusOut], user_ids: list[PydanticObjectId], start: date, end: date) -> list[StatusOut]:
+    """Add a "leave" day for every working day covered by approved full-day leave that has no stored status yet, so the calendar shows it
+    as an approved holiday at once (also for dates still to come). Weekly offs and holidays stay as they are."""
+    if not user_ids:
+        return outs
+    reqs = await LeaveRequest.find(
+        {"user_id": {"$in": user_ids}, "type": "leave", "duration": "full", "status": "approved", "deleted_at": None,
+         "start_date": {"$lte": end.isoformat()}, "end_date": {"$gte": start.isoformat()}}
+    ).to_list()
+    if not reqs:
+        return outs
+    have = {(o.user_id, o.date) for o in outs}
+    off = att.OffDays(await Workspace.find_one())
+    companies = {u.id: u.company_id for u in await User.find({"_id": {"$in": list({r.user_id for r in reqs})}}).to_list()}
+    extra: list[StatusOut] = []
+    for r in reqs:
+        day, last = max(date.fromisoformat(r.start_date), start), min(date.fromisoformat(r.end_date), end)
+        while day <= last:
+            iso = day.isoformat()
+            if (r.user_id, iso) not in have and off.why(day, companies.get(r.user_id)) is None:
+                have.add((r.user_id, iso))
+                extra.append(StatusOut(user_id=r.user_id, date=iso, status="leave", set_at=r.decided_at or r.created_at, approved_leave=True))
+            day += timedelta(days=1)
+    return sorted(outs + extra, key=lambda o: o.date)
 
 
 LOCKED_MESSAGE = "Your attendance has already been submitted. Please contact your administrator if you need to make any changes."
@@ -372,7 +398,7 @@ async def team_range(
     records = await DailyStatus.find(
         {"user_id": {"$in": await _employee_ids()}, "date": {"$gte": start.isoformat(), "$lte": end.isoformat()}}
     ).sort("+date").to_list()
-    return await status_outs(records, user)
+    return await with_approved_leave(await status_outs(records, user), await _employee_ids(), start, end)
 
 
 @router.get("/month-summary", response_model=MonthSummary)
@@ -414,4 +440,4 @@ async def user_range(
         DailyStatus.date >= start.isoformat(),
         DailyStatus.date <= end.isoformat(),
     ).sort("+date").to_list()
-    return await status_outs(records, user)
+    return await with_approved_leave(await status_outs(records, user), [user_id], start, end)

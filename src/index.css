@@ -552,6 +552,8 @@ input[type='checkbox']:not(.tm-native):disabled {
 /* ==========================================================================
    Rich text (the shared editor and the messages it produces)
    ========================================================================== */
+/* Emoji drawn as Fluent pictures (see utils/fluentEmoji): as tall as the text, a little larger so they read well. */
+.fluent-emoji { display: inline-block; width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 0.04em; object-fit: contain; }
 .rich-content p { margin: 0; }
 .rich-content p + p { margin-top: 0.25rem; }
 .rich-content ul { list-style: disc; padding-left: 1.25rem; margin: 0.25rem 0; }
@@ -580,4 +582,4 @@ input[type='checkbox']:not(.tm-native):disabled {
   background: color-mix(in srgb, var(--primary) 60%, var(--text));
   color: var(--h-fg);
   border-color: transparent;
-}
+}

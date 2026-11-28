@@ -5,8 +5,9 @@ from typing import Iterable
 from beanie import PydanticObjectId
 from fastapi import HTTPException, status
 
-from app.core.timeutil import as_utc, today_local
-from app.models import Company, LeaveRequest, User
+from app.core.config import settings
+from app.core.timeutil import as_utc, today_local, tz
+from app.models import Company, LeaveRequest, User, Workspace
 from app.schemas.leave_request import LeaveRequestCreate, LeaveRequestOut
 from app.services import email as mail
 from app.services.notify import notify
@@ -74,11 +75,21 @@ async def _email(user_id: PydanticObjectId | None, kind: str, subject: str, head
         await mail.send_quietly(person.email, kind, subject, heading=heading, text=text, button_label=button, path=path)
 
 
+async def _today_is_over() -> bool:
+    """Has today's working day (Settings > Workspace) already ended?"""
+    ws = await Workspace.find_one()
+    end = ws.work_end if ws else f"{settings.WORK_END_HOUR:02d}:00"
+    now = datetime.now(tz())
+    return now.hour * 60 + now.minute >= int(end[:2]) * 60 + int(end[3:5])
+
+
 async def create_request(user: User, body: LeaveRequestCreate) -> LeaveRequest:
     if user.company_id is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Your account is not assigned to a company yet")
     if body.start_date < today_local().isoformat():
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "You cannot ask for a date in the past")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "That day is already completed, so you can't apply for leave on it")
+    if body.start_date == today_local().isoformat() and await _today_is_over():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Today's working day is already completed, so you can't apply for leave on it")
     if not set(body.admin_ids) <= {a.id for a in await admins_of(user.company_id)}:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Pick an admin to send it to")
 

@@ -80,7 +80,11 @@ async def test_work_from_home_and_half_days(client, team):
     assert "work from home" in (await notes(team.ada))[0].title
 
 
-async def test_dates_are_validated(client, team):
+async def test_dates_are_validated(client, team, monkeypatch):
+    async def open_day():
+        return False
+
+    monkeypatch.setattr("app.services.leave_requests._today_is_over", open_day)  # the working day is still on
     assert (await ask(client, team, start_date=day(5), end_date=day(4))).status_code == 422  # ends before it starts
     assert (await ask(client, team, start_date=day(-1), end_date=day(1))).status_code == 422  # in the past
     assert (await ask(client, team, start_date="not-a-date", end_date=day(1))).status_code == 422
@@ -394,3 +398,14 @@ async def test_the_decision_popup_is_marked_seen_once_for_every_device(client, t
     assert (await client.post(f"/leave-requests/{req['id']}/seen", headers=team.eva.headers)).json()["decision_seen_at"] == first
     assert (await client.get("/leave-requests/mine", headers=team.eva.headers)).json()[0]["decision_seen_at"] == first
     assert (await client.post(f"/leave-requests/{req['id']}/seen", headers=team.ada.headers)).status_code == 403  # admins cannot ask for leave
+
+
+async def test_a_completed_day_cannot_be_asked_for(client, team, monkeypatch):
+    async def over():
+        return True
+
+    monkeypatch.setattr("app.services.leave_requests._today_is_over", over)
+    r = await ask(client, team, start_date=day(0), end_date=day(0))
+    assert r.status_code == 422 and "completed" in r.json()["detail"]
+    assert (await ask(client, team, start_date=day(-1), end_date=day(1))).status_code == 422
+    assert (await ask(client, team, start_date=day(1), end_date=day(1))).status_code == 201  # tomorrow is fine

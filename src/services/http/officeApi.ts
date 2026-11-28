@@ -21,6 +21,8 @@ export interface OfficePost {
   emoji: string;
   photo: Asset | null;
   reactions: OfficeReaction[];
+  /** Team members the author shared it with directly. */
+  shared_with?: UserBrief[];
   seen_by: UserBrief[];
   seen_count: number;
   /** Not yours and you haven't viewed it yet. */
@@ -70,8 +72,8 @@ export const officeApi = {
       'Could not load the office board'
     ),
   summary: () => call<OfficeSummary>(() => api.get('/office/summary'), 'Could not load the office board'),
-  create: (text: string, photoId: string | null, important = false) =>
-    call<OfficePost>(() => api.post('/office/posts', { text, photo_id: photoId, important }), 'Could not post'),
+  create: (text: string, photoId: string | null, important = false, sharedWith: string[] = []) =>
+    call<OfficePost>(() => api.post('/office/posts', { text, photo_id: photoId, important, shared_with_ids: sharedWith }), 'Could not post'),
   markSeen: (ids: string[]) => call<{ unseen_count: number }>(() => api.post('/office/seen', { ids }), 'Could not mark as seen'),
   react: (id: string, emoji: string) =>
     call<OfficePost>(() => api.put(`/office/posts/${id}/reactions`, { emoji }), 'Could not react'),

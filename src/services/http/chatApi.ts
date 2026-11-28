@@ -206,6 +206,31 @@ export interface Scheduled {
   created_at: string;
 }
 
+export interface GifItem {
+  id: string;
+  title: string;
+  preview_url: string;
+  url: string;
+  width: number;
+  height: number;
+}
+
+/** A sticker / GIF kept in my Recent or Favourites (the GIPHY id and the addresses to show and send it again). */
+export interface GifEntry extends GifItem {
+  kind: 'gif' | 'sticker';
+}
+
+export interface GifLists {
+  recent: GifEntry[];
+  favourites: GifEntry[];
+}
+
+export interface GifPage {
+  items: GifItem[];
+  /** The offset of the next page, when there is more. */
+  next: number | null;
+}
+
 export interface SendInput {
   type?: MessageType;
   body?: string;
@@ -251,6 +276,20 @@ export const chatApi = {
 
   messages: (id: string, opts: { before?: string; after?: string; around?: string } = {}) =>
     call<MessagePage>(() => api.get(`/chat/groups/${id}/messages`, { params: { ...opts, limit: 30 } }), 'Could not load messages'),
+  /** Stickers or GIFs for the chat box (empty `q` = trending). */
+  gifs: (kind: 'gif' | 'sticker', q: string, offset = 0) =>
+    call<GifPage>(() => api.get('/chat/gifs', { params: { kind, q, offset } }), 'Could not load stickers and GIFs'),
+  /** Save a picked sticker / GIF as an image file, ready to be sent like a photo. */
+  importGif: (item: GifItem, kind: 'gif' | 'sticker') =>
+    call<Asset>(
+      () => api.post('/chat/gifs/import', { url: item.url, kind, title: item.title, id: item.id, preview_url: item.preview_url, width: item.width, height: item.height }),
+      'Could not add that one'
+    ),
+  /** My recently sent and favourite stickers / GIFs (the same on every device). */
+  gifLists: () => call<GifLists>(() => api.get('/chat/gifs/mine'), 'Could not load your stickers and GIFs'),
+  addGifFavourite: (entry: GifEntry) => call<GifLists>(() => api.put('/chat/gifs/favourites', entry), 'Could not add it to your favourites'),
+  removeGifFavourite: (kind: 'gif' | 'sticker', id: string) =>
+    call<GifLists>(() => api.delete(`/chat/gifs/favourites/${kind}/${id}`), 'Could not remove it from your favourites'),
   send: (id: string, input: SendInput) =>
     call<ChatMessage>(() => api.post(`/chat/groups/${id}/messages`, input), 'Could not send the message'),
   markRead: (id: string) => call<{ unread_count: number }>(() => api.post(`/chat/groups/${id}/read`), 'Could not mark as read'),

@@ -285,7 +285,7 @@ export const GroupInfoModal: React.FC<Props> = ({ group, onClose }) => {
         <section>
           <div className="mb-2 flex items-center justify-between">
             <h3 className="text-[13px] font-extrabold text-[var(--tm-ink)]">{group.members.length} members</h3>
-            {!isClient && !group.direct && (
+            {!isClient && !group.direct && group.can_manage && (
               <Button size="sm" variant="outline" onClick={() => setAdding((v) => !v)} leftIcon={<UserPlus className="h-4 w-4" />}>
                 Add people
               </Button>

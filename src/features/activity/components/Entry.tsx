@@ -27,12 +27,14 @@ interface Props {
   onReply: (input: ActivityInput) => Promise<void>;
   /** Show a round icon tile on the left (used where entries are listed as cards). */
   icon?: React.ReactNode;
+  /** Where a person's name and avatar lead: their profile (default) or their calendar (the subfolder's Changes). */
+  personTo?: 'profile' | 'calendar';
 }
 
 const noun = (e: ActivityEntry) => (e.kind === 'change_request' ? 'mid-way change' : 'comment');
 
 /** One mid-way change or comment: text, files, reactions, replies, and the Resolved tick. */
-export const Entry: React.FC<Props> = ({ entry: e, replies, meId, people, highlight, onUpdated, onReload, onReply, icon }) => {
+export const Entry: React.FC<Props> = ({ entry: e, replies, meId, people, highlight, onUpdated, onReload, onReply, icon, personTo }) => {
   const confirm = useConfirm();
   const [replying, setReplying] = useState(false);
   const [picker, setPicker] = useState(false);
@@ -77,7 +79,7 @@ export const Entry: React.FC<Props> = ({ entry: e, replies, meId, people, highli
         </span>
       )}
       <div className={icon ? 'min-w-0 flex-1' : ''}>
-      <Header entry={e} />
+      <Header entry={e} to={personTo} />
 
       <div className={e.resolved ? 'opacity-70' : ''}>
         {e.assigned_to && (
@@ -161,7 +163,7 @@ export const Entry: React.FC<Props> = ({ entry: e, replies, meId, people, highli
         <ul className="mt-3 space-y-2.5 border-l-2 border-[var(--tm-border)] pl-3">
           {replies.map((r) => (
             <li key={r.id} id={`entry-${r.id}`}>
-              <Header entry={r} small />
+              <Header entry={r} small to={personTo} />
               {r.body && <RichText html={r.body} meId={meId} />}
               {r.files.length > 0 && <p className="mt-1 text-[12px] text-[var(--tm-ink-muted)]">{r.files.map((f) => f.name).join(', ')}</p>}
               {r.can_delete && (
@@ -197,9 +199,9 @@ export const Entry: React.FC<Props> = ({ entry: e, replies, meId, people, highli
   );
 };
 
-const Header: React.FC<{ entry: ActivityEntry; small?: boolean }> = ({ entry, small }) => (
+const Header: React.FC<{ entry: ActivityEntry; small?: boolean; to?: 'profile' | 'calendar' }> = ({ entry, small, to }) => (
   <header className="mb-1.5 flex items-center gap-2">
-    <PersonLink userId={entry.author?.id} className="flex items-center gap-2">
+    <PersonLink userId={entry.author?.id} to={to} className="flex items-center gap-2">
       <Avatar name={entry.author?.name ?? '?'} src={entry.author?.avatar_url ?? undefined} size="xs" />
       <span className={`font-extrabold text-[var(--tm-ink)] ${small ? 'text-[12px]' : 'text-[13px]'}`}>{entry.author?.name ?? 'Former member'}</span>
     </PersonLink>

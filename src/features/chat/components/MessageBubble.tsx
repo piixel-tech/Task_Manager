@@ -1,5 +1,5 @@
 import { useLongPress } from '../../../hooks/useLongPress';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, CheckSquare, Mic, Copy, CornerUpRight, ExternalLink, Eye, FileText, Forward, Info, ListPlus, MoreHorizontal, Pencil, Pin, PinOff, Reply, Star, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../../store/authStore';
@@ -7,6 +7,9 @@ import { Avatar } from '../../../components/ui/Avatar';
 import { PersonLink } from '../../../components/ui/PersonLink';
 import { AuthImage } from '../../../components/ui/AuthImage';
 import { RichText } from '../../../components/editor/RichText';
+import { Emojified, FluentEmoji } from '../../../utils/fluentEmoji';
+import { StarButton } from './GifPicker';
+import { useGifPrefsStore } from '../../../store/useGifPrefsStore';
 import { focusEndLabel, useFocusOf } from '../../../store/useFocusStore';
 import { assetApi } from '../../../services/http/taskApi';
 import { toast } from '../../../store/useToastStore';
@@ -76,6 +79,12 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
   // Only clients answer approvals; everyone else just watches the status change.
   const isClient = group.members.find((u) => u.id === meId)?.role === 'client';
   const [menu, setMenu] = useState(false);
+  // A sticker or GIF from the picker can be starred right here (its GIPHY details travel with the file).
+  const gif = m.type === 'image' && !m.deleted && m.file?.giphy ? m.file.giphy : null;
+  const gifFav = useGifPrefsStore((s) => !!gif && s.favourites.some((f) => f.kind === gif.kind && f.id === gif.id));
+  useEffect(() => {
+    if (gif && !useGifPrefsStore.getState().loaded) void useGifPrefsStore.getState().load();
+  }, [gif]);
   // On a phone a long press starts selecting messages (where selecting is available); otherwise it opens the menu.
   const local = m.local; // not accepted by the server yet: sending, or failed with retry / delete
   const [failMenu, setFailMenu] = useState(false);
@@ -126,7 +135,7 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
       {!mine && (
         <div className="w-8 shrink-0">
           {showSender && (
-            <PersonLink userId={m.sender?.id}>
+            <PersonLink userId={m.sender?.id} to="calendar">
               <Avatar name={m.sender?.name ?? '?'} src={m.sender?.avatar_url ?? undefined} size="sm" focus={senderFocus != null} />
             </PersonLink>
           )}
@@ -172,7 +181,7 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
                   className="mb-1.5 block w-full rounded-none border-l-[3px] border-[var(--tm-primary-dark)] bg-[color-mix(in_srgb,var(--tm-ink)_5%,transparent)] px-3 py-1.5 text-left text-[12px] hover:opacity-80"
                 >
                   <span className="block font-semibold text-[var(--tm-ink)]">{m.reply.sender?.id === meId ? 'You' : (m.reply.sender?.name ?? 'Former member')}</span>
-                  <span className={`line-clamp-2 ${m.reply.deleted ? 'italic' : ''} text-[var(--tm-ink-soft)]`}>{m.reply.preview}</span>
+                  <span className={`line-clamp-2 ${m.reply.deleted ? 'italic' : ''} text-[var(--tm-ink-soft)]`}><Emojified text={m.reply.preview} /></span>
                 </button>
               )}
 
@@ -206,9 +215,12 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
                 </div>
               )}
               {m.type === 'image' && m.file && !(m.album && m.album.length > 1) && (
-                <button type="button" onClick={open} aria-label="Open photo" className="mb-1 block overflow-hidden rounded-[16px]">
-                  <AuthImage url={m.file.url} thumb={640} alt={m.body || 'Photo'} className="max-h-72 w-full max-w-xs object-cover" placeholderClassName="aspect-[4/3]" />
-                </button>
+                <div className="group relative mb-1">
+                  <button type="button" onClick={open} aria-label="Open photo" className="block overflow-hidden rounded-[16px]">
+                    <AuthImage url={m.file.url} thumb={640} alt={m.body || 'Photo'} className="max-h-72 w-full max-w-xs object-cover" placeholderClassName="aspect-[4/3]" />
+                  </button>
+                  {gif && <StarButton entry={gif} label={gif.kind === 'gif' ? 'GIF' : 'sticker'} />}
+                </div>
               )}
               {m.type === 'poll' && m.poll && !m.deleted && <PollCard message={m} group={group} meId={meId} />}
               {m.type === 'voice' && m.file && (
@@ -268,7 +280,7 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
               {m.type === 'approval' && m.approval && (
                 <ApprovalCard reminder={m.reminder} approval={m.approval} canAnswer={isClient && m.approval.status === 'pending'} />
               )}
-              {m.body && m.type !== 'approval' && m.type !== 'poll' && (m.html ? <RichText html={m.body} meId={meId} /> : <p className="whitespace-pre-wrap break-words text-[14px] leading-snug">{m.body}</p>)}
+              {m.body && m.type !== 'approval' && m.type !== 'poll' && (m.html ? <RichText html={m.body} meId={meId} fluentEmoji /> : <p className="whitespace-pre-wrap break-words text-[14px] leading-snug"><Emojified text={m.body} /></p>)}
             </>
           )}
 
@@ -361,7 +373,7 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
                   r.user_ids.includes(meId) ? 'border-[var(--tm-ink)] bg-[var(--tc-other-bg)]' : 'border-[var(--tm-border)] bg-[var(--tm-card)]'
                 }`}
               >
-                {r.emoji}
+                <FluentEmoji emoji={r.emoji} />
                 {r.user_ids.length > 1 && <span className="tabular-nums">{r.user_ids.length}</span>}
               </button>
             ))}
@@ -378,7 +390,7 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
               <div className="flex justify-between px-1 pb-1.5" role="group" aria-label="React">
                 {REACTIONS.map((e) => (
                   <button key={e} type="button" onClick={act(() => onReact(m, e))} className="rounded-full p-1 text-lg hover:scale-125 hover:bg-[var(--tm-bg-sunken)]">
-                    {e}
+                    <FluentEmoji emoji={e} />
                   </button>
                 ))}
               </div>
@@ -386,6 +398,13 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
               {onSelect && <MenuItem icon={<CheckSquare className="h-4 w-4" />} label="Select" onClick={act(() => onSelect(m))} />}
               {m.type !== 'approval' && (m.text || m.body) && <MenuItem icon={<Copy className="h-4 w-4" />} label="Copy" onClick={act(() => void copyText())} />}
               {canEdit && <MenuItem icon={<Pencil className="h-4 w-4" />} label="Edit" onClick={act(() => onEdit!(m))} />}
+              {gif && (
+                <MenuItem
+                  icon={<Star className="h-4 w-4" fill={gifFav ? 'currentColor' : 'none'} />}
+                  label={gifFav ? 'Remove from favourites' : 'Add to favourites'}
+                  onClick={act(() => void useGifPrefsStore.getState().toggle(gif))}
+                />
+              )}
               {onStar && <MenuItem icon={<Star className="h-4 w-4" fill={starred ? 'currentColor' : 'none'} />} label={starred ? 'Unstar' : 'Star'} onClick={act(() => onStar(m))} />}
               {m.type !== 'approval' && m.type !== 'poll' && <MenuItem icon={<Forward className="h-4 w-4" />} label="Forward" onClick={act(() => onForward(m))} />}
               {onCreateTask && !m.task && m.type !== 'approval' && (

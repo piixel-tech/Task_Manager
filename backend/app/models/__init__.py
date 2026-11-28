@@ -7,6 +7,7 @@ from app.models.deliverable import DeliverablePlan
 from app.models.daily_status import DailyStatus
 from app.models.approval import ClientApproval
 from app.models.file import File
+from app.models.gif import GifPrefs
 from app.models.email import EmailLog, EmailSender
 from app.models.password_reset import PasswordReset, ResetAttempt
 from app.models.integration import ExternalEvent, IntegrationConnection, IntegrationLink
@@ -50,6 +51,7 @@ __all__ = [
     "MonthlyReport",
     "Notification",
     "OfficePost",
+    "GifPrefs",
     "Project",
     "PushSubscription",
     "Requirement",

@@ -429,3 +429,21 @@ async def test_feedback_and_replies_are_rich_text_with_attachments_in_one_thread
     # the notification carries plain text, not markup
     note = await Notification.find({"type": "review_changes_requested"}).first_or_none()
     assert note and "<" not in note.body and "Please fix the logo" in note.body
+
+
+async def test_a_pending_submission_can_be_edited_and_resubmitted(client, team):
+    t, r1 = await submitted(client, team)
+    url = f"/reviews/{r1['id']}/submission"
+    await Notification.find_all().delete()
+    r = await client.patch(url, json={"note": "<p>Better note</p>", "note_html": True, "file_ids": []}, headers=team.mia.headers)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert "Better note" in body["note"] and body["edited_at"] and body["revision_count"] == 1 and body["decision"] == "pending" and body["round"] == 1
+    kept = await TaskReview.get(r1["id"])
+    assert kept.revisions[0].note == "All done, see files."  # the earlier version is kept
+    note = await Notification.find_one(Notification.type == "review_requested")
+    assert note.user_id == team.hana.user.id and "Updated submission" in note.title  # the reviewer gets the update
+    # only the submitter, and only while it waits
+    assert (await client.patch(url, json={"note": "x", "file_ids": []}, headers=team.max.headers)).status_code == 403
+    await client.post(f"/reviews/{r1['id']}/approve", json={}, headers=team.hana.headers)
+    assert (await client.patch(url, json={"note": "late", "file_ids": []}, headers=team.mia.headers)).status_code == 409

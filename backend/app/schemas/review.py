@@ -34,6 +34,23 @@ class ReviewSubmit(BaseModel):
         return v
 
 
+class ReviewEdit(BaseModel):
+    """Edit a submission that is still waiting for its review (the same fields as the submit form)."""
+
+    note: str
+    note_html: bool = False
+    approver_id: PydanticObjectId | None = None  # keep the current approver when missing
+    file_ids: list[PydanticObjectId] = Field(default_factory=list, max_length=MAX_FILES)
+
+    @field_validator("note")
+    @classmethod
+    def _note(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("must not be empty")
+        return v
+
+
 class ApproveBody(BaseModel):
     comments: str | None = None  # optional praise / notes
 
@@ -78,6 +95,8 @@ class ReviewOut(BaseModel):
     decided_by: UserBrief | None
     decided_at: datetime | None
     created_at: datetime
+    edited_at: datetime | None = None  # the submitter edited it while it waited
+    revision_count: int = 0  # how many earlier versions are kept
     can_decide: bool  # pending, and the viewer is the picked approver (or an admin)
     hidden_in_mine: bool = False  # the viewer cleared this from their "My submissions" list
 

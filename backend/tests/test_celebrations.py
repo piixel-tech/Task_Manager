@@ -173,3 +173,12 @@ async def test_festival_greeting_notifies_the_team_once(client, alice, admin, cl
     assert await _titles(alice, "festival") == ["Diwali"]
     assert await _titles(admin, "festival") == ["Diwali"]
     assert await _titles(client_user) == []
+
+
+def test_ordinals_and_the_age_in_the_birthday_line():
+    from app.services.celebrations import _about, age_on, ordinal
+
+    assert [ordinal(n) for n in (1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 101, 111, 112)] == ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "101st", "111th", "112th"]
+    assert age_on(2004, date(2026, 11, 28)) == 22 and age_on(None, date(2026, 11, 28)) is None
+    assert _about({"kind": "birthday", "name": "Sam Lee", "age": 22}) == "Today is Sam's 22nd Birthday"
+    assert _about({"kind": "birthday", "name": "Sam Lee", "age": None}) == "Today is Sam's birthday"  # no birth year: as before

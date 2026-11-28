@@ -15,6 +15,7 @@ import { reviewApi, type Review, type ReviewScope } from '../../../services/http
 import { taskApi, type ApiTask } from '../../../services/http/taskApi';
 import { FilterChips } from '../../tasks/components/TaskFilters';
 import { SubmitReviewModal } from '../components/SubmitReviewModal';
+import { TaskFormModal } from '../../tasks/components/TaskFormModal';
 import { ReviewCard } from '../components/ReviewCard';
 import { SubmissionCard } from '../components/SubmissionCard';
 import { groupPending, latestRounds, submissionStats, toReviewStats } from '../reviewData';
@@ -85,6 +86,8 @@ export const ReviewsPage: React.FC = () => {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [folded, setFolded] = useState<Set<string>>(new Set(['completed'])); // "Completed" in My submissions starts closed
   const [resubmitting, setResubmitting] = useState<ApiTask | null>(null);
+  const [editing, setEditing] = useState<Review | null>(null); // a pending submission being edited
+  const [editingTask, setEditingTask] = useState<ApiTask | null>(null); // its task's own details
 
   const load = useCallback(async () => {
     try {
@@ -299,6 +302,8 @@ export const ReviewsPage: React.FC = () => {
         review={r}
         onOpen={() => open(r.task_id)}
         onResubmit={myTasks.get(r.task_id) ? () => setResubmitting(myTasks.get(r.task_id)!) : undefined}
+        onEdit={myTasks.get(r.task_id) ? () => setEditing(r) : undefined}
+        onEditTask={myTasks.get(r.task_id)?.can_edit_details ? () => setEditingTask(myTasks.get(r.task_id)!) : undefined}
         onRemove={() => void removeOne(r, 'mine')}
       />
     );
@@ -369,6 +374,10 @@ export const ReviewsPage: React.FC = () => {
       {loading ? <SkeletonGrid count={3} /> : activeMode === 'review' ? renderToReview() : renderMine()}
 
       {resubmitting && <SubmitReviewModal isOpen onClose={() => setResubmitting(null)} task={resubmitting} onSubmitted={load} />}
+      {editing && myTasks.get(editing.task_id) && (
+        <SubmitReviewModal isOpen onClose={() => setEditing(null)} task={myTasks.get(editing.task_id)!} edit={editing} onSubmitted={load} />
+      )}
+      {editingTask && <TaskFormModal isOpen onClose={() => setEditingTask(null)} task={editingTask} onSaved={() => void load()} />}
     </div>
   );
 };

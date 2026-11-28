@@ -252,11 +252,12 @@ async def set_notify_mode(group_id: PydanticObjectId, body: NotifyMode, user: Us
 
 @router.post("/groups/{group_id}/members", response_model=GroupOut)
 async def add_members(group_id: PydanticObjectId, body: MembersAdd, user: User = Depends(get_current_user)) -> GroupOut:
-    """Any team member can add people. Clients join through an invite link instead."""
+    """The group's admins (and its creator) add people. Clients join through an invite link instead."""
     require(user, "chat.create")
     group = await member_group(group_id, user)
     if group.direct:
         raise HTTPException(status.HTTP_409_CONFLICT, "You can't add people to a one-to-one chat. Start a group instead.")
+    require(user, "chat.manage", group, creator_id=group.created_by)
     new = [u for u in unique(body.user_ids) if u not in everyone(group)]
     await check_people(new)
     if new:

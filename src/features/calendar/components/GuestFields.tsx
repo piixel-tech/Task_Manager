@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Check, ChevronDown, Mail, Search, Users, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Avatar } from '../../../components/ui/Avatar';
+import { Button } from '../../../components/ui/Button';
 import { popoverVariants } from '../../../components/ui/motion';
 import { useMotionPrefs } from '../../../components/ui/useMotionPrefs';
 
@@ -51,10 +52,12 @@ interface MembersProps {
   disabled?: boolean;
   loading?: boolean;
   error?: string | null;
+  /** The label above the picker (default "Add members"). */
+  label?: string;
 }
 
 /** "Add members": a searchable list of Task Manager users (avatar, name, job role), multi-select, chosen ones shown as chips. */
-export const MemberSelect: React.FC<MembersProps> = ({ people, value, onChange, disabled, loading, error }) => {
+export const MemberSelect: React.FC<MembersProps> = ({ people, value, onChange, disabled, loading, error, label = 'Add members' }) => {
   const { reduced } = useMotionPrefs();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -80,7 +83,7 @@ export const MemberSelect: React.FC<MembersProps> = ({ people, value, onChange, 
   return (
     <div className="space-y-2">
       <span id="guest-members-label" className={labelCls}>
-        Add members
+        {label}
       </span>
       <button
         type="button"
@@ -195,21 +198,37 @@ export const EmailInvite: React.FC<EmailProps> = ({ value, onChange, disabled })
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
 
+  /** Adds every address in the field: one, or several separated by commas, semicolons, spaces or new lines (so a pasted list works). */
   const add = (): boolean => {
-    const t = text.trim().replace(/,$/, '').trim();
-    if (!t) return false;
-    if (!isEmail(t)) {
-      setError('That doesn’t look like an email address. Use name@company.com.');
+    const tokens = text.split(/[\s,;]+/).filter(Boolean);
+    if (!tokens.length) return false;
+    const have = new Set(value.map((v) => v.toLowerCase()));
+    const fresh: string[] = [];
+    const bad: string[] = [];
+    let dupes = 0;
+    for (const t of tokens) {
+      if (!isEmail(t)) bad.push(t);
+      else if (have.has(t.toLowerCase())) dupes++;
+      else {
+        have.add(t.toLowerCase());
+        fresh.push(t);
+      }
+    }
+    if (fresh.length) onChange([...value, ...fresh]);
+    if (!fresh.length && !dupes) {
+      setError('That doesn’t look like an email address. Use name@company.com.'); // nothing usable: leave the text as typed
       return false;
     }
-    if (value.some((v) => v.toLowerCase() === t.toLowerCase())) {
-      setError('That address is already added.');
-      return false;
+    // What could not be added stays in the field to be fixed.
+    setText(bad.join(' '));
+    if (bad.length) {
+      setError(`Not an email address: ${bad.join(', ')}. The others were added.`);
+    } else if (!fresh.length && dupes) {
+      setError(dupes === 1 ? 'That address is already added.' : 'Those addresses are already added.');
+    } else {
+      setError(null);
     }
-    onChange([...value, t]);
-    setText('');
-    setError(null);
-    return true;
+    return fresh.length > 0;
   };
 
   return (
@@ -217,32 +236,44 @@ export const EmailInvite: React.FC<EmailProps> = ({ value, onChange, disabled })
       <label htmlFor="guest-email" className={labelCls}>
         Invite by email
       </label>
-      <div className="flex items-center gap-2 rounded-full border border-[var(--tm-border)] bg-[var(--tm-card)] px-4 py-2.5 transition-shadow focus-within:border-[var(--tm-primary-light)] focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--tm-primary-light)_35%,transparent)]">
+      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-2 rounded-full border border-[var(--tm-border)] bg-[var(--tm-card)] px-4 py-2.5 transition-shadow focus-within:border-[var(--tm-primary-light)] focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--tm-primary-light)_35%,transparent)]">
         <Mail className="h-4 w-4 shrink-0 text-[var(--tm-ink-muted)]" />
         <input
           id="guest-email"
-          type="email"
+          type="text" // not "email": the browser's own tooltip must not replace our inline message
           inputMode="email"
           autoComplete="off"
           disabled={disabled}
           value={text}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? 'guest-email-error' : undefined}
-          placeholder="name@company.com, then press Enter"
+          placeholder="name@company.com, add as many as you need"
           onChange={(e) => {
             setText(e.target.value);
             setError(null);
           }}
+          onBlur={() => void add()} // an address typed but not confirmed is still added when the field is left
+          onPaste={(e) => {
+            const pasted = e.clipboardData.getData('text');
+            if (/[\s,;]/.test(pasted.trim())) {
+              e.preventDefault(); // a pasted list: all of it is added at once
+              setText((cur) => `${cur} ${pasted}`);
+              setTimeout(() => document.getElementById('guest-email')?.blur(), 0);
+            }
+          }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ',') {
+            if (e.key === 'Enter' || e.key === ',' || e.key === ';') {
               e.preventDefault(); // Enter must not submit the booking form
               add();
-            } else if (e.key === 'Backspace' && !text && value.length) {
-              onChange(value.slice(0, -1));
             }
           }}
           className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--tm-ink)] outline-none placeholder:text-[var(--tm-ink-muted)]"
         />
+      </div>
+        <Button type="button" variant="outline" size="sm" disabled={disabled || !text.trim()} onMouseDown={(e) => e.preventDefault()} onClick={() => void add()}>
+          Add
+        </Button>
       </div>
       {error && (
         <p id="guest-email-error" role="alert" className="text-[12px] font-medium text-[var(--tm-danger)]">
@@ -250,11 +281,16 @@ export const EmailInvite: React.FC<EmailProps> = ({ value, onChange, disabled })
         </p>
       )}
       {value.length > 0 && (
+        <p aria-live="polite" className="text-[12px] font-semibold text-[var(--tm-ink-soft)]">
+          {value.length} {value.length === 1 ? 'guest' : 'guests'} invited
+        </p>
+      )}
+      {value.length > 0 && (
         <ul className="flex flex-wrap gap-1.5" aria-label="Invited by email">
           {value.map((email) => (
-            <li key={email.toLowerCase()} className={chipCls}>
+            <li key={email.toLowerCase()} className={chipCls} title={email}>
               <Mail className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{email}</span>
+              <span className="min-w-0 max-w-[16rem] truncate">{email}</span>
               <RemoveChip label={email} onClick={() => onChange(value.filter((v) => v !== email))} disabled={disabled} />
             </li>
           ))}

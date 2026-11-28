@@ -13,7 +13,7 @@ export const PersonChip: React.FC<{ person: UserBrief; isHead?: boolean; size?: 
   active = false
 }) => (
   <span className="inline-flex min-w-0 items-center gap-2">
-    <PersonLink userId={person.id} className="inline-flex min-w-0 items-center gap-2">
+    <PersonLink userId={person.id} to="calendar" className="inline-flex min-w-0 items-center gap-2">
       <span className="relative shrink-0">
         <Avatar name={person.name} src={person.avatar_url ?? undefined} size={size} />
         {active && <LiveDot className="-bottom-0.5 -right-0.5" />}

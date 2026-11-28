@@ -100,7 +100,8 @@ def build_sheet(report: ReportOut, today: date | None = None) -> Sheet:
     for n in range(1, calendar.monthrange(y, m)[1] + 1):
         d = date(y, m, n)
         iso = d.isoformat()
-        sunday = d.weekday() == 6
+        rec0 = by_date.get(iso)
+        sunday = d.weekday() == 6 and not (rec0 and rec0.status in ("present", "wfh"))  # a Sunday worked is a working day
         day_off = sunday or iso in off
         future = d > today
         if not day_off:

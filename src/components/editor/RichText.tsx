@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import DOMPurify from 'dompurify';
+import { emojifyHtml } from '../../utils/fluentEmoji';
 
 const TAGS = ['p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'a', 'ul', 'ol', 'li', 'blockquote', 'code', 'pre', 'span'];
 const ATTRS = ['href', 'target', 'rel', 'class', 'data-type', 'data-id', 'data-label'];
@@ -24,10 +25,12 @@ interface Props {
   /** Mentions of this person are highlighted. */
   meId?: string;
   className?: string;
+  /** Show emoji as Fluent pictures (chat). The text itself is not changed. */
+  fluentEmoji?: boolean;
 }
 
 /** Shows rich text from the editor. Older plain-text messages don't use this. */
-export const RichText: React.FC<Props> = ({ html, meId, className = '' }) => {
-  const clean = useMemo(() => safeHtml(html, meId), [html, meId]);
+export const RichText: React.FC<Props> = ({ html, meId, className = '', fluentEmoji }) => {
+  const clean = useMemo(() => (fluentEmoji ? emojifyHtml(safeHtml(html, meId)) : safeHtml(html, meId)), [html, meId, fluentEmoji]);
   return <div className={`rich-content break-words text-[14px] leading-snug ${className}`} dangerouslySetInnerHTML={{ __html: clean }} />;
 };

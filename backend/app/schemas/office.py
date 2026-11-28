@@ -17,6 +17,7 @@ class PostCreate(BaseModel):
     category: Category | None = None  # optional: the form no longer asks; missing means "general"
     photo_id: PydanticObjectId | None = None
     important: bool = False  # only important posts notify the team
+    shared_with_ids: list[PydanticObjectId] = Field(default_factory=list, max_length=20)  # "Share with user": told directly
 
     @field_validator("text")
     @classmethod
@@ -62,6 +63,7 @@ class PostOut(BaseModel):
     emoji: str
     photo: FileOut | None
     reactions: list[ReactionOut]  # only emojis somebody used
+    shared_with: list[UserBrief] = Field(default_factory=list)  # who the author shared it with
     seen_by: list[UserBrief]
     seen_count: int
     is_new: bool  # not yours and you haven't viewed it yet

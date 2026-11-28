@@ -124,6 +124,12 @@ export const OfficePostCard: React.FC<Props> = ({ post, index = 0, onViewed, onR
         </button>
       )}
 
+      {!!post.shared_with?.length && (
+        <p className="text-[11.5px] font-medium text-[var(--tm-ink-muted)]">
+          Shared with {post.shared_with.map((u) => (u.id === me?.id ? 'you' : u.name)).join(', ')}
+        </p>
+      )}
+
       {post.resolved && post.resolved_by && (
         <p className="text-[11.5px] text-[var(--tm-success)]">
           Resolved by {post.resolved_by.id === me?.id ? 'you' : post.resolved_by.name}

@@ -60,9 +60,10 @@ export function calendarDays(start: string, end: string, duration: LeaveDuration
   return start === end && duration !== 'full' ? 0.5 : n;
 }
 
-/** Mon–Fri days between two dates (a half day counts 0.5). */
-export function workingDays(start: string, end: string, duration: LeaveDuration = 'full'): number {
-  const n = eachDayOfInterval({ start: parseISO(start), end: parseISO(end) }).filter((d) => d.getDay() !== 0 && d.getDay() !== 6).length;
+/** Days between two dates that are not off (a half day counts 0.5). `isOff` follows the workspace weekly off and holidays; without it only Sunday, the default weekly off, is skipped. */
+export function workingDays(start: string, end: string, duration: LeaveDuration = 'full', isOff?: (isoDay: string) => boolean): number {
+  const off = isOff ?? ((day: string) => parseISO(day).getDay() === 0);
+  const n = eachDayOfInterval({ start: parseISO(start), end: parseISO(end) }).filter((d) => !off(iso(d))).length;
   return start === end && duration !== 'full' && n > 0 ? 0.5 : n;
 }
 

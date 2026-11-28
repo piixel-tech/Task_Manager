@@ -125,12 +125,22 @@ describe('Invite by email', () => {
     expect(screen.getByRole('alert').textContent).toMatch(/already added/);
   });
 
-  it('removes the last chip with Backspace on an empty box', () => {
+  it('Backspace on an empty box does not remove a chip', () => {
     render(<Harness />);
     type('a@b.co');
     fireEvent.keyDown(box(), { key: 'Enter' });
     fireEvent.keyDown(box(), { key: 'Backspace' });
-    expect(emails).toEqual([]);
+    expect(emails).toEqual(['a@b.co']);
+  });
+
+  it('the Add button adds the typed address and the count says how many guests are invited', () => {
+    render(<Harness />);
+    type('a@b.co');
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    type('c@d.co');
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(emails).toEqual(['a@b.co', 'c@d.co']);
+    expect(screen.getByText('2 guests invited')).toBeTruthy();
   });
 
   it('isEmail is strict about the obvious mistakes', () => {

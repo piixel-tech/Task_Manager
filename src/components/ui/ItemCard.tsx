@@ -83,7 +83,7 @@ export const AuthorStamp: React.FC<{
   verb?: string;
 }> = ({ person, date, verb }) => (
   <div className="flex min-w-0 items-center gap-2 text-[12px] text-[var(--tm-ink-muted)]">
-    <PersonLink userId={person?.id} className="flex min-w-0 items-center gap-2">
+    <PersonLink userId={person?.id} to="calendar" className="flex min-w-0 items-center gap-2">
       <Avatar name={person?.name ?? '?'} src={person?.avatar_url ?? undefined} size="xs" />
       <span className="truncate font-semibold text-[var(--tm-ink-soft)]">
         {verb ? `${verb} ` : ''}

@@ -2,10 +2,20 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from beanie import Document, PydanticObjectId
-from pydantic import Field
+from pydantic import BaseModel, Field
 from pymongo import IndexModel
 
 ReviewDecision = Literal["pending", "approved", "changes_requested"]
+
+
+class SubmissionRevision(BaseModel):
+    """What a submission said before its submitter edited it (kept so nothing is lost)."""
+
+    at: datetime  # when it was replaced
+    note: str
+    note_html: bool = False
+    file_ids: list[PydanticObjectId] = Field(default_factory=list)
+    approver_id: PydanticObjectId | None = None
 
 
 class TaskReview(Document):
@@ -18,6 +28,8 @@ class TaskReview(Document):
     note: str  # sanitized HTML when `note_html`
     note_html: bool = False
     file_ids: list[PydanticObjectId] = Field(default_factory=list)
+    revisions: list[SubmissionRevision] = Field(default_factory=list)  # earlier versions of this round, oldest first (edited while pending)
+    edited_at: datetime | None = None  # the submitter last edited the pending submission
     decision: ReviewDecision = "pending"
     no_review: bool = False  # a head/admin completed it directly, nobody reviewed it
     comments: str | None = None  # the reviewer's feedback: sanitized HTML when `comments_html`

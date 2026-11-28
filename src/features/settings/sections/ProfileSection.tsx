@@ -49,12 +49,13 @@ export const ProfileSection: React.FC = () => {
   const phoneInvalid = phone.trim() !== (user.phone ?? '') && !!phoneError(parsedPhone.country, parsedPhone.national);
   // Only an admin changes a job title (from Team); everyone else sees theirs.
   const canEditTitle = user.role === 'admin';
-  const yearInvalid = birthYear !== '' && birthYear.length !== 4;
+  const yearInvalid = birthYear.length !== 4 || Number(birthYear) < 1900 || Number(birthYear) > new Date().getFullYear(); // the birth year is required
+  const birthdayMissing = !birthday;
   const joinedInFuture = joined !== '' && joined > new Date().toISOString().slice(0, 10);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !dirty || yearInvalid || joinedInFuture || phoneInvalid) return;
+    if (!name.trim() || !dirty || yearInvalid || birthdayMissing || joinedInFuture || phoneInvalid) return;
     await confirm({
       title: 'Save your profile?',
       message: 'Colleagues will see the new details.',
@@ -119,9 +120,9 @@ export const ProfileSection: React.FC = () => {
           <PhoneInput value={phone} onChange={setPhone} />
           <Input label="Email" value={user.loginId} disabled helperText="An admin changes this." />
           <div>
-            <BirthdayFields value={birthday} year={birthYear} onChange={(b, y) => { setBirthday(b); setBirthYear(y); }} />
+            <BirthdayFields required value={birthday} year={birthYear} onChange={(b, y) => { setBirthday(b); setBirthYear(y); }} />
             <p className="mt-1.5 pl-1 text-[11.5px] text-[var(--tm-ink-muted)]">
-              {yearInvalid ? 'Enter a 4-digit year, or leave it empty.' : 'Colleagues see the day and month only. The year is never shown.'}
+              {birthdayMissing || yearInvalid ? 'Pick your birthday and enter your 4-digit birth year (required).' : 'Your age is worked out from your birth year. Colleagues see your day and month, and your age on your birthday.'}
             </p>
           </div>
           <Input
@@ -141,7 +142,7 @@ export const ProfileSection: React.FC = () => {
             </p>
           </div>
           <div className="flex justify-end sm:col-span-2">
-            <Button type="submit" disabled={!dirty || !name.trim() || yearInvalid || joinedInFuture}>
+            <Button type="submit" disabled={!dirty || !name.trim() || yearInvalid || birthdayMissing || joinedInFuture}>
               Save changes
             </Button>
           </div>

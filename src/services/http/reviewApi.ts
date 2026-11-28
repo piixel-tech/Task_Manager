@@ -35,6 +35,10 @@ export interface Review {
   created_at: string;
   /** The viewer cleared this from their "My submissions" list. */
   hidden_in_mine?: boolean;
+  /** The submitter edited it while it waited for review. */
+  edited_at?: string | null;
+  /** Earlier versions kept on this round. */
+  revision_count?: number;
   /** Pending, and the viewer is the picked approver (or an admin). */
   can_decide: boolean;
 }
@@ -72,6 +76,9 @@ export const reviewApi = {
     call<SubmitOptions>(() => api.get(`/tasks/${taskId}/submit-options`), 'Could not load the submit options'),
   submit: (taskId: string, input: SubmitInput) =>
     runJob({ title: 'Submitting task', run: () => call<Review>(() => api.post(`/tasks/${taskId}/submit`, input), 'Could not submit the task') }),
+  /** Edit a submission that is still waiting for review (note, files, approver): the reviewer is told. */
+  editSubmission: (reviewId: string, input: { note: string; note_html?: boolean; approver_id?: string; file_ids: string[] }) =>
+    runJob({ title: 'Updating submission', run: () => call<Review>(() => api.patch(`/reviews/${reviewId}/submission`, input), 'Could not update the submission') }),
   rounds: (taskId: string) => call<Review[]>(() => api.get(`/tasks/${taskId}/reviews`), 'Could not load the review history'),
 
   list: (decision?: ReviewDecision) =>

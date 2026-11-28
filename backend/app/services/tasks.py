@@ -247,6 +247,7 @@ async def task_outs(tasks: list[Task], viewer: User) -> list[TaskOut]:
                 timer_started_at=as_utc(log.started_at) if log else None,
                 created_at=t.created_at,
                 can_edit=can(viewer, "task.edit", sub, creator_id=t.created_by) and t.status != "approved",
+                can_edit_details=can(viewer, "task.edit_details", sub, creator_id=t.created_by, target_id=t.assignee_id) and t.status != "approved",
                 can_work=open_task and can(viewer, "task.work", sub, target_id=t.assignee_id),
                 pending_review_id=review.id if review else None,
                 can_review=bool(review) and can(viewer, "task.review", sub, approver_id=review.approver_id),

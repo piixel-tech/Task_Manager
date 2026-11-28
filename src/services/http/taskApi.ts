@@ -19,6 +19,8 @@ export interface Asset {
   url: string;
   /** Set for files attached from Google Drive (they are `link`s everywhere else). */
   drive?: DriveMeta | null;
+  /** A chat sticker / GIF: what it was picked from (GIPHY), so it can be starred again. */
+  giphy?: { id: string; kind: 'gif' | 'sticker'; title: string; preview_url: string; url: string; width: number; height: number } | null;
   created_at: string;
 }
 
@@ -54,6 +56,8 @@ export interface ApiTask {
   timer_started_at: string | null;
   created_at: string;
   can_edit: boolean;
+  /** Details and assets: also the task's creator and its assignee. Deleting and reassigning stay with `can_edit`. */
+  can_edit_details?: boolean;
   can_work: boolean;
   /** The submission awaiting a decision, and whether the viewer may decide it. */
   pending_review_id: string | null;

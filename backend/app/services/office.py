@@ -23,6 +23,7 @@ async def post_outs(posts: list[OfficePost], viewer: User) -> list[PostOut]:
         [p.author_id for p in posts]
         + [p.resolved_by for p in posts if p.resolved_by]
         + [u for p in posts for u in p.seen_by]
+        + [u for p in posts for u in p.shared_with_ids]
         + [u for p in posts for users in p.reactions.values() for u in users]
     )
 
@@ -46,6 +47,7 @@ async def post_outs(posts: list[OfficePost], viewer: User) -> list[PostOut]:
                     for e in REACTIONS
                     if p.reactions.get(e)
                 ],
+                shared_with=who(p.shared_with_ids),
                 seen_by=who(p.seen_by),
                 seen_count=len(p.seen_by),
                 is_new=p.author_id != viewer.id and viewer.id not in p.seen_by,
@@ -67,6 +69,26 @@ async def check_photo(photo_id: PydanticObjectId, user: User) -> None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Invalid photo: upload it first")
     if f.kind != "upload" or not f.mime.startswith("image/"):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The photo must be an image file")
+
+
+async def check_share_with(ids: list[PydanticObjectId], user: User) -> list[PydanticObjectId]:
+    """Who a post can be shared with: active team members (admins and employees), not yourself."""
+    ids = unique(ids)
+    if user.id in ids:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "You can't share a post with yourself")
+    found = {u.id for u in await User.find({"_id": {"$in": ids}, "is_active": True, "role": {"$in": ["admin", "employee"]}}).to_list()}
+    if set(ids) - found:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "You can only share with active team members")
+    return ids
+
+
+async def tell_shared(actor: User, ids: list[PydanticObjectId], *, title: str, body: str) -> None:
+    """Notify the people a post was shared with (links match each person's area of the app)."""
+    people = await User.find({"_id": {"$in": ids}}).to_list()
+    for prefix, role in (("/admin", "admin"), ("/app", "employee")):
+        got = [u.id for u in people if u.role == role]
+        if got:
+            await notify(got, type="office_post", title=title, body=body, link=f"{prefix}/office", actor_id=actor.id)
 
 
 async def tell_everyone(actor: User, *, type: str, title: str, body: str) -> None:

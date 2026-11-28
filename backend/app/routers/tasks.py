@@ -240,7 +240,7 @@ async def get_task(task_id: PydanticObjectId, user: User = Depends(get_current_u
 async def update_task(task_id: PydanticObjectId, body: TaskUpdate, user: User = Depends(get_current_user)) -> TaskOut:
     task = await get_task_or_404(task_id)
     sub = await Subfolder.get(task.subfolder_id)
-    require(user, "task.edit", sub, creator_id=task.created_by)
+    require(user, "task.edit_details", sub, creator_id=task.created_by, target_id=task.assignee_id)
     if task.status == "approved":
         raise HTTPException(status.HTTP_409_CONFLICT, "An approved task can't be edited")
 
@@ -251,6 +251,7 @@ async def update_task(task_id: PydanticObjectId, body: TaskUpdate, user: User = 
     if "assignee_id" in changes and changes["assignee_id"] is not None and changes["assignee_id"] != task.assignee_id:
         if task.status == "submitted":
             raise HTTPException(status.HTTP_409_CONFLICT, "Decide the pending review before reassigning this task")
+        require(user, "task.edit", sub, creator_id=task.created_by)  # handing a task over stays with whoever could before
         require(user, "task.assign", sub, target_id=changes["assignee_id"])
         new_assignee = await check_assignee(changes["assignee_id"])
         task.assignee_id = changes["assignee_id"]

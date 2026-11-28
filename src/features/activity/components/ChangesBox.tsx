@@ -107,6 +107,7 @@ export const ChangesBox: React.FC<Props> = ({ subfolderId, projectId, onCount })
                 onReload={reload}
                 onReply={post}
                 icon={<MessageSquareDiff className="h-[18px] w-[18px]" />}
+                personTo="calendar"
               />
             </StaggerItem>
           ))}

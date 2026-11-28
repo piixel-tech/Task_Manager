@@ -292,3 +292,15 @@ async def test_admins_delete_any_post_and_employees_only_their_own_and_it_waits_
     assert {t.title for t in trashed} == {"Leak in the pantry", "Printer is jammed"}
     restored = await client.post(f"/trash/{trashed[0].id}/restore", headers=team.admin.headers)
     assert restored.json() == {"restored": "office_post"} and await OfficePost.find_all().count() == 1
+
+
+async def test_a_post_can_be_shared_with_a_team_member(client, team):
+    await Notification.find_all().delete()
+    r = await post(client, team.mia, shared_with_ids=[team.max.id])
+    assert r.status_code == 201 and [u["id"] for u in r.json()["shared_with"]] == [team.max.id]
+    notes = await Notification.find(Notification.type == "office_post").to_list()
+    assert [n.user_id for n in notes] == [team.max.user.id] and "shared an office post with you" in notes[0].title
+    assert [p["id"] for p in (await posts(client, team.vic))["items"]] == [r.json()["id"]]  # still on the board for everyone
+    assert (await post(client, team.mia, shared_with_ids=[team.mia.id])).status_code == 422  # not yourself
+    assert (await post(client, team.mia, shared_with_ids=[team.cleo.id])).status_code == 422  # not a client
+    assert (await post(client, team.mia)).json()["shared_with"] == []  # sharing is optional

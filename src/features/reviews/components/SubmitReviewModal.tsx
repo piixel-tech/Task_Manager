@@ -6,7 +6,7 @@ import { useConfirm } from '../../../hooks/useConfirm';
 import { useFieldErrors } from '../../../hooks/useFieldErrors';
 import type { UserBrief } from '../../../services/http/projectApi';
 import type { ApiTask, Asset } from '../../../services/http/taskApi';
-import { reviewApi } from '../../../services/http/reviewApi';
+import { reviewApi, type Review } from '../../../services/http/reviewApi';
 import { RichNoteField, type RichNoteHandle } from './RichNoteField';
 
 interface Props {
@@ -14,10 +14,16 @@ interface Props {
   onClose: () => void;
   task: ApiTask;
   onSubmitted: () => void;
+  /** Edit this submission (still waiting for review) instead of making a new one. */
+  edit?: Review;
 }
 
+const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/** A submission's note as HTML for the editor (an older plain-text note becomes paragraphs). */
+const editorHtml = (r: Review) => (r.note_html ? r.note : r.note.split(/\n+/).map((l) => `<p>${escapeHtml(l)}</p>`).join(''));
+
 /** Hand a task in for review: a note, optional files, and which head should approve it. */
-export const SubmitReviewModal: React.FC<Props> = ({ isOpen, onClose, task, onSubmitted }) => {
+export const SubmitReviewModal: React.FC<Props> = ({ isOpen, onClose, task, onSubmitted, edit }) => {
   const confirm = useConfirm();
   const f = useFieldErrors<'note' | 'approver'>();
   const [approvers, setApprovers] = useState<UserBrief[]>([]);
@@ -36,10 +42,10 @@ export const SubmitReviewModal: React.FC<Props> = ({ isOpen, onClose, task, onSu
     if (!isOpen) return;
     sent.current = false;
     setFormKey((k) => k + 1);
-    setFiles([]);
+    setFiles(edit?.files ?? []);
     setError(null);
     setApprovers([]);
-    setApproverId('');
+    setApproverId(edit?.approver?.id ?? '');
     setCanComplete(false);
     setChoice('review');
     setLoading(true);
@@ -47,13 +53,13 @@ export const SubmitReviewModal: React.FC<Props> = ({ isOpen, onClose, task, onSu
       .submitOptions(task.id)
       .then(({ approvers: list, can_complete }) => {
         setApprovers(list);
-        setApproverId(list[0]?.id ?? '');
-        setCanComplete(can_complete);
-        setChoice(can_complete ? 'done' : 'review');
+        setApproverId(edit?.approver?.id ?? list[0]?.id ?? '');
+        setCanComplete(edit ? false : can_complete); // an edit stays a review request
+        setChoice(can_complete && !edit ? 'done' : 'review');
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [isOpen, task.id]);
+  }, [isOpen, task.id, edit]);
 
   const close = () => {
     if (!sent.current) note.current?.discardUploads();
@@ -77,7 +83,17 @@ export const SubmitReviewModal: React.FC<Props> = ({ isOpen, onClose, task, onSu
     const noteHtml = note.current?.html() ?? '';
     const approver = approvers.find((a) => a.id === approverId);
     const ok = await confirm(
-      markDone
+      edit
+        ? {
+            title: `Save changes to “${task.title}”?`,
+            message: `${approver?.name ?? 'The approver'} is told the submission was updated. The earlier version is kept in its history.`,
+            confirmLabel: 'Save & resubmit', send: true,
+            action: async () => {
+              await reviewApi.editSubmission(edit.id, { note: noteHtml, note_html: true, approver_id: approverId || undefined, file_ids: files.map((f) => f.id) });
+            },
+            successTitle: 'Submission updated'
+          }
+        : markDone
         ? {
             title: `Mark “${task.title}” as done?`,
             message: 'It goes straight to Done with no review. Your timer stops.',
@@ -106,7 +122,7 @@ export const SubmitReviewModal: React.FC<Props> = ({ isOpen, onClose, task, onSu
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={close} title={markDone ? 'Mark as done' : 'Submit for review'} maxWidth="xl">
+    <Modal isOpen={isOpen} onClose={close} title={edit ? 'Edit submission' : markDone ? 'Mark as done' : 'Submit for review'} maxWidth="xl">
       <form noValidate onSubmit={submit} className="space-y-4">
         {error && (
           <div className="tm-error px-4 py-3 text-xs font-semibold">{error}</div>
@@ -115,7 +131,8 @@ export const SubmitReviewModal: React.FC<Props> = ({ isOpen, onClose, task, onSu
         <RichNoteField
           key={formKey}
           ref={note}
-          label={task.status === 'changes_requested' ? 'Your reply' : 'Note'}
+          initialHtml={edit ? editorHtml(edit) : undefined}
+          label={edit ? 'Note' : task.status === 'changes_requested' ? 'Your reply' : 'Note'}
           name="note"
           placeholder="What did you do, and what should the reviewer look at?"
           error={f.errors.note}
@@ -171,7 +188,7 @@ export const SubmitReviewModal: React.FC<Props> = ({ isOpen, onClose, task, onSu
             Cancel
           </Button>
           <Button type="submit" disabled={loading || (!markDone && approvers.length === 0)}>
-            {markDone ? 'Mark as done' : 'Submit for review'}
+            {edit ? 'Save & resubmit' : markDone ? 'Mark as done' : 'Submit for review'}
           </Button>
         </div>
       </form>

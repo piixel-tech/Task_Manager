@@ -19,7 +19,7 @@ from app.schemas.office import (
     SeenOut,
     Status,
 )
-from app.services.office import check_photo, post_outs, snippet, tell_everyone, unseen_filter
+from app.services.office import check_photo, check_share_with, post_outs, snippet, tell_everyone, tell_shared, unseen_filter
 from app.services.trash import trash_office_post
 
 router = APIRouter(prefix="/office", tags=["office"])
@@ -80,11 +80,16 @@ async def create_post(body: PostCreate, user: User = Depends(get_current_user)) 
     require(user, "office.post")
     if body.photo_id:
         await check_photo(body.photo_id, user)
+    shared = await check_share_with(body.shared_with_ids, user)
     category = body.category or "general"
     label, emoji = CATEGORIES[category]
-    post = await OfficePost(author_id=user.id, text=body.text, category=category, emoji=emoji, photo_id=body.photo_id, important=body.important).insert()
+    post = await OfficePost(
+        author_id=user.id, text=body.text, category=category, emoji=emoji, photo_id=body.photo_id, important=body.important, shared_with_ids=shared
+    ).insert()
     if body.important:
         await tell_everyone(user, type="office_post", title=f"{emoji} {label}: {user.name} posted", body=snippet(post.text))
+    elif shared:  # told directly (an important post already told everyone, so nobody is told twice)
+        await tell_shared(user, shared, title=f"{user.name} shared an office post with you", body=snippet(post.text))
     return await _one(post.id, user)
 
 

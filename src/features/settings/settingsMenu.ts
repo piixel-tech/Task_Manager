@@ -48,5 +48,9 @@ export const settingsGroupsFor = (role: UserRole | undefined) =>
     .map((g) => ({ ...g, items: g.items.filter((i) => !!role && i.roles.includes(role)) }))
     .filter((g) => g.items.length > 0);
 
+/** Where a person's calendar lives (admins and employees; a client has no calendar pages, so theirs falls back to the profile). */
+export const calendarPath = (viewerRole: UserRole | undefined, userId: string): string =>
+  viewerRole === 'client' ? profilePath(viewerRole, userId) : `${basePath(viewerRole)}/calendar/${userId}`;
+
 /** Where a person's profile view lives (the same page for every role). */
 export const profilePath = (viewerRole: UserRole | undefined, userId: string): string => `${basePath(viewerRole)}/people/${userId}`;

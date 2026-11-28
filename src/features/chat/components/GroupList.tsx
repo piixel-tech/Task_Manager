@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { Emojified } from '../../../utils/fluentEmoji';
 import { Archive, ArrowLeft, AtSign, PanelLeftClose, MessageSquarePlus, Pin, Search, Star, Users } from 'lucide-react';
 import { Avatar } from '../../../components/ui/Avatar';
 import { SkeletonRows } from '../../../components/ui/Skeleton';
@@ -255,10 +256,10 @@ export const GroupList: React.FC<Props> = ({ groups, loaded, activeId, meId, onS
                           ) : draft ? (
                             <>
                               <span className="font-semibold text-[var(--tm-danger)]">Draft: </span>
-                              {draft.text.trim() || (draft.reply ? 'Reply' : '')}
+                              <Emojified text={draft.text.trim() || (draft.reply ? 'Reply' : '')} />
                             </>
                           ) : last ? (
-                            `${last.mine || last.sender?.id === meId ? 'You' : (last.sender?.name.split(' ')[0] ?? '?')}: ${last.preview}`
+                            <Emojified text={`${last.mine || last.sender?.id === meId ? 'You' : (last.sender?.name.split(' ')[0] ?? '?')}: ${last.preview}`} />
                           ) : (
                             `${g.members.length} members`
                           )}

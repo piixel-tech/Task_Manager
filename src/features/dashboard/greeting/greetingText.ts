@@ -37,6 +37,8 @@ export interface CelebrationLite {
   kind: 'birthday' | 'milestone';
   label: string;
   months: number | null;
+  /** Birthdays: the age they turn today (worked out by the server from the birth year). */
+  age?: number | null;
   duration?: string | null;
   company?: string | null;
 }
@@ -65,6 +67,8 @@ export interface Heading {
 
 const firstName = (name = ''): string => name.trim().split(/\s+/)[0] ?? '';
 const andList = (xs: string[]): string => (xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+/** 22 -> "22nd", 11 -> "11th", 103 -> "103rd". */
+export const ordinal = (n: number): string => `${n}${n % 100 >= 10 && n % 100 <= 20 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th'}`;
 const where = (c: CelebrationLite) => (c.company ? `at ${c.company}` : 'on the team');
 
 /** The heading for my own celebration: "Happy birthday, Kanisha!" / "Happy 1 year at Piixel, Kanisha!". */
@@ -82,7 +86,12 @@ export function othersHeading(people: CelebrationLite[]): string {
   const born = people.filter((c) => c.kind === 'birthday');
   const work = people.filter((c) => c.kind === 'milestone');
   const parts: string[] = [];
-  if (born.length) parts.push(`Today is ${andList(born.map((c) => `${firstName(c.name)}'s`))} birthday${born.length > 1 ? 's' : ''}`);
+  if (born.length) {
+    const aged = born.every((c) => !!c.age); // "Today is Sam's 22nd Birthday" when every age is known
+    parts.push(
+      `Today is ${andList(born.map((c) => `${firstName(c.name)}'s${aged ? ` ${ordinal(c.age!)}` : ''}`))} ${aged ? 'Birthday' : 'birthday'}${born.length > 1 ? 's' : ''}`
+    );
+  }
   if (work.length) {
     const same = work.every((c) => c.duration === work[0].duration && c.company === work[0].company);
     parts.push(

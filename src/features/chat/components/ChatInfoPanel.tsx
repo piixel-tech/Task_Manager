@@ -81,7 +81,7 @@ export const ChatInfoPanel: React.FC<{ group: ChatGroup; meId: string; onClose?:
         <ul className="space-y-0.5">
           {group.members.map((u) => (
             <li key={u.id}>
-              <PersonLink userId={u.id} className="flex items-center gap-2.5 rounded-[var(--tm-radius-md)] px-1.5 py-1.5 hover:bg-[var(--tc-other-bg)]">
+              <PersonLink userId={u.id} to="calendar" className="flex items-center gap-2.5 rounded-[var(--tm-radius-md)] px-1.5 py-1.5 hover:bg-[var(--tc-other-bg)]">
                 <Avatar name={u.name} src={u.avatar_url ?? undefined} size="sm" />
                 <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-[var(--tm-ink)]">
                   {u.name}

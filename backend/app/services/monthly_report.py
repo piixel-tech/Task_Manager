@@ -11,7 +11,7 @@ from beanie import PydanticObjectId
 from pymongo.errors import DuplicateKeyError
 
 from app.core.timeutil import as_utc, to_local_date, today_local, tz
-from app.models import Company, DailyStatus, File, MonthlyReport, Project, Subfolder, Task, TaskActivity, TaskReview, TimeLog, User, Workspace
+from app.models import Company, DailyStatus, File, LeaveRequest, MonthlyReport, Project, Subfolder, Task, TaskActivity, TaskReview, TimeLog, User, Workspace
 from app.schemas.report import (
     Attendance,
     AttendanceDay,
@@ -150,10 +150,25 @@ async def _schedule(user: User, first: date, last: date, today: date) -> tuple[i
         while d <= end:
             holidays.add(d)
             d += timedelta(days=1)
+    # A weekly off the person marked Present or WFH is a normal working day for them (a holiday stays off).
+    worked_offs = {
+        r.date
+        for r in await DailyStatus.find({"user_id": user.id, "date": {"$gte": first.isoformat(), "$lte": last.isoformat()}}).to_list()
+        if r.status in ("present", "wfh")
+    }
+    on_leave: set[str] = set()  # days under approved full-day leave are not working days either
+    for r in await LeaveRequest.find(
+        {"user_id": user.id, "type": "leave", "duration": "full", "status": "approved", "deleted_at": None,
+         "start_date": {"$lte": last.isoformat()}, "end_date": {"$gte": first.isoformat()}}
+    ).to_list():
+        d, e = date.fromisoformat(r.start_date), date.fromisoformat(r.end_date)
+        while d <= e:
+            on_leave.add(d.isoformat())
+            d += timedelta(days=1)
     off: list[str] = []
     scheduled, cur = 0, first
     while cur <= last:
-        if cur.weekday() in weekly or cur in holidays:
+        if cur in holidays or cur.isoformat() in on_leave or (cur.weekday() in weekly and cur.isoformat() not in worked_offs):
             off.append(cur.isoformat())
         elif cur <= today:
             scheduled += 1

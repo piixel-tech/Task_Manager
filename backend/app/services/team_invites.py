@@ -4,6 +4,7 @@ The admin fills in name, email, company, role and job title; we email a "Join Ta
 confirms their name, chooses a password, and becomes a normal employee (or admin) of that company. Only the hash of the token is stored.
 An admin can resend (a new link, the old one stops) or cancel.
 """
+import asyncio
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -13,12 +14,14 @@ from pymongo.errors import DuplicateKeyError
 
 from app.core.security import hash_password
 from app.core.timeutil import as_utc
-from app.models import Company, TeamInvite, User
+from app.models import Company, EmailLog, TeamInvite, User
 from app.models.team_invite import INVITE_DAYS
 from app.services import email as mail
 from app.services.notify import notify
 from app.services.password_reset import rule_problems
 
+FIRST_TRY_POLLS = 40  # x FIRST_TRY_WAIT seconds: how long the admin waits to hear how the first try went
+FIRST_TRY_WAIT = 0.4
 GONE = "This invitation has expired, was cancelled or was already used."
 
 
@@ -38,10 +41,10 @@ async def _company_name(company_id) -> str:
     return company.name if company else "the team"
 
 
-async def _send(invite: TeamInvite, token: str, inviter: str) -> None:
+async def _send(invite: TeamInvite, token: str, inviter: str):
     company = await _company_name(invite.company_id)
     role = "an admin" if invite.role == "admin" else "a team member"
-    await mail.send_email(
+    return await mail.send_email(
         invite.email,
         "team_invite",
         f"{inviter} invited you to join {company} on Task Manager",
@@ -73,8 +76,26 @@ async def create(admin: User, *, name: str, email: str, company_id, role: str, t
         email=email, name=name, role=role, company_id=company_id, title=title, token_hash=_hash(token), created_by=admin.id,
         expires_at=datetime.now(timezone.utc) + timedelta(days=INVITE_DAYS),
     ).insert()
-    await _send(invite, token, admin.name)
+    entry = await _send(invite, token, admin.name)
+    await _confirm_first_delivery(invite, entry)
     return invite
+
+
+async def _confirm_first_delivery(invite: TeamInvite, entry) -> None:
+    """The first invitation goes out in the background; wait for its first try so a failure is told to the admin at once instead of the
+    person simply never getting it. A slow or retrying send is not an error: it keeps going."""
+    if entry is None or getattr(entry, "id", None) is None:
+        return
+    for _ in range(FIRST_TRY_POLLS):
+        row = await EmailLog.get(entry.id)
+        if row is None or row.status == "sent":
+            return
+        if row.status == "failed":
+            raise HTTPException(
+                status.HTTP_502_BAD_GATEWAY,
+                f"The invitation for {invite.email} was saved but the email could not be sent ({row.error}). Use Resend once the email problem is fixed.",
+            )
+        await asyncio.sleep(FIRST_TRY_WAIT)
 
 
 async def resend(admin: User, invite: TeamInvite) -> TeamInvite:

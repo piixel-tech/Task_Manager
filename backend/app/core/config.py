@@ -24,6 +24,7 @@ class Settings(BaseSettings):
 
     UPLOAD_DIR: str = "uploads"
     MAX_UPLOAD_MB: int = 25
+    GIPHY_API_KEY: str = ""  # the chat's sticker and GIF picker (https://developers.giphy.com); empty = the picker says it is not set up
 
     # --- Integrations (see backend/README.md > Google Calendar) ---
     # Fernet key(s) that encrypt third-party tokens at rest. Comma-separated: the first encrypts, all can decrypt (key rotation).

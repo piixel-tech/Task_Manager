@@ -5,6 +5,7 @@ from beanie import PydanticObjectId
 from pydantic import AnyHttpUrl, BaseModel, Field
 
 from app.models.file import DriveMeta
+from app.models.gif import GifEntry
 
 
 class FileOut(BaseModel):
@@ -16,6 +17,7 @@ class FileOut(BaseModel):
     kind: Literal["upload", "link"]
     url: str
     drive: DriveMeta | None = None
+    giphy: GifEntry | None = None  # a chat sticker / GIF: its GIPHY id and addresses
     created_at: datetime
 
 

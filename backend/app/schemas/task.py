@@ -115,6 +115,7 @@ class TaskOut(BaseModel):
     timer_started_at: datetime | None
     created_at: datetime
     can_edit: bool  # details, assets, reassign, delete
+    can_edit_details: bool = False  # details and assets: also the creator and the assignee
     can_work: bool  # progress and timer (the assignee, while the task is open)
     pending_review_id: PydanticObjectId | None = None  # the submission awaiting a decision
     can_review: bool = False  # the viewer may approve / request changes on it

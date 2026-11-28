@@ -7,6 +7,8 @@ import { useFieldErrors } from '../../../hooks/useFieldErrors';
 import { FieldError } from '../../../components/ui/FieldError';
 import { assetApi, type Asset } from '../../../services/http/taskApi';
 import { officeApi, type OfficePost } from '../../../services/http/officeApi';
+import { directoryApi } from '../../../services/http/directoryApi';
+import { MemberSelect, type GuestPerson } from '../../calendar/components/GuestFields';
 
 const MAX_PHOTO_MB = 10;
 
@@ -23,6 +25,9 @@ export const NewPostModal: React.FC<Props> = ({ isOpen, onClose, onPosted }) => 
   const [text, setText] = useState('');
   const [photo, setPhoto] = useState<{ asset: Asset; preview: string } | null>(null);
   const [important, setImportant] = useState(false);
+  const [sharedWith, setSharedWith] = useState<string[]>([]);
+  const [team, setTeam] = useState<GuestPerson[] | null>(null);
+  const [teamError, setTeamError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const f = useFieldErrors<'text'>();
@@ -39,6 +44,15 @@ export const NewPostModal: React.FC<Props> = ({ isOpen, onClose, onPosted }) => 
     setText('');
     setPhoto(null);
     setError(null);
+    setSharedWith([]);
+    // The people a post can be shared with: fetched each time the form opens, so new members show up.
+    directoryApi
+      .team()
+      .then((rows) => {
+        setTeam(rows.map((r) => ({ id: r.id, name: r.name, avatar_url: r.avatar_url, title: r.title, role: r.role, company: r.company_name })));
+        setTeamError(null);
+      })
+      .catch((err) => setTeamError(err instanceof Error ? err.message : 'Could not load the team'));
   }, [isOpen]);
 
   const close = () => {
@@ -74,10 +88,14 @@ export const NewPostModal: React.FC<Props> = ({ isOpen, onClose, onPosted }) => 
     let created: OfficePost | null = null;
     const ok = await confirm({
       title: 'Post to the office board?',
-      message: important ? 'Everyone on the team is notified straight away.' : 'It goes on the board. Nobody is notified.',
+      message: important
+        ? 'Everyone on the team is notified straight away.'
+        : sharedWith.length
+          ? `It goes on the board. ${sharedWith.length === 1 ? 'The person you picked is' : `The ${sharedWith.length} people you picked are`} told directly.`
+          : 'It goes on the board. Nobody is notified.',
       confirmLabel: 'Post',
       action: async () => {
-        created = await officeApi.create(body, photo?.asset.id ?? null, important);
+        created = await officeApi.create(body, photo?.asset.id ?? null, important, sharedWith);
       },
       successTitle: 'Posted to the office board'
     });
@@ -139,6 +157,8 @@ export const NewPostModal: React.FC<Props> = ({ isOpen, onClose, onPosted }) => 
             </Button>
           )}
         </div>
+
+        <MemberSelect people={team ?? []} value={sharedWith} onChange={setSharedWith} loading={team === null && !teamError} error={teamError} label="Share with user (optional)" />
 
         <label className="flex items-center gap-2 text-[13px] font-semibold text-[var(--tm-ink-soft)]">
           <input type="checkbox" checked={important} onChange={(e) => setImportant(e.target.checked)} className="h-4 w-4 accent-[var(--tm-primary)]" />

@@ -52,6 +52,8 @@ async def review_outs(reviews: list[TaskReview], viewer: User) -> list[ReviewOut
                 decided_by=brief(people[r.decided_by]) if r.decided_by in people else None,
                 decided_at=r.decided_at,
                 created_at=r.created_at,
+                edited_at=r.edited_at,
+                revision_count=len(r.revisions),
                 can_decide=r.decision == "pending" and can(viewer, "task.review", sub, approver_id=r.approver_id),
                 hidden_in_mine=viewer.id in r.mine_hidden_for,
             )

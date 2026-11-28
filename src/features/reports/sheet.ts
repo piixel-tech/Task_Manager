@@ -94,7 +94,8 @@ export function buildSheet(report: MonthlyReport, today: Date = new Date()): She
   for (let n = 1; n <= last; n++) {
     const date = `${report.month}-${pad(n)}`;
     const wd = new Date(y, m - 1, n).getDay();
-    const dayOff = wd === 0 || off.has(date);
+    const worked = byDate.get(date)?.status === 'present' || byDate.get(date)?.status === 'wfh'; // a Sunday worked is a working day
+    const dayOff = (wd === 0 && !worked) || off.has(date);
     const future = date > todayIso;
     if (!dayOff) {
       working++;

@@ -135,6 +135,8 @@ def can(
         return admin or (staff and (visible or target_id == user.id))
     if action == "task.edit":  # details, assets, reassigning, deleting
         return admin or (staff and (head or (worker and creator_id == user.id)))
+    if action == "task.edit_details":  # the details and assets: also the task's creator and its assignee, whatever their role or subfolder
+        return admin or (staff and (head or creator_id == user.id or target_id == user.id))
     if action == "activity.resolve":  # tick a mid-way change or comment: heads, admins, the task's assignee, the comment's author or assignee
         return admin or (staff and (head or target_id == user.id or creator_id == user.id or assigned_id == user.id))
     if action == "activity.post":  # a comment or a mid-way change: members, anyone on the team in an open subfolder, the task's assignee. Not view-only readers.

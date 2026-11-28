@@ -103,6 +103,7 @@ class StatusOut(BaseModel):
     present_minutes: int = 0
     edits: list[StatusEditOut] = Field(default_factory=list)  # the full log, admins only
     locked: bool = True  # a submitted day can only be changed by an admin
+    approved_leave: bool = False  # not a stored status: the day is covered by approved leave (shown as an approved holiday)
 
     @field_validator("set_at", "login_at", "edited_at")
     @classmethod

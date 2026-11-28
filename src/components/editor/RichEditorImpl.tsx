@@ -44,6 +44,8 @@ export interface RichEditorProps {
   label?: string;
   /** `chat`: attach | grey rounded input with Aa (formatting) and emoji | voice / send, with the formatting bar tucked away until Aa is pressed. */
   variant?: 'default' | 'chat';
+  /** Chat variant: what the emoji button opens, instead of the plain emoji list (the chat's Emoji | GIF | Stickers picker). */
+  emojiPanel?: (ctx: { insertEmoji: (emoji: string) => void; close: () => void }) => React.ReactNode;
 }
 
 const MAX_SUGGESTIONS = 6;
@@ -137,7 +139,7 @@ function mentionPopup() {
  * emoji and @mentions. It produces HTML; the server cleans it again before storing, and RichText shows it safely.
  */
 export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function RichEditor(
-  { initialHtml = '', placeholder = 'Type a message', people, onChange, onSubmit, autoFocus, disabled, leading, trailing, inside, maxHeightClass = 'max-h-40', label = 'Message', variant = 'default' },
+  { initialHtml = '', placeholder = 'Type a message', people, onChange, onSubmit, autoFocus, disabled, leading, trailing, inside, maxHeightClass = 'max-h-40', label = 'Message', variant = 'default', emojiPanel },
   ref
 ) {
   const peopleRef = useRef(people);
@@ -153,6 +155,24 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
   const [linkUrl, setLinkUrl] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [formatOpen, setFormatOpen] = useState(false);
+  const pickerRef = useRef<HTMLDivElement>(null);
+
+  // The chat picker closes on a click outside it (the emoji button toggles it itself) and on Escape.
+  useEffect(() => {
+    if (!emojiOpen || !emojiPanel) return;
+    const down = (e: MouseEvent) => {
+      const t = e.target as Element | null;
+      if (pickerRef.current?.contains(t) || t?.closest?.('[aria-label="Emoji"]')) return;
+      setEmojiOpen(false);
+    };
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && setEmojiOpen(false);
+    document.addEventListener('mousedown', down);
+    document.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('mousedown', down);
+      document.removeEventListener('keydown', key);
+    };
+  }, [emojiOpen, emojiPanel]);
 
   const editor = useEditor({
     content: initialHtml,
@@ -373,7 +393,13 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
             </button>
           </div>
         )}
-        {emojiOpen && (
+        {emojiOpen && emojiPanel && (
+          // Anchored above the composer, inside its own width (never wider than the chat panel), 360 px when there is room.
+          <div ref={pickerRef} className="absolute bottom-full left-0 z-50 mb-2 w-[min(360px,100%)]">
+            {emojiPanel({ insertEmoji: (e) => editor.chain().focus().insertContent(e).run(), close: () => setEmojiOpen(false) })}
+          </div>
+        )}
+        {emojiOpen && !emojiPanel && (
           <div className="absolute bottom-full right-0 z-50 mb-2">
             <Suspense fallback={<div className="rounded-[var(--tm-radius-sm)] border border-[var(--tm-border)] bg-[var(--tm-card)] p-4 text-[12px]">Loading emoji…</div>}>
               <EmojiPicker

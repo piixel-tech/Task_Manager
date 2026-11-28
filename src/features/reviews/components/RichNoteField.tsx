@@ -22,10 +22,12 @@ interface Props {
   onFiles: (files: Asset[]) => void;
   onEdit?: () => void;
   autoFocus?: boolean;
+  /** Start with this content (editing a submission). */
+  initialHtml?: string;
 }
 
 /** The New task description editor (bold, italic, lists, link, code, emoji) with an attachments section underneath. */
-export const RichNoteField = forwardRef<RichNoteHandle, Props>(function RichNoteField({ label, name, placeholder, error, files, onFiles, onEdit, autoFocus }, ref) {
+export const RichNoteField = forwardRef<RichNoteHandle, Props>(function RichNoteField({ label, name, placeholder, error, files, onFiles, onEdit, autoFocus, initialHtml }, ref) {
   const editor = useRef<RichEditorHandle>(null);
   const uploaded = useRef<Set<string>>(new Set());
 
@@ -50,7 +52,7 @@ export const RichNoteField = forwardRef<RichNoteHandle, Props>(function RichNote
     <>
       <FieldGroup name={name} error={error}>
         <span className="mb-1.5 block text-[12.5px] font-bold text-[var(--tm-ink-soft)]">{label}</span>
-        <RichEditor ref={editor} placeholder={placeholder} onChange={() => onEdit?.()} maxHeightClass="max-h-64" label={label} autoFocus={autoFocus} />
+        <RichEditor ref={editor} initialHtml={initialHtml} placeholder={placeholder} onChange={() => onEdit?.()} maxHeightClass="max-h-64" label={label} autoFocus={autoFocus} />
       </FieldGroup>
       <AssetPicker value={files} onChange={change} onUploaded={(ids) => ids.forEach((id) => uploaded.current.add(id))} />
     </>

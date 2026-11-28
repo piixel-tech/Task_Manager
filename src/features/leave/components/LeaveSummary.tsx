@@ -2,6 +2,9 @@ import React from 'react';
 import { format, parseISO } from 'date-fns';
 import { ArrowRight } from 'lucide-react';
 import { ApproverPicker } from './ApproverPicker';
+import { useAuthStore } from '../../../store/authStore';
+import { useWorkspaceStore } from '../../../store/useWorkspaceStore';
+import { dayOffOn } from '../../workspace/dayOff';
 import { Textarea } from '../../../components/ui/Input';
 import type { LeaveDuration, LeaveType } from '../../../services/http/leaveApi';
 import { DURATION_LABEL, TYPE_LABEL, workingDays, type Selection } from '../leaveUtils';
@@ -47,7 +50,10 @@ export const LeaveSummary: React.FC<{
   const f = useLeaveForm({ active: true, start: selection.start, end, onSent });
   const { admins } = f;
   const duration: LeaveDuration = f.oneDay ? f.duration : 'full';
-  const days = picked ? workingDays(selection.start!, end!, duration) : 0;
+  const workspace = useWorkspaceStore((s) => s.workspace);
+  const companyId = useAuthStore((s) => s.user?.companyId);
+  // Weekly offs and holidays come from the workspace settings; every other day (Saturday included) counts.
+  const days = picked ? workingDays(selection.start!, end!, duration, workspace ? (d) => !!dayOffOn(workspace, d, companyId) : undefined) : 0;
 
   return (
     <aside aria-label="Your request" className="h-fit rounded-[var(--tm-radius-card)] border border-[var(--tm-border)]/60 bg-[var(--tm-card)] p-5 shadow-soft-xs ">

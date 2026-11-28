@@ -23,6 +23,8 @@ interface Props {
   value: string;
   year: string;
   onChange: (value: string, year: string) => void;
+  /** The birth year (and so the birthday) must be filled in. */
+  required?: boolean;
 }
 
 /**
@@ -31,7 +33,7 @@ interface Props {
  *
  * The day and month are held here, so one can be chosen before the other. The parent only gets "MM-DD" once both are set.
  */
-export const BirthdayFields: React.FC<Props> = ({ value, year, onChange }) => {
+export const BirthdayFields: React.FC<Props> = ({ value, year, onChange, required }) => {
   const [{ month, day }, setParts] = useState(() => split(value));
 
   // Follow the saved value when it changes from outside (after saving, or loaded from another tab), but not while a half-picked
@@ -52,7 +54,7 @@ export const BirthdayFields: React.FC<Props> = ({ value, year, onChange }) => {
   return (
     <div className="grid grid-cols-[1fr_1.4fr_1fr] gap-3">
       <Select
-        label="Birthday day"
+        label={required ? 'Birthday day *' : 'Birthday day'}
         value={day}
         onChange={(e) => pick(month, e.target.value)}
         options={[{ value: '', label: 'Day' }, ...Array.from({ length: days }, (_, i) => ({ value: pad(i + 1), label: String(i + 1) }))]}
@@ -64,14 +66,14 @@ export const BirthdayFields: React.FC<Props> = ({ value, year, onChange }) => {
         options={[{ value: '', label: 'Month' }, ...MONTHS.map((n, i) => ({ value: pad(i + 1), label: n }))]}
       />
       <Input
-        label="Year (optional)"
+        label={required ? 'Birth year *' : 'Year (optional)'}
         inputMode="numeric"
         maxLength={4}
-        placeholder="Private"
+        placeholder={required ? 'e.g. 1998' : 'Private'}
         value={year}
         disabled={!value}
         onChange={(e) => onChange(value, e.target.value.replace(/\D/g, '').slice(0, 4))}
-        title="Never shown to anyone"
+        title={required ? 'Used to work out your age' : 'Never shown to anyone'}
       />
     </div>
   );

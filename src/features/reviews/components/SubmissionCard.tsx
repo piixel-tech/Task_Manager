@@ -40,9 +40,13 @@ export const SubmissionCard: React.FC<{
   onOpen: () => void;
   /** "Fix & resubmit": opens the submit form for this task. */
   onResubmit?: () => void;
+  /** "Edit & resubmit": change the note, files or approver of a submission still waiting for review. */
+  onEdit?: () => void;
+  /** "Edit task": change the task's own title, description and attachments. */
+  onEditTask?: () => void;
   /** Take it off my list (the task and its history stay). */
   onRemove?: () => void;
-}> = ({ review: r, onOpen, onResubmit, onRemove }) => {
+}> = ({ review: r, onOpen, onResubmit, onEdit, onEditTask, onRemove }) => {
   const sentBack = r.decision === 'changes_requested';
   return (
     <article className={`rounded-2xl bg-[var(--tm-card)] p-4 shadow-soft-xs ${sentBack ? 'border-2 border-[var(--tm-danger)]' : 'border border-[var(--tm-border)]/60'}`}>
@@ -83,6 +87,7 @@ export const SubmissionCard: React.FC<{
             ) : (
               <>
                 With <strong className="text-[var(--tm-ink)]">{r.approver?.name ?? 'a head'}</strong> · submitted {ago(r.created_at)}
+                {r.edited_at && ` · edited ${ago(r.edited_at)}`}
               </>
             )}
           </p>
@@ -104,6 +109,16 @@ export const SubmissionCard: React.FC<{
         <Button size="sm" variant="ghost" onClick={onOpen}>
           Open
         </Button>
+        {r.decision === 'pending' && onEditTask && (
+          <Button size="sm" variant="outline" onClick={onEditTask}>
+            Edit task
+          </Button>
+        )}
+        {r.decision === 'pending' && onEdit && (
+          <Button size="sm" onClick={onEdit}>
+            Edit &amp; resubmit
+          </Button>
+        )}
         {sentBack && onResubmit && (
           <Button size="sm" onClick={onResubmit}>
             Fix &amp; resubmit

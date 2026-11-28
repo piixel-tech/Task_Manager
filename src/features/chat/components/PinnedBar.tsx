@@ -5,6 +5,7 @@ import { fadeIn, listItemVariants } from '../../../components/ui/motion';
 import { useMotionPrefs } from '../../../components/ui/useMotionPrefs';
 import { chatApi, type ChatGroup, type ChatMessage, type Pin as PinEntry } from '../../../services/http/chatApi';
 import { previewOf } from '../chatUtils';
+import { Emojified } from '../../../utils/fluentEmoji';
 
 interface Props {
   group: ChatGroup;
@@ -47,7 +48,7 @@ export const PinnedBar: React.FC<Props> = ({ group, onJump, onToggle }) => {
         <motion.div key={newest.message.id} className="min-w-0 flex-1" variants={fadeIn} initial={reduced ? false : 'hidden'} animate="show">
           <button type="button" onClick={() => onJump(newest.message.id)} className="block w-full text-left" aria-label="Go to the pinned message">
             <span className="block truncate text-[12.5px] text-[var(--tm-ink-soft)]">
-              <span className="font-semibold text-[var(--tm-ink)]">{newest.message.sender?.name ?? 'Former member'}</span> · {previewOf(newest.message)}
+              <span className="font-semibold text-[var(--tm-ink)]">{newest.message.sender?.name ?? 'Former member'}</span> · <Emojified text={previewOf(newest.message)} />
             </span>
           </button>
         </motion.div>
@@ -87,7 +88,7 @@ export const PinnedBar: React.FC<Props> = ({ group, onJump, onToggle }) => {
                 <span className="block text-[11px] font-bold text-[var(--tm-ink-muted)]">
                   {p.message.sender?.name ?? 'Former member'} · pinned by {p.pinned_by?.name ?? 'someone'}
                 </span>
-                <span className="block truncate text-[13px] text-[var(--tm-ink)]">{previewOf(p.message)}</span>
+                <span className="block truncate text-[13px] text-[var(--tm-ink)]"><Emojified text={previewOf(p.message)} /></span>
               </button>
               {group.can_pin && (
                 <button type="button" aria-label="Unpin" title="Unpin" onClick={() => void onToggle(p.message)} className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-[var(--tm-ink-muted)] hover:bg-[var(--tm-bg-sunken)]">

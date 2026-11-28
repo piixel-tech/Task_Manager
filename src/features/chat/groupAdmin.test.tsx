@@ -75,7 +75,7 @@ describe('group admins', () => {
     expect(screen.getByText('Creator')).toBeTruthy();
   });
 
-  it('someone who is not an admin can only add people and leave', () => {
+  it('someone who is not an admin can only view the members and leave', () => {
     open(group({ is_admin: false, can_manage: false }), 'u2');
     expect(screen.queryByRole('button', { name: /add photo/i })).toBeNull();
     expect(screen.queryByLabelText('Description')).toBeNull();
@@ -83,7 +83,7 @@ describe('group admins', () => {
     expect(screen.queryByRole('button', { name: /make .* an admin/i })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Remove Cleo' })).toBeNull();
     expect(screen.queryByRole('button', { name: /delete group/i })).toBeNull();
-    expect(screen.getByRole('button', { name: /add people/i })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /add people/i })).toBeNull();
     expect(screen.getByRole('button', { name: /leave group/i })).toBeTruthy();
   });
 

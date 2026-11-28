@@ -16,7 +16,10 @@ import { useDraftStore } from '../../../store/useDraftStore';
 import { plainText } from '../../reviews/reviewData';
 import { isLocalId, localAsset, useOutboxStore } from '../../../store/useOutboxStore';
 import { NetworkError } from '../../../services/api';
-import { chatApi, type ChatGroup, type ChatMessage, type SendInput } from '../../../services/http/chatApi';
+import { chatApi, type ChatGroup, type ChatMessage, type GifItem, type SendInput } from '../../../services/http/chatApi';
+import { ChatPicker } from './ChatPicker';
+import { Emojified } from '../../../utils/fluentEmoji';
+import type { GifKind } from './GifPicker';
 import { PollModal } from './PollModal';
 import { mmss, previewOf, scheduleOptions, toLocalInput, whenLabel } from '../chatUtils';
 
@@ -115,6 +118,23 @@ export const Composer: React.FC<Props> = ({ group, meId, replyTo, onCancelReply,
   const post = async (input: SendInput, assets: Asset[] = attachments) => {
     outbox.queue(groupId, { ...input, reply_to: replyTo?.id }, { assets, replyTo });
     onCancelReply();
+  };
+
+  /** A sticker or GIF was picked: save it as an image and send it on its own, like a photo (for everyone in a personal or group chat). */
+  const sendGif = async (item: GifItem, kind: GifKind): Promise<boolean> => {
+    if (busy) return false;
+    setBusy(true);
+    try {
+      const asset = await chatApi.importGif(item, kind);
+      await post({ type: 'image', file_id: asset.id, body: '', html: false }, [asset]);
+      return true;
+    } catch (err) {
+      if (!isJobCancelled(err)) toast.error('Could not send it', err instanceof Error ? err.message : undefined);
+      return false;
+    } finally {
+      setBusy(false);
+      editor.current?.focus();
+    }
   };
 
   const send = async () => {
@@ -402,7 +422,7 @@ export const Composer: React.FC<Props> = ({ group, meId, replyTo, onCancelReply,
         <div className="mb-2 flex items-start gap-2 rounded-[var(--tm-radius-sm)] border-l-[3px] border-[var(--tm-ink)] bg-[var(--tc-other-bg)] px-3.5 py-2">
           <div className="min-w-0 flex-1 text-[12.5px]">
             <p className="font-semibold text-[var(--tm-ink)]">Replying to {replyTo.sender?.id === meId ? 'yourself' : (replyTo.sender?.name ?? 'a former member')}</p>
-            <p className="line-clamp-1 text-[var(--tm-ink-soft)]">{previewOf(replyTo)}</p>
+            <p className="line-clamp-1 text-[var(--tm-ink-soft)]"><Emojified text={previewOf(replyTo)} /></p>
           </div>
           <button type="button" aria-label="Cancel reply" onClick={onCancelReply} className="text-[var(--tm-ink-muted)] hover:text-[var(--tm-ink)]">
             <X className="h-4 w-4" />
@@ -492,6 +512,15 @@ export const Composer: React.FC<Props> = ({ group, meId, replyTo, onCancelReply,
             ref={editor}
             variant="chat"
             people={people}
+            emojiPanel={({ insertEmoji, close }) => (
+              <ChatPicker
+                onEmoji={insertEmoji}
+                disabled={busy}
+                onGif={async (g, k) => {
+                  if (await sendGif(g, k)) close(); // closes after it is sent
+                }}
+              />
+            )}
             onSubmit={send}
             initialHtml={saved.current?.html}
             onChange={({ html, empty: e }) => {

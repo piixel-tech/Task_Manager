@@ -22,6 +22,7 @@ class Celebration(BaseModel):
     avatar_url: str | None = None
     kind: str  # birthday | milestone
     label: str
+    age: int | None = None  # birthdays: the age they turn today (from their birth year), when it is known
     months: int | None = None  # milestones: months of work
     duration: str | None = None  # milestones: "1 year"
     company: str | None = None  # their company's name

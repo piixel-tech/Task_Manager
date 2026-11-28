@@ -5,10 +5,10 @@ from app.core.deps import get_current_user
 from app.core.permissions import is_head, require
 from app.integrations.runner import schedule_push
 from app.models import Subfolder, Task, TaskReview, User
-from app.models.review import ReviewDecision
+from app.models.review import ReviewDecision, SubmissionRevision
 from app.models.task import OPEN_STATUSES
 from app.schemas.project import UserBrief
-from app.schemas.review import ApproveBody, ChangesBody, HideBody, ReviewOut, ReviewSubmit
+from app.schemas.review import ApproveBody, ChangesBody, HideBody, ReviewEdit, ReviewOut, ReviewSubmit
 from app.services import email as mail
 from app.services import richtext
 from app.services.activity import log_task
@@ -143,6 +143,56 @@ async def submit_task(task_id: PydanticObjectId, body: ReviewSubmit, user: User 
             heading="A submission is waiting for your review",
             text=f"{user.name} submitted \u201c{task.title}\u201d{again} for your review.",
             button_label="Review submission", path=link_for(head, task.id),  # the task page, where the head approves or asks for changes
+        )
+    return (await review_outs([review], user))[0]
+
+
+@router.patch("/reviews/{review_id}/submission", response_model=ReviewOut)
+async def edit_submission(review_id: PydanticObjectId, body: ReviewEdit, user: User = Depends(get_current_user)) -> ReviewOut:
+    """The person who submitted edits a round that is still waiting for its review (note, files, approver) and so resubmits it.
+    The earlier version is kept on the round and the approver is told it changed."""
+    review = await get_review_or_404(review_id)
+    task = await get_task_or_404(review.task_id)
+    sub = await get_subfolder_or_404(task.subfolder_id)
+    if review.submitted_by != user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the person who submitted it can edit it")
+    require(user, "task.work", sub, target_id=task.assignee_id)
+    if review.decision != "pending" or task.status != "submitted":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Only a submission that is waiting for review can be edited")
+    approver_id = body.approver_id or review.approver_id
+    if approver_id != review.approver_id and approver_id not in [p.id for p in await eligible_approvers(sub, task)]:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Pick a head of this subfolder as the approver")
+    await check_assets([f for f in body.file_ids if f not in review.file_ids], user)
+    note, note_html, _ = _rich(body.note, body.note_html, "Write a short note about what you did")
+    files = list(dict.fromkeys(body.file_ids))
+
+    # Only while it is still pending: a decision made a moment ago wins.
+    now = now_utc()
+    revision = SubmissionRevision(at=now, note=review.note, note_html=review.note_html, file_ids=list(review.file_ids), approver_id=review.approver_id)
+    won = await TaskReview.find({"_id": review.id, "decision": "pending"}).update(
+        {"$set": {"note": note, "note_html": note_html, "file_ids": files, "approver_id": approver_id, "edited_at": now}, "$push": {"revisions": revision.model_dump()}}
+    )
+    if not won or won.modified_count != 1:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This submission was just decided. Refresh and try again")
+    review = await get_review_or_404(review.id)
+    await log_task(task, user, f"edited and resubmitted this task (round {review.round})")
+    for who in {approver_id, revision.approver_id} - {None, user.id}:
+        await notify_task(
+            [who],
+            type="review_requested",
+            title=f"Updated submission: {task.title}",
+            body=f"{user.name} edited their submission (round {review.round})." if who == approver_id else f"{user.name} moved this submission to someone else.",
+            task=task,
+            actor=user,
+            page="reviews",
+        )
+    head = await User.get(approver_id)
+    if head is not None and head.is_active and head.id != user.id:
+        await mail.send_quietly(
+            head.email, "review_requested", f"Updated submission: {task.title}",
+            heading="A submission was updated",
+            text=f"{user.name} edited \u201c{task.title}\u201d while it waited for your review.",
+            button_label="Review submission", path=link_for(head, task.id),
         )
     return (await review_outs([review], user))[0]
 

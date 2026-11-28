@@ -152,16 +152,17 @@ async def test_only_a_group_admin_renames_or_relinks(client, team, live):
 
 
 # --- Members ------------------------------------------------------------------------------------------------------------
-async def test_any_member_adds_people_and_the_new_ones_are_told(client, team, live):
+async def test_group_admins_add_people_and_the_new_ones_are_told(client, team, live):
     g = await group(client, team.mia, team.max)
     url = f"/chat/groups/{g['id']}/members"
+    assert (await client.post(url, json={"user_ids": [team.hana.id]}, headers=team.max.headers)).status_code == 403  # Max is a member, not an admin
     await Notification.find_all().delete()
-    r = await client.post(url, json={"user_ids": [team.hana.id, team.max.id]}, headers=team.max.headers)  # Max isn't the creator
+    r = await client.post(url, json={"user_ids": [team.hana.id, team.max.id]}, headers=team.mia.headers)  # the creator
     assert r.status_code == 200 and {m["id"] for m in r.json()["members"]} == {team.mia.id, team.max.id, team.hana.id}
     notes = await Notification.find_all().to_list()
     assert [n.user_id for n in notes] == [team.hana.user.id]  # only the newcomer
-    assert (await client.post(url, json={"user_ids": [team.cleo.id]}, headers=team.max.headers)).status_code == 422
-    assert (await client.post(url, json={"user_ids": []}, headers=team.max.headers)).status_code == 422
+    assert (await client.post(url, json={"user_ids": [team.cleo.id]}, headers=team.mia.headers)).status_code == 422
+    assert (await client.post(url, json={"user_ids": []}, headers=team.mia.headers)).status_code == 422
     assert (await client.post(url, json={"user_ids": [team.vic.id]}, headers=team.ollie.headers)).status_code == 403  # not in the group
 
 

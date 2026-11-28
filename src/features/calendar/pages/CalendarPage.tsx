@@ -201,16 +201,22 @@ export const CalendarPage: React.FC = () => {
     if (!workspace) void useWorkspaceStore.getState().load();
   }, [workspace]);
   const hostCompany = people.get(hostId)?.company_id ?? (isOwn ? me?.companyId : null) ?? null;
-  const dayOff = (day: Date) => dayOffOn(workspace, ymd(day), hostCompany);
+  // A weekly off the person marked Present or WFH is a normal working day; holidays stay off.
+  const dayOff = (day: Date) => {
+    const off = dayOffOn(workspace, ymd(day), hostCompany);
+    const st = statusByDate.get(ymd(day));
+    return off?.kind === 'weekoff' && (st === 'present' || st === 'wfh') ? null : off;
+  };
   const canBook = !isOwn && me?.role !== 'client' && !isPastDay && !onLeave;
 
+  const approvedLeaveOn = (day: Date) => !!statuses.find((s) => s.date === ymd(day))?.approved_leave;
   /** What a day is, for the mini month's tooltip and summary line. */
   const dayDetail = (day: Date) => {
     const st = statusByDate.get(ymd(day));
     const off = dayOff(day);
     const parts = [
       off?.kind === 'holiday' ? `Holiday: ${off.name}` : off?.kind === 'weekoff' ? 'Weekly off' : '',
-      st ? KIND_META[st].label : ''
+      st ? (approvedLeaveOn(day) ? 'Approved holiday' : KIND_META[st].label) : ''
     ].filter(Boolean);
     return parts.length ? parts.join(' · ') : 'No status';
   };
@@ -462,7 +468,7 @@ export const CalendarPage: React.FC = () => {
                   const weekend = off?.kind === 'weekoff';
                   const isSelected = isSameDay(day, selected);
                   const isToday = isSameDay(day, new Date());
-                  const label = `${format(day, 'EEEE d MMMM')}${holiday ? `, ${off.name}` : weekend ? ', weekly off' : ''}${status ? `, ${KIND_META[status].long}` : ''}`;
+                  const label = `${format(day, 'EEEE d MMMM')}${holiday ? `, ${off.name}` : weekend ? ', weekly off' : ''}${status ? `, ${approvedLeaveOn(day) ? 'approved holiday' : KIND_META[status].long}` : ''}`;
                   const matches = !legendFilter || (legendFilter === 'holiday' ? holiday : status === legendFilter);
                   const tipOpen = !!hoverDay && isSameDay(hoverDay, day);
                   const col = idx % 7;
