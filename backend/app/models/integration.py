@@ -18,6 +18,7 @@ class IntegrationConnection(Document):
     user_id: PydanticObjectId
     provider: str  # key in the providers registry, e.g. "google"
     status: ConnectionStatus = "connected"
+    company_id: PydanticObjectId | None = None  # set for company-wide apps (Frame.io): one connection per company, shared by its admins
     account: str = ""  # who they signed in as on the other side (an email)
     access_token: str = ""  # encrypted
     refresh_token: str = ""  # encrypted
@@ -35,6 +36,8 @@ class IntegrationConnection(Document):
         indexes = [
             IndexModel([("user_id", 1), ("provider", 1)], unique=True),
             IndexModel([("provider", 1), ("config.calendars.channel.id", 1)]),
+            IndexModel([("provider", 1), ("company_id", 1)]),
+            IndexModel([("provider", 1), ("config.account_id", 1)]),
         ]
 
 

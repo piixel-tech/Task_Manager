@@ -150,7 +150,7 @@ async def change_password(
     others: dict = {"user_id": user.id, "revoked": False}
     if keep and PydanticObjectId.is_valid(keep):
         others["_id"] = {"$ne": PydanticObjectId(keep)}
-    await Session.find(others).update({"$set": {"revoked": True}})
+    await Session.find(others).update({"$set": {"revoked": True, "ended_at": datetime.now(timezone.utc)}})
     from app.services.password_reset import send_changed_notice
 
     await send_changed_notice(user, "You changed it in Settings.")

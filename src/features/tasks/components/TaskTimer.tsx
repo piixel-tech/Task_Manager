@@ -6,6 +6,7 @@ import { ensureTimerLoaded as ensureLoaded, useTimerStore } from '../../../store
 import { formatDuration } from '../../../utils/format';
 import { useNow } from '../../../hooks/useNow';
 import { StatusDot } from './TaskMeta';
+import { isAssignee } from './TaskAssignees';
 
 /** Fetch a list again whenever the person's timer changes (played, paused, switched, or changed in another tab). */
 export function useReloadOnTimerChange(load: () => unknown) {
@@ -28,7 +29,7 @@ export function useTaskTimer(task: ApiTask) {
   const current = useTimerStore((s) => s.current);
   const receivedAt = useTimerStore((s) => s.receivedAt);
   const busy = useTimerStore((s) => s.busy);
-  const mine = !!meId && task.assignee?.id === meId;
+  const mine = isAssignee(task, meId);
 
   useEffect(() => {
     if (mine) ensureLoaded();

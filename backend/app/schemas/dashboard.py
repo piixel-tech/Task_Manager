@@ -14,6 +14,7 @@ class TaskCounts(BaseModel):
     in_review: int
     running: int  # timers running right now
     open: int
+    approved: int = 0  # finished
     total: int
 
 

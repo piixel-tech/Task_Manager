@@ -26,6 +26,15 @@ class Booking(Document):
     remind_sent: bool = False  # the "starts in 10 minutes" notification went out
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
+    def involves(self, user_id: PydanticObjectId) -> bool:
+        """Everyone who is part of the meeting: the host, whoever booked it (the organizer) and every guest who is on Task Manager."""
+        return user_id in (self.host_user_id, self.booked_by) or any(a.user_id == user_id for a in self.attendees)
+
     class Settings:
         name = "bookings"
-        indexes = [IndexModel([("host_user_id", 1), ("start", 1)])]
+        indexes = [IndexModel([("host_user_id", 1), ("start", 1)]), IndexModel([("booked_by", 1), ("start", 1)]), IndexModel([("attendees.user_id", 1), ("start", 1)])]
+
+
+def involving(user_id: PydanticObjectId) -> dict:
+    """A query for the meetings a person is part of (see `Booking.involves`)."""
+    return {"$or": [{"host_user_id": user_id}, {"booked_by": user_id}, {"attendees.user_id": user_id}]}

@@ -1,4 +1,5 @@
 """Settings > Email (admin only): connect the sender mailbox, send a test, read the Email log."""
+import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
@@ -58,7 +59,8 @@ class LogOut(BaseModel):
 
 class LogPage(BaseModel):
     items: list[LogOut]
-    total: int
+    total: int  # matching the filters, for the pager
+    types: list[str] = []  # every type that has ever been logged, for the filter
 
 
 @router.get("", response_model=EmailStatusOut)
@@ -147,7 +149,22 @@ def _out(e: EmailLog) -> LogOut:
 
 
 @router.get("/log", response_model=LogPage)
-async def email_log(limit: int = Query(50, ge=1, le=200), skip: int = Query(0, ge=0), user: User = Depends(get_current_user)) -> LogPage:
+async def email_log(
+    limit: int = Query(20, ge=1, le=200),
+    skip: int = Query(0, ge=0),
+    q: str = Query("", max_length=100, description="Matches the recipient, subject or error"),
+    status_: str = Query("", alias="status", pattern=r"^(|queued|sent|failed)$"),
+    type_: str = Query("", alias="type", max_length=60),
+    user: User = Depends(get_current_user),
+) -> LogPage:
     require(user, "email.manage")
-    rows = await EmailLog.find_all().sort("-created_at").skip(skip).limit(limit).to_list()
-    return LogPage(items=[_out(e) for e in rows], total=await EmailLog.find_all().count())
+    query: dict = {}
+    if status_:
+        query["status"] = status_
+    if type_:
+        query["type"] = type_
+    if q.strip():
+        rx = {"$regex": re.escape(q.strip()), "$options": "i"}
+        query["$or"] = [{"to": rx}, {"subject": rx}, {"error": rx}]
+    rows = await EmailLog.find(query).sort("-created_at").skip(skip).limit(limit).to_list()
+    return LogPage(items=[_out(e) for e in rows], total=await EmailLog.find(query).count(), types=sorted(await EmailLog.get_motor_collection().distinct("type")))

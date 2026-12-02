@@ -1,3 +1,4 @@
+import { assigneesOf, TaskAssignees } from '../../tasks/components/TaskAssignees';
 import React, { useCallback, useMemo, useState } from 'react';
 import { useNavigate, type NavigateFunction } from 'react-router-dom';
 import { AlertTriangle, ArrowUpRight, CalendarClock, CheckCircle2, CheckSquare, ChevronDown, Clock, Timer } from 'lucide-react';
@@ -52,18 +53,16 @@ const GROUP_EMPTY: Record<Group, { title: string; description: string }> = {
   completed: { title: 'Nothing completed yet', description: 'Approved tasks are kept here.' }
 };
 
-const REFRESH_MS = 30_000;
 const COMPLETED_SHOWN = 8;
 
 /**
  * This subfolder's tasks through the same endpoint as the main task pages, so people only get what they may see.
- * Refreshes on task notifications and every 30s (teammates start and stop timers without a notification),
- * and ticks once a second while a timer is running.
+ * Refreshes on task notifications and on the server's timer events (a teammate starting, pausing or stopping), and ticks once a
+ * second while a timer is running.
  */
 export const useSubfolderTasks = (subfolderId: string) => {
-  // Through the data cache. Task notifications, timer changes and task writes mark it stale (services/realtimeCache.ts); the poll
-  // is for teammates' timers, which send no notification.
-  const query = useApiQuery(['tasks', 'subfolder', subfolderId], () => taskApi.list({ subfolder_id: subfolderId }), { refetchInterval: REFRESH_MS });
+  // Through the data cache. Task notifications, timer events (anyone's) and task writes mark it stale (services/realtimeCache.ts).
+  const query = useApiQuery(['tasks', 'subfolder', subfolderId], () => taskApi.list({ subfolder_id: subfolderId }), );
   const tasks: ApiTask[] | null = query.data ?? null;
   const error = tasks ? null : query.error;
   const fetchedAt = query.fetchedAt;
@@ -168,10 +167,10 @@ const TaskRow: React.FC<{ task: ApiTask; spent: Seconds; sessionSeconds: Seconds
       }`}
     >
       <span className="flex min-w-0 flex-1 basis-[220px] items-center gap-3">
-        <Avatar name={t.assignee?.name ?? '?'} src={t.assignee?.avatar_url ?? undefined} size="md" />
+        <TaskAssignees task={t} size="md" showName={false} />
         <span className="min-w-0">
           <span className="block truncate text-[14px] font-bold text-[var(--tm-ink)]">{t.title}</span>
-          <span className="block truncate text-[12px] text-[var(--tm-ink-muted)]">{t.assignee?.name ?? 'Unassigned'}</span>
+          <span className="block truncate text-[12px] text-[var(--tm-ink-muted)]">{assigneesOf(t).length > 1 ? assigneesOf(t).map((a) => a.user.name).join(', ') : (t.assignee?.name ?? 'Unassigned')}</span>
         </span>
       </span>
       <WorkingAvatars people={workers} />
@@ -224,7 +223,7 @@ export const SubfolderTasksTab: React.FC<TabProps> = ({ data, filter, onFilter }
   const visible = useMemo(
     () =>
       (tasks ?? [])
-        .filter((t) => matches(filter, t) && (!q || t.title.toLowerCase().includes(q) || (t.assignee?.name ?? '').toLowerCase().includes(q)))
+        .filter((t) => matches(filter, t) && (!q || t.title.toLowerCase().includes(q) || assigneesOf(t).some((a) => a.user.name.toLowerCase().includes(q))))
         .sort(byDue),
     [tasks, filter, q]
   );
@@ -378,7 +377,7 @@ export const SubfolderTaskSummary: React.FC<{ data: SubfolderTasksData; onOpen: 
                         t.timer_running ? 'bg-[var(--tm-success-bg)]' : ''
                       }`}
                     >
-                      <Avatar name={t.assignee?.name ?? '?'} src={t.assignee?.avatar_url ?? undefined} size="sm" />
+                      <TaskAssignees task={t} size="sm" showName={false} />
                       <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-[var(--tm-ink)]">{t.title}</span>
                       <WorkingAvatars people={workersOn(t.id)} />
                       {t.timer_running && (

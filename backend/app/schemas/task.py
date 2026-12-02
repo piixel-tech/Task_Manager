@@ -2,13 +2,14 @@ from datetime import date, datetime
 from typing import Literal
 
 from beanie import PydanticObjectId
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.models.task import Priority, TaskStatus
 from app.schemas.file import FileOut
 from app.schemas.project import UserBrief
 
 MAX_ASSETS = 20
+MAX_ASSIGNEES = 15
 
 
 def _clean_date(value: str | None) -> str | None:
@@ -27,11 +28,20 @@ class TaskCreate(BaseModel):
     html: bool = False  # description is HTML from the rich editor
     from_message_id: PydanticObjectId | None = None  # created from this chat message
     from_requirement_id: PydanticObjectId | None = None  # created from this project requirement: its files and links are shared (referenced), not copied
-    assignee_id: PydanticObjectId
+    assignee_id: PydanticObjectId | None = None  # one person (older clients) ...
+    assignee_ids: list[PydanticObjectId] | None = Field(default=None, max_length=MAX_ASSIGNEES)  # ... or several: each works, submits and is reviewed on their own
     start_date: str | None = None
     due_date: str | None = None
     priority: Priority = "medium"
     asset_ids: list[PydanticObjectId] = Field(default_factory=list, max_length=MAX_ASSETS)
+
+    @model_validator(mode="after")
+    def _someone(self) -> "TaskCreate":
+        people = list(dict.fromkeys([*(self.assignee_ids or []), *([self.assignee_id] if self.assignee_id else [])]))
+        if not people:
+            raise ValueError("pick at least one assignee")
+        self.assignee_ids, self.assignee_id = people, people[0]
+        return self
 
     @field_validator("title", "description")
     @classmethod
@@ -52,6 +62,7 @@ class TaskUpdate(BaseModel):
     description: str | None = None
     html: bool = False  # the new description is HTML from the rich editor
     assignee_id: PydanticObjectId | None = None
+    assignee_ids: list[PydanticObjectId] | None = Field(default=None, min_length=1, max_length=MAX_ASSIGNEES)  # the whole new list
     start_date: str | None = None  # send "" to clear
     due_date: str | None = None  # send "" to clear
     priority: Priority | None = None
@@ -89,6 +100,21 @@ class RequirementRef(BaseModel):
     project_id: PydanticObjectId
 
 
+class FrameioLinkOut(BaseModel):
+    file_id: str
+    name: str = ""
+    view_url: str = ""
+
+
+class AssigneeOut(BaseModel):
+    """One person on a task and their own part of it."""
+
+    user: UserBrief
+    status: TaskStatus
+    progress: int = 0
+    timer_running: bool = False
+
+
 class TaskOut(BaseModel):
     id: PydanticObjectId
     project_id: PydanticObjectId
@@ -102,7 +128,15 @@ class TaskOut(BaseModel):
     requirement: "RequirementRef | None" = None  # the project requirement it was made from (only if the viewer can open requirements)
     source: "TaskSource | None" = None  # the chat message it was created from (only if the viewer is in that chat)
     unresolved_changes: int = 0  # open mid-way changes, for the badge on task cards
-    assignee: UserBrief | None
+    frameio: FrameioLinkOut | None = None  # the Frame.io video it is about
+    client_changes_open: int = 0  # client change requests from Frame.io still to do
+    client_changes_total: int = 0
+    assignee: UserBrief | None  # the first assignee
+    assignees: list[AssigneeOut] = Field(default_factory=list)  # everyone on it, each with their own status
+    assignees_done: int = 0  # how many are approved ("2/3 done")
+    assignees_total: int = 1
+    my_status: TaskStatus | None = None  # the viewer's own status when they are one of the assignees
+    overall_status: TaskStatus | None = None  # the task's own status (Done only when every assignee is approved)
     created_by: UserBrief | None
     start_date: str | None = None
     due_date: str | None

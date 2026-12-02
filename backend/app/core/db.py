@@ -2,13 +2,13 @@ from beanie import init_beanie
 from motor.motor_asyncio import AsyncIOMotorClient
 
 from app.core.config import settings
-from app.models import Booking, ChatGroup, ChatMessage, ChecklistItem, ClientApproval, Company, DailyStatus, DeliverablePlan, EmailLog, EmailSender, ExternalEvent, File, GifPrefs, IntegrationConnection, IntegrationLink, Invite, LeaveRequest, MonthlyReport, Notification, OfficePost, PasswordReset, Project, PushSubscription, Requirement, ResetAttempt, ScheduledMessage, Subfolder, StatusReminderSent, Task, TaskActivity, TaskReview, TeamInvite, TimeLog, TrashItem, User, Workspace
+from app.models import Asset, AssetUpload, Booking, ChatGroup, ChatMessage, ChecklistItem, ClientApproval, ClientChange, Company, DailyStatus, DeliverablePlan, EmailLog, EmailSender, ExternalEvent, File, FrameioEvent, GifPrefs, IntegrationConnection, IntegrationLink, Invite, LeaveRequest, MonthlyReport, Notification, OfficePost, PasswordReset, Project, PushSubscription, Requirement, ResetAttempt, ScheduledMessage, Subfolder, StatusReminderSent, Task, TaskActivity, TaskReview, TeamInvite, TimeLog, TrashItem, User, Workspace
 from app.models import Session
 
 client: AsyncIOMotorClient | None = None
 
 # Register Beanie document classes here as models are added.
-DOCUMENT_MODELS: list = [Booking, ChatGroup, ChatMessage, ChecklistItem, ClientApproval, Company, DailyStatus, DeliverablePlan, EmailLog, EmailSender, ExternalEvent, File, GifPrefs, IntegrationConnection, IntegrationLink, Invite, LeaveRequest, MonthlyReport, Notification, OfficePost, PasswordReset, Project, PushSubscription, Requirement, ResetAttempt, ScheduledMessage, Subfolder, StatusReminderSent, Task, TaskActivity, TaskReview, TeamInvite, TimeLog, TrashItem, User, Workspace, Session]
+DOCUMENT_MODELS: list = [Asset, AssetUpload, Booking, ChatGroup, ChatMessage, ChecklistItem, ClientApproval, ClientChange, Company, DailyStatus, DeliverablePlan, EmailLog, EmailSender, ExternalEvent, File, FrameioEvent, GifPrefs, IntegrationConnection, IntegrationLink, Invite, LeaveRequest, MonthlyReport, Notification, OfficePost, PasswordReset, Project, PushSubscription, Requirement, ResetAttempt, ScheduledMessage, Subfolder, StatusReminderSent, Task, TaskActivity, TaskReview, TeamInvite, TimeLog, TrashItem, User, Workspace, Session]
 
 
 async def init_db() -> None:
@@ -21,6 +21,8 @@ async def init_db() -> None:
     await migrate_remove_custom_greeting()
     await migrate_leaked_item_stages()
     await migrate_checklist_to_essentials()
+    await migrate_booking_guests()
+    await migrate_task_assignees()
 
 
 async def migrate_subfolders() -> None:
@@ -126,3 +128,31 @@ async def close_db() -> None:
 async def ping_db() -> None:
     assert client is not None
     await client.admin.command("ping")
+
+
+async def migrate_booking_guests() -> int:
+    """Older bookings stored a guest as a bare email even when the address belongs to someone on Task Manager, so that person was
+    not recognised as part of the meeting (no details, no Join, not on their calendar). Link each such guest to their account.
+    Safe to run on every start: it only touches guests still without an account."""
+    users = {u.email.lower(): u for u in await User.find({"is_active": True, "role": {"$ne": "client"}}).to_list()}
+    fixed = 0
+    async for b in Booking.find({"attendees": {"$elemMatch": {"user_id": None}}}):
+        changed = False
+        for a in b.attendees:
+            person = users.get(a.email.lower())
+            if a.user_id is None and person is not None:
+                a.user_id, a.name = person.id, a.name or person.name
+                changed = True
+        if changed:
+            await b.save()
+            fixed += 1
+    return fixed
+
+
+async def migrate_task_assignees() -> int:
+    """Tasks used to have one assignee. Give every older task the `assignee_ids` list (just that person) so the lists, filters and
+    calendars that look people up by it find it. The task's own status stays as it is: one assignee needs nothing more. Safe to repeat."""
+    result = await Task.get_motor_collection().update_many(
+        {"assignee_ids": {"$exists": False}}, [{"$set": {"assignee_ids": ["$assignee_id"], "assignments": []}}]
+    )
+    return result.modified_count

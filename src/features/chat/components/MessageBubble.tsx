@@ -58,7 +58,7 @@ interface Props {
   animate?: boolean;
 }
 
-const EDIT_WINDOW_MS = 15 * 60 * 1000;
+const EDIT_WINDOW_MS = 5 * 60 * 1000; // the server enforces it too: this only hides the button
 
 const host = (url: string) => {
   try {
@@ -80,7 +80,7 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
   const isClient = group.members.find((u) => u.id === meId)?.role === 'client';
   const [menu, setMenu] = useState(false);
   // A sticker or GIF from the picker can be starred right here (its GIPHY details travel with the file).
-  const gif = m.type === 'image' && !m.deleted && m.file?.giphy ? m.file.giphy : null;
+  const gif = m.type === 'image' && !m.deleted ? (m.gif ?? m.file?.giphy ?? null) : null;
   const gifFav = useGifPrefsStore((s) => !!gif && s.favourites.some((f) => f.kind === gif.kind && f.id === gif.id));
   useEffect(() => {
     if (gif && !useGifPrefsStore.getState().loaded) void useGifPrefsStore.getState().load();
@@ -214,7 +214,22 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
                   )}
                 </div>
               )}
-              {m.type === 'image' && m.file && !(m.album && m.album.length > 1) && (
+              {m.type === 'image' && m.gif && !m.deleted && (
+                <div className="group relative mb-1">
+                  {/* straight from Giphy: small, cached by the browser, loaded only when it scrolls into view */}
+                  <img
+                    src={m.gif.url}
+                    alt={m.gif.title || (m.gif.kind === 'gif' ? 'GIF' : 'Sticker')}
+                    loading="lazy"
+                    decoding="async"
+                    width={m.gif.width || undefined}
+                    height={m.gif.height || undefined}
+                    className={`max-h-60 max-w-[240px] rounded-[16px] ${m.gif.kind === 'sticker' ? 'bg-transparent object-contain' : 'bg-[var(--tm-card-muted)] object-cover'}`}
+                  />
+                  <StarButton entry={m.gif} label={m.gif.kind === 'gif' ? 'GIF' : 'sticker'} />
+                </div>
+              )}
+              {m.type === 'image' && m.file && !m.gif && !(m.album && m.album.length > 1) && (
                 <div className="group relative mb-1">
                   <button type="button" onClick={open} aria-label="Open photo" className="block overflow-hidden rounded-[16px]">
                     <AuthImage url={m.file.url} thumb={640} alt={m.body || 'Photo'} className="max-h-72 w-full max-w-xs object-cover" placeholderClassName="aspect-[4/3]" />

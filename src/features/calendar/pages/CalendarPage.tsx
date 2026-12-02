@@ -44,9 +44,16 @@ import { EmailInvite, guestPayload, MemberSelect, type GuestPerson } from '../co
 import { directoryApi } from '../../../services/http/directoryApi';
 import { KIND_META, type DayKind } from '../dayStatusMeta';
 
-const DAY_START_HOUR = 0; // the whole day is bookable, day and night
-const DAY_END_HOUR = 24;
 const STEP_MINUTES = 30;
+
+/** The four kinds of start time in the slot picker, with the small legend under it. Past, mine and booked can't be clicked. */
+type SlotKind = 'past' | 'booked' | 'mine' | 'available';
+const SLOT_KINDS: Record<SlotKind, { label: string; className: string }> = {
+  past: { label: 'Past', className: 'cursor-not-allowed border-transparent bg-[var(--tm-bg-sunken)] text-[var(--tm-ink-muted)] opacity-50' },
+  booked: { label: 'Booked by others', className: 'cursor-not-allowed border-transparent bg-[var(--tm-warning-bg)] text-[var(--tm-warning)] line-through' },
+  mine: { label: 'My bookings', className: 'cursor-not-allowed border-[var(--tm-primary)] bg-[var(--tm-primary-soft)] text-[var(--tm-primary-dark)]' },
+  available: { label: 'Available', className: 'border-[var(--tm-border)] bg-[var(--tm-card)] text-[var(--tm-ink)] hover:border-[var(--tm-solid)]' }
+};
 const DURATIONS = [30, 60, 90, 120];
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -230,21 +237,50 @@ export const CalendarPage: React.FC = () => {
   }
   const summaryDay = hoverDay ?? selected;
 
-  /** A start time is free if [start, start+duration) overlaps nothing and isn't in the past. */
+  // Which start times can be booked comes from the server: working hours and days and the host's off half are the backend's rules
+  // (Settings > Workspace). It is asked again whenever the settings, the bookings or the statuses change.
+  const [freeStarts, setFreeStarts] = useState<Set<number> | null>(null);
+  const [slotNote, setSlotNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!canBook || !hostId) return;
+    let live = true;
+    bookingApi
+      .availability(hostId, ymd(selected), duration)
+      .then((r) => {
+        if (!live) return;
+        setFreeStarts(new Set(r.slots.map((s) => Date.parse(s.start))));
+        setSlotNote(r.note);
+      })
+      .catch(() => {
+        if (!live) return;
+        setFreeStarts(new Set());
+        setSlotNote('Could not load the free times');
+      });
+    return () => {
+      live = false;
+    };
+  }, [canBook, hostId, selected, duration, bookings, statuses, workspace]);
+
+  /** Every start time inside the workspace hours, each one of: past, booked by someone else, one of my meetings, or available. Times the
+   *  host is simply off (their other half, hours that don't fit) are left out. */
   const slots = useMemo(() => {
-    const result: { start: Date; free: boolean }[] = [];
-    const first = addMinutes(startOfDay(selected), DAY_START_HOUR * 60);
-    const last = addMinutes(startOfDay(selected), DAY_END_HOUR * 60);
+    const result: { start: Date; kind: SlotKind }[] = [];
+    if (!workspace) return result;
+    const mins = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+    const first = addMinutes(startOfDay(selected), mins(workspace.work_start));
+    const last = addMinutes(startOfDay(selected), mins(workspace.work_end));
+    const mine = (b: Booking) => b.booked_by === me?.id || b.host_user_id === me?.id || !!b.attendees?.some((a) => a.user_id === me?.id);
     for (let t = first; isBefore(t, last); t = addMinutes(t, STEP_MINUTES)) {
       const end = addMinutes(t, duration);
-      const fits = !isBefore(last, end);
-      const clash =
-        bookings.some((b) => parseISO(b.start) < end && parseISO(b.end) > t) ||
-        external.some((e) => e.busy && !e.all_day && parseISO(e.start) < end && parseISO(e.end) > t);
-      result.push({ start: t, free: fits && !clash && !isBefore(t, new Date()) });
+      const overlapping = bookings.filter((b) => parseISO(b.start) < end && parseISO(b.end) > t);
+      const busyElsewhere = external.some((e) => e.busy && !e.all_day && parseISO(e.start) < end && parseISO(e.end) > t);
+      if (isBefore(t, new Date())) result.push({ start: t, kind: 'past' });
+      else if (freeStarts?.has(t.getTime())) result.push({ start: t, kind: 'available' });
+      else if (overlapping.some(mine)) result.push({ start: t, kind: 'mine' });
+      else if (overlapping.length > 0 || busyElsewhere) result.push({ start: t, kind: 'booked' });
     }
     return result;
-  }, [selected, duration, bookings, external]);
+  }, [selected, duration, bookings, external, workspace, freeStarts, me?.id]);
 
   const changeMonth = (delta: number) => {
     const next = addMonths(month, delta);
@@ -369,7 +405,7 @@ export const CalendarPage: React.FC = () => {
   };
   const firstName = (host?.name ?? '').trim().split(/\s+/)[0] || 'them';
 
-  const freeCount = slots.filter((s) => s.free).length;
+  const freeCount = slots.filter((s) => s.kind === 'available').length;
   const scrollToSlots = () => slotsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
   // Arriving from a profile ("…/calendar/<id>#book") goes straight to the free slots, once the calendar has loaded.
@@ -681,7 +717,8 @@ export const CalendarPage: React.FC = () => {
                               {b.note && <p className="mt-0.5 text-[12px] leading-snug text-[var(--tm-ink-soft)]">{b.note}</p>}
                               {b.title !== 'Busy' && (
                                 <p className="mt-1 text-[11.5px] text-[var(--tm-ink-soft)]">
-                                  Booked by {people.get(b.booked_by)?.name ?? 'a teammate'}
+                                  Booked by {b.booked_by === me?.id ? 'you' : (people.get(b.booked_by)?.name ?? 'a teammate')}
+                                  {b.host_user_id !== hostId && ` · with ${people.get(b.host_user_id)?.name ?? 'a teammate'}`}
                                 </p>
                               )}
                               <MeetLink url={b.meet_url} className="mt-2 inline-block" />
@@ -757,24 +794,24 @@ export const CalendarPage: React.FC = () => {
                         options={DURATIONS.map((d) => ({ value: String(d), label: `${d} minutes` }))}
                       />
                       <div>
-                        <span className="mb-1.5 block text-[12px] font-semibold text-[var(--tm-ink-soft)]">Free start times</span>
+                        <span className="mb-1.5 block text-[12px] font-semibold text-[var(--tm-ink-soft)]">Start times</span>
+                        {slots.length === 0 && <p className="text-[13px] text-[var(--tm-ink-muted)]">{slotNote ?? 'No free time that day'}</p>}
                         <div className="grid grid-cols-4 gap-1.5">
-                          {slots.map(({ start, free }) => {
+                          {slots.map(({ start, kind }) => {
+                            const free = kind === 'available';
                             const active = slotStart !== null && isSameDay(start, slotStart) && start.getTime() === slotStart.getTime();
                             return (
                               <button
                                 key={start.toISOString()}
                                 type="button"
                                 disabled={!free}
-                                aria-label={free ? `Book ${format(start, 'HH:mm')}` : `${format(start, 'HH:mm')} is not free`}
+                                aria-label={free ? `Book ${format(start, 'HH:mm')}` : `${format(start, 'HH:mm')}: ${SLOT_KINDS[kind].label.toLowerCase()}`}
                                 title={free ? `Book ${format(start, 'HH:mm')} - ${format(addMinutes(start, duration), 'HH:mm')}` : undefined}
                                 onClick={() => setSlotStart(start)}
                                 className={`rounded-full border py-2 text-[12px] font-semibold tabular-nums transition-colors ${
                                   active
                                     ? 'border-[var(--tm-solid)] bg-[var(--tm-solid)] text-[var(--tm-solid-ink)]'
-                                    : free
-                                      ? 'border-[var(--tm-border)] bg-[var(--tm-card)] text-[var(--tm-ink)] hover:border-[var(--tm-solid)]'
-                                      : 'cursor-not-allowed border-transparent bg-[var(--tm-bg-sunken)] text-[var(--tm-ink-muted)] line-through opacity-60'
+                                    : SLOT_KINDS[kind].className
                                 }`}
                               >
                                 {format(start, 'HH:mm')}
@@ -782,6 +819,14 @@ export const CalendarPage: React.FC = () => {
                             );
                           })}
                         </div>
+                        <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-[11.5px] text-[var(--tm-ink-soft)]" aria-label="Slot colours">
+                          {(Object.keys(SLOT_KINDS) as SlotKind[]).map((k) => (
+                            <li key={k} className="flex items-center gap-1.5">
+                              <span className={`h-3 w-5 rounded-full border ${SLOT_KINDS[k].className.replace(/hover:\S+|cursor-\S+|line-through/g, '')}`} />
+                              {SLOT_KINDS[k].label}
+                            </li>
+                          ))}
+                        </ul>
                       </div>
                     </div>
                   )

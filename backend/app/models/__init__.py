@@ -1,4 +1,5 @@
 from app.models.activity import TaskActivity
+from app.models.asset import Asset, AssetUpload
 from app.models.booking import Booking
 from app.models.chat import ChatGroup, ChatMessage, ScheduledMessage
 from app.models.checklist import ChecklistItem
@@ -7,6 +8,7 @@ from app.models.deliverable import DeliverablePlan
 from app.models.daily_status import DailyStatus
 from app.models.approval import ClientApproval
 from app.models.file import File
+from app.models.frameio import ClientChange, FrameioEvent, FrameioLink
 from app.models.gif import GifPrefs
 from app.models.email import EmailLog, EmailSender
 from app.models.password_reset import PasswordReset, ResetAttempt
@@ -29,11 +31,16 @@ from app.models.user import User
 from app.models.workspace import Workspace
 
 __all__ = [
+    "Asset",
+    "AssetUpload",
     "Booking",
     "ChatGroup",
     "ChatMessage",
     "ChecklistItem",
     "ClientApproval",
+    "ClientChange",
+    "FrameioEvent",
+    "FrameioLink",
     "Company",
     "DailyStatus",
     "DeliverablePlan",

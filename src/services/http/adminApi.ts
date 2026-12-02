@@ -74,7 +74,7 @@ export const securityApi = {
 };
 
 // --- Trash --------------------------------------------------------------------------------------------------
-export type TrashKind = 'task' | 'subfolder' | 'project' | 'message' | 'requirement' | 'activity' | 'office_post';
+export type TrashKind = 'task' | 'subfolder' | 'project' | 'message' | 'requirement' | 'activity' | 'office_post' | 'asset';
 
 export interface TrashRow {
   id: string;

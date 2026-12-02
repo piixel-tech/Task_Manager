@@ -79,7 +79,7 @@ async def _made_tasks(reqs: list[Requirement], viewer: User, siblings: list[Subf
     for t in made:
         if t.requirement_id in out:
             continue
-        if viewer.id in on_task[t.id] and can(viewer, "task.view", by_sub.get(t.subfolder_id), siblings=siblings, target_id=t.assignee_id):
+        if viewer.id in on_task[t.id] and can(viewer, "task.view", by_sub.get(t.subfolder_id), siblings=siblings, target_id=t.target_for(viewer.id)):
             out[t.requirement_id] = TaskRef(id=t.id, title=t.title)
     return out
 

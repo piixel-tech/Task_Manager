@@ -492,7 +492,8 @@ const KIND_LABEL: Record<TrashKind, string> = {
   message: 'Chat message',
   requirement: 'Requirement',
   activity: 'Mid-way change',
-  office_post: 'Office post'
+  office_post: 'Office post',
+  asset: 'Asset'
 };
 
 export const TrashSection: React.FC = () => {
@@ -518,7 +519,7 @@ export const TrashSection: React.FC = () => {
   const restore = async (r: TrashRow) => {
     const ok = await confirm({
       title: `Restore “${r.title}”?`,
-      message: r.kind === 'project' ? 'The project returns with its subfolders, tasks and requirements.' : r.kind === 'subfolder' ? 'The subfolder returns with its tasks, essentials and deliverables.' : r.kind === 'message' ? 'The message reappears in its chat for everyone.' : r.kind === 'requirement' ? 'The requirement returns to its project with its files and history.' : r.kind === 'activity' ? 'The entry returns to its place, with its replies and files.' : r.kind === 'office_post' ? 'The post returns to the office board.' : 'The task returns with its comments and history.',
+      message: r.kind === 'project' ? 'The project returns with its subfolders, tasks and requirements.' : r.kind === 'subfolder' ? 'The subfolder returns with its tasks, essentials and deliverables.' : r.kind === 'message' ? 'The message reappears in its chat for everyone.' : r.kind === 'requirement' ? 'The requirement returns to its project with its files and history.' : r.kind === 'activity' ? 'The entry returns to its place, with its replies and files.' : r.kind === 'office_post' ? 'The post returns to the office board.' : r.kind === 'asset' ? 'The item returns to its Assets Dump.' : 'The task returns with its comments and history.',
       confirmLabel: 'Restore',
       action: async () => void (await trashApi.restore(r.id)),
       successTitle: `${KIND_LABEL[r.kind]} restored`
@@ -592,7 +593,8 @@ function deviceOf(ua: string): string {
   return os ? `${browser} on ${os}` : browser;
 }
 
-export const SecuritySection: React.FC = () => {
+/** Admin: everyone's sign-ins (shown inside Settings > Security, below the admin's own devices). */
+export const AllSignInsSection: React.FC = () => {
   const confirm = useConfirm();
   const [rows, setRows] = useState<SessionRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -637,7 +639,7 @@ export const SecuritySection: React.FC = () => {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Security</CardTitle>
+        <CardTitle>Everyone's sign-ins</CardTitle>
         <CardDescription>Who is signed in, and on which device.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">

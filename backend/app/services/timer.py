@@ -36,10 +36,10 @@ async def resumable(user: User) -> Task | None:
     """The task the person paused last, if they can still work on it."""
     last = await TimeLog.find(TimeLog.user_id == user.id, TimeLog.running == False).sort("-ended_at").first_or_none()  # noqa: E712
     task = await Task.get(last.task_id) if last else None
-    if task is None or task.status not in OPEN_STATUSES:
+    if task is None or task.status_of(user.id) not in OPEN_STATUSES:
         return None
     sub = await Subfolder.get(task.subfolder_id)
-    return task if can(user, "task.work", sub, target_id=task.assignee_id) else None
+    return task if can(user, "task.work", sub, target_id=task.target_for(user.id)) else None
 
 
 async def current_state(user: User, *, stopped: TimerTask | None = None) -> TimerCurrent:
@@ -84,16 +84,20 @@ async def publish_change(user_id: PydanticObjectId, *, started: TimeLog | None =
         user = await User.get(user_id)
         if user is None:
             return
-        state = await current_state(user)
-        await manager.send_to_users([user_id], "timer", state.model_dump(mode="json"))
+        try:
+            state = await current_state(user)
+            await manager.send_to_users([user_id], "timer", state.model_dump(mode="json"))
+        except Exception:  # noqa: BLE001 - the person's own bar failing must not stop everyone else hearing about it
+            log.exception("could not publish a timer change to its owner")
         events = [(entry, False) for entry in stopped or []] + ([(started, True)] if started else [])
+        admins = {a.id for a in await User.find(User.role == "admin", User.is_active == True).to_list()}  # noqa: E712
         for entry, running in events:
             task = await Task.get(entry.task_id)
             sub = await Subfolder.get(task.subfolder_id) if task else None
             if sub is None:
                 continue
             # The task page of everyone on the task (assigner, assignee, reviewer) and every admin, wherever they are.
-            people = {*await participant_ids(task), *(a.id for a in await User.find(User.role == "admin", User.is_active == True).to_list())}  # noqa: E712
+            people = {*await participant_ids(task), *admins}
             await manager.send_to_users(
                 people,
                 "task_timer",
@@ -106,7 +110,7 @@ async def publish_change(user_id: PydanticObjectId, *, started: TimeLog | None =
                 },
             )
             await manager.send_to_users(
-                await viewers(sub),
+                {*await viewers(sub), *admins},  # admins hear every timer, whatever the subfolder's sharing says
                 "presence",
                 {
                     "subfolder_id": str(sub.id),

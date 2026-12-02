@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReportView } from './ReportView';
 import { buildSheet, versusUsual } from '../sheet';
+import { useAuthStore } from '../../../store/authStore';
 import type { MonthlyReport } from '../../../services/http/reportApi';
 
 const report: MonthlyReport = {
@@ -114,12 +115,22 @@ describe('Monthly report sheet', () => {
     render(<ReportView report={{ ...report, attendance: { ...report.attendance, days } }} />);
     openLogin();
     const row = within(within(screen.getByLabelText('Login by day')).getAllByRole('row')[1]);
-    expect(row.getByText(/Half day · second half/)).toBeTruthy();
+    expect(row.getByText(/Half day · Second half/)).toBeTruthy();
     expect(row.getByText(/2:05 PM/)).toBeTruthy();
     expect(row.getByText('Edited by admin').getAttribute('title')).toBe('Edited by Ada Admin');
   });
 
+  it('shows an employee no late / early column at all (admin-only)', () => {
+    useAuthStore.setState({ user: { id: 'u1', role: 'employee' } as never });
+    render(<ReportView report={report} />);
+    openLogin();
+    const table = within(screen.getByLabelText('Login by day'));
+    expect(table.getAllByRole('row')[1].textContent).toBe('1 OctThuPresent9:11 AM');
+    expect(table.queryByText(/early|late/)).toBeNull();
+  });
+
   it('lists each day with its status, login, vs usual (late in red) and a month total row', () => {
+    useAuthStore.setState({ user: { id: 'a1', role: 'admin' } as never });
     render(<ReportView report={report} />);
     openLogin();
     const table = within(screen.getByLabelText('Login by day'));

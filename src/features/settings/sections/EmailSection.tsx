@@ -1,14 +1,14 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { format, parseISO } from 'date-fns';
 import { Link2, Mail, Send } from 'lucide-react';
 import { FadeIn } from '../../../components/ui/FadeIn';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/Card';
+import { EmailLogCard } from './EmailLogCard';
 import { SkeletonRows } from '../../../components/ui/Skeleton';
 import { StatusChip } from '../../../components/ui/StatusChip';
 import { useConfirm } from '../../../hooks/useConfirm';
-import { emailApi, type EmailLogRow, type EmailStatus } from '../../../services/http/emailApi';
+import { emailApi, type EmailStatus } from '../../../services/http/emailApi';
 import { toast } from '../../../store/useToastStore';
 
 const RESULT_TOASTS: Record<string, { tone: 'success' | 'error'; title: string }> = {
@@ -17,23 +17,17 @@ const RESULT_TOASTS: Record<string, { tone: 'success' | 'error'; title: string }
   error: { tone: 'error', title: 'Could not connect the mailbox' }
 };
 
-const LOG_TONE = { sent: 'ok', failed: 'bad', queued: 'warn' } as const;
-
 /** Settings > Email (admin only): the mailbox every email is sent from, a test button, and the log of what was sent. */
 export const EmailSection: React.FC = () => {
   const confirm = useConfirm();
   const [params, setParams] = useSearchParams();
   const [status, setStatus] = useState<EmailStatus | null>(null);
-  const [rows, setRows] = useState<EmailLogRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const timers = useRef<number[]>([]);
 
   const load = useCallback(async () => {
     try {
-      const [s, l] = await Promise.all([emailApi.status(), emailApi.log()]);
-      setStatus(s);
-      setRows(l.items);
+      setStatus(await emailApi.status());
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load the email settings');
@@ -42,8 +36,6 @@ export const EmailSection: React.FC = () => {
 
   useEffect(() => {
     void load();
-    const pending = timers.current;
-    return () => pending.forEach((t) => window.clearTimeout(t));
   }, [load]);
 
   // Google sends the browser back here with ?result=connected|denied|error.
@@ -86,10 +78,7 @@ export const EmailSection: React.FC = () => {
     setSending(true);
     try {
       await emailApi.sendTest();
-      toast.success('Test email on its way', 'It goes to your own address. The log below shows how it went.');
-      await load();
-      // It is sent in the background: look again shortly.
-      timers.current.push(window.setTimeout(() => void load(), 3000), window.setTimeout(() => void load(), 10000));
+      toast.success('Test email on its way', 'It goes to your own address. The Email log shows how it went.');
     } catch (err) {
       toast.error('Could not send the test email', err instanceof Error ? err.message : undefined);
     } finally {
@@ -98,7 +87,7 @@ export const EmailSection: React.FC = () => {
   };
 
   if (error) return <div className="tm-error px-4 py-3 text-xs font-semibold">{error}</div>;
-  if (!status || !rows) return <SkeletonRows count={3} />;
+  if (!status) return <SkeletonRows count={3} />;
   const sender = status.sender;
 
   return (
@@ -168,35 +157,7 @@ export const EmailSection: React.FC = () => {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Email log</CardTitle>
-          <CardDescription>The last 50 emails: who they went to, what for, and whether they were delivered.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {rows.length === 0 ? (
-            <p className="text-[13px] text-[var(--tm-ink-muted)]">Nothing has been sent yet.</p>
-          ) : (
-            <ul className="divide-y divide-[var(--tm-border)]">
-              {rows.map((r) => (
-                <li key={r.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-3 text-[13px]">
-                  <div className="min-w-0 flex-1">
-                    <p className="break-all font-semibold text-[var(--tm-ink)]">{r.to}</p>
-                    <p className="text-[12px] text-[var(--tm-ink-muted)]">
-                      {r.type} · {r.subject} · {format(parseISO(r.created_at), 'd MMM, HH:mm')}
-                    </p>
-                    {r.error && <p className="mt-0.5 text-[12px] text-[var(--tm-danger,#b3261e)]">{r.error}</p>}
-                  </div>
-                  <StatusChip tone={LOG_TONE[r.status]} size="sm" dot>
-                    {r.status === 'sent' ? 'Sent' : r.status === 'failed' ? 'Failed' : 'Sending'}
-                    {r.attempts > 1 ? ` · ${r.attempts} tries` : ''}
-                  </StatusChip>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+      <EmailLogCard />
     </FadeIn>
   );
 };

@@ -43,7 +43,19 @@ class Storage(ABC):
 
     @abstractmethod
     def get_path(self, storage_key: str) -> Path:
-        """Local path to serve the file from. Remote backends can download to a temp file."""
+        """Where a local copy of the file lives (it may not exist yet on a remote backend: use `local_path`)."""
+
+    async def local_path(self, storage_key: str) -> Path | None:
+        """A path the file can be read or served from right now (a remote backend fetches it first), or None when it is missing."""
+        path = self.get_path(storage_key)
+        return path if path.is_file() else None
+
+    async def exists(self, storage_key: str) -> bool:
+        return (await self.local_path(storage_key)) is not None
+
+    async def put(self, storage_key: str, path: Path) -> None:
+        """Store an existing local file under a key it already has (moving files between backends)."""
+        raise NotImplementedError
 
 
 class LocalStorage(Storage):
@@ -76,10 +88,93 @@ class LocalStorage(Storage):
     async def delete(self, storage_key: str) -> None:
         await anyio.to_thread.run_sync(lambda: self.get_path(storage_key).unlink(missing_ok=True))
 
+    async def put(self, storage_key: str, path: Path) -> None:
+        import shutil
+
+        dest = self.get_path(storage_key)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        await anyio.to_thread.run_sync(shutil.copyfile, path, dest)
+
     def get_path(self, storage_key: str) -> Path:
         path = (self.root / storage_key).resolve()
         if not path.is_relative_to(self.root):
             raise ValueError("Invalid storage key")
+        return path
+
+
+class GridFSStorage(Storage):
+    """Uploads kept in MongoDB (GridFS): they live as long as the database does, whatever happens to the web server's disk.
+
+    The host's disk is wiped on every restart and deploy (Render's is), so files saved there were gone the next day: profile photos,
+    stickers, attachments. Here the bytes are in Atlas; a copy is cached on disk only to serve them quickly, and is fetched again
+    whenever the cache has been wiped."""
+
+    BUCKET = "uploads"
+
+    def __init__(self, cache_root: Path) -> None:
+        self.cache = LocalStorage(cache_root)
+
+    def _bucket(self):
+        from motor.motor_asyncio import AsyncIOMotorGridFSBucket
+
+        from app.models import File
+
+        return AsyncIOMotorGridFSBucket(File.get_motor_collection().database, bucket_name=self.BUCKET)
+
+    async def save(self, name: str, source: BinaryIO, max_bytes: int) -> StoredFile:
+        now = datetime.now(timezone.utc)
+        key = f"{now:%Y/%m}/{uuid.uuid4().hex}_{safe_filename(name)}"
+        stream = self._bucket().open_upload_stream(key, metadata={"name": name})
+        size = 0
+        try:
+            while chunk := await anyio.to_thread.run_sync(source.read, CHUNK_SIZE):
+                size += len(chunk)
+                if size > max_bytes:
+                    raise FileTooLarge
+                await stream.write(chunk)
+            await stream.close()
+        except BaseException:
+            await stream.abort()
+            raise
+        return StoredFile(storage_key=key, size=size)
+
+    async def put(self, storage_key: str, path: Path) -> None:
+        stream = self._bucket().open_upload_stream(storage_key, metadata={"moved": True})
+        try:
+            with open(path, "rb") as source:
+                while chunk := await anyio.to_thread.run_sync(source.read, CHUNK_SIZE):
+                    await stream.write(chunk)
+            await stream.close()
+        except BaseException:
+            await stream.abort()
+            raise
+
+    async def delete(self, storage_key: str) -> None:
+        bucket = self._bucket()
+        async for row in bucket.find({"filename": storage_key}):
+            await bucket.delete(row._id)
+        await self.cache.delete(storage_key)
+
+    def get_path(self, storage_key: str) -> Path:
+        return self.cache.get_path(storage_key)
+
+    async def exists(self, storage_key: str) -> bool:
+        return await self._bucket().find({"filename": storage_key}).limit(1).to_list(1) != []
+
+    async def local_path(self, storage_key: str) -> Path | None:
+        path = self.cache.get_path(storage_key)
+        if path.is_file():
+            return path
+        if not await self.exists(storage_key):
+            return None
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(path.suffix + f".{uuid.uuid4().hex[:6]}.part")  # never serve a half-written file
+        try:
+            with open(tmp, "wb") as out:
+                await self._bucket().download_to_stream_by_name(storage_key, out)
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
         return path
 
 
@@ -88,7 +183,12 @@ def _upload_root() -> Path:
     return root if root.is_absolute() else BACKEND_DIR / root
 
 
-_storage: Storage = LocalStorage(_upload_root())
+def backend_name() -> str:
+    """"gridfs" in production unless STORAGE_BACKEND says otherwise; the local folder everywhere else (development, tests)."""
+    return (settings.STORAGE_BACKEND or ("gridfs" if settings.ENVIRONMENT == "production" else "local")).lower()
+
+
+_storage: Storage = GridFSStorage(_upload_root() / "_cache") if backend_name() == "gridfs" else LocalStorage(_upload_root())
 
 
 def get_storage() -> Storage:

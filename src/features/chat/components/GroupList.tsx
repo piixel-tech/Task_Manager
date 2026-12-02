@@ -12,6 +12,7 @@ import { useSwipeLeft } from '../../../hooks/useSwipeLeft';
 import { listTime } from '../chatUtils';
 import { ChatRowMenu } from './ChatRowMenu';
 import { GroupAvatar } from './GroupAvatar';
+import { TypingNow, typersFrom } from './TypingNow';
 
 interface Props {
   groups: ChatGroup[];
@@ -213,7 +214,7 @@ export const GroupList: React.FC<Props> = ({ groups, loaded, activeId, meId, onS
             {shown.map((g) => {
               const last = g.last_message;
               const other = !isGroup(g) ? g.members.find((u) => u.id !== meId) : undefined;
-              const typers = Object.values(typing[g.id] ?? {}).map((t) => t.name.split(' ')[0]);
+              const typers = typersFrom(typing[g.id]);
               const recorders = Object.values(recording[g.id] ?? {}).map((t) => t.name.split(' ')[0]);
               const draft = g.id !== activeId ? drafts[g.id] : undefined;
               const online = other ? (presence[other.id] ?? g.presence?.[other.id])?.online : false;
@@ -252,14 +253,14 @@ export const GroupList: React.FC<Props> = ({ groups, loaded, activeId, meId, onS
                           {recorders.length > 0 ? (
                             <span className="font-semibold text-[var(--tm-success)]">{isGroup(g) ? `${recorders.length === 1 ? recorders[0] : `${recorders.length} people`} recording audio…` : 'recording audio…'}</span>
                           ) : typers.length > 0 ? (
-                            <span className="font-semibold text-[var(--tm-success)]">{isGroup(g) ? `${typers.length === 1 ? typers[0] : `${typers.length} people`} typing…` : 'typing…'}</span>
+                            <TypingNow typers={typers} direct={!isGroup(g)} className="text-[12.5px]" />
                           ) : draft ? (
                             <>
                               <span className="font-semibold text-[var(--tm-danger)]">Draft: </span>
                               <Emojified text={draft.text.trim() || (draft.reply ? 'Reply' : '')} />
                             </>
                           ) : last ? (
-                            <Emojified text={`${last.mine || last.sender?.id === meId ? 'You' : (last.sender?.name.split(' ')[0] ?? '?')}: ${last.preview}`} />
+                            <Emojified text={last.kind === 'reaction' ? last.preview : `${last.mine || last.sender?.id === meId ? 'You' : (last.sender?.name.split(' ')[0] ?? '?')}: ${last.preview}`} />
                           ) : (
                             `${g.members.length} members`
                           )}

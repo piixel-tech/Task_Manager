@@ -30,7 +30,7 @@ LIST_LIMIT = 500
 async def _task_scope(task_id: PydanticObjectId, user: User) -> tuple[Subfolder, Task]:
     task = await get_task_or_404(task_id)
     sub = await get_subfolder_or_404(task.subfolder_id)
-    require(user, "task.view", sub, siblings=await subfolders_of(task.project_id), target_id=task.assignee_id)
+    require(user, "task.view", sub, siblings=await subfolders_of(task.project_id), target_id=task.target_for(user.id))
     await require_task_access(task, user)  # comments, mid-way changes and the log are for the people on the task only
     return sub, task
 
@@ -64,7 +64,7 @@ async def task_activity(task_id: PydanticObjectId, user: User = Depends(get_curr
     return ActivityList(
         items=await activity_outs(rows, user, sub, task),
         unresolved=(await unresolved_counts([task.id])).get(task.id, 0),
-        can_post=can(user, "activity.post", sub, target_id=task.assignee_id),
+        can_post=can(user, "activity.post", sub, target_id=task.target_for(user.id)),
     )
 
 
@@ -132,9 +132,9 @@ async def _create(body: ActivityCreate, user: User, sub: Subfolder, task: Task |
     if parent:
         await say([parent.author_id], "activity_reply", f"{user.name} replied on {where}")
     elif kind == "change_request":
-        await say([*( [task.assignee_id] if task else [] ), *sub.head_ids], "change_request", f"New mid-way change on {where}")
+        await say([*(task.assignee_ids if task else []), *sub.head_ids], "change_request", f"New mid-way change on {where}")
     elif task:
-        await say([task.assignee_id], "task_comment", f"New comment on {where}")
+        await say(task.assignee_ids, "task_comment", f"New comment on {where}")
     return await _one(row, user, sub, task)
 
 
@@ -142,7 +142,7 @@ async def _create(body: ActivityCreate, user: User, sub: Subfolder, task: Task |
 async def post_task_activity(task_id: PydanticObjectId, body: ActivityCreate, user: User = Depends(get_current_user)) -> ActivityOut:
     """Anyone who can see the task posts a mid-way change or a comment (or replies to one)."""
     sub, task = await _task_scope(task_id, user)
-    require(user, "activity.post", sub, target_id=task.assignee_id)
+    require(user, "activity.post", sub, target_id=task.target_for(user.id))
     return await _create(body, user, sub, task)
 
 
@@ -161,7 +161,7 @@ async def set_resolved(entry_id: PydanticObjectId, body: ResolvedSet, user: User
     if row.kind == "log" or row.parent_id is not None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Only a mid-way change or comment can be resolved")
     if row.kind == "change_request":
-        require(user, "activity.resolve", sub, target_id=task.assignee_id if task else None)
+        require(user, "activity.resolve", sub, target_id=task.target_for(user.id) if task else None)
     else:
         require(user, "activity.resolve", sub, creator_id=row.author_id, assigned_id=row.assigned_to)
     if row.resolved != body.resolved:
@@ -200,7 +200,7 @@ async def delete_entry(entry_id: PydanticObjectId, user: User = Depends(get_curr
         where = f"“{task.title}”" if task else sub.name
         kind = "mid-way change" if row.kind == "change_request" else "comment"
         await tell(
-            [*sub.head_ids, *sub.member_ids, *([task.assignee_id] if task else [])],
+            [*sub.head_ids, *sub.member_ids, *(task.assignee_ids if task else [])],
             user,
             type="activity_deleted",
             title=f"{user.name} deleted a {kind}",

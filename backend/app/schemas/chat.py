@@ -5,6 +5,7 @@ from beanie import PydanticObjectId
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.models.chat import MessageType
+from app.models.gif import GifEntry
 from app.models.office import REACTIONS
 from app.schemas.file import FileOut
 from app.schemas.project import UserBrief
@@ -97,6 +98,7 @@ class MessageCreate(BaseModel):
     body: str = Field(default="", max_length=MAX_HTML)
     html: bool = False  # body is HTML from the rich editor
     file_id: PydanticObjectId | None = None
+    gif: GifEntry | None = None  # a sticker / GIF picked in the chat (type "image"): its Giphy id and addresses, no file
     album: list[AlbumItemIn] = Field(default_factory=list, max_length=MAX_ALBUM)  # 2 to 10 pictures as one message (type "image")
     duration: int | None = Field(default=None, ge=0, le=MAX_VOICE_SECONDS)
     reply_to: PydanticObjectId | None = None
@@ -106,6 +108,11 @@ class MessageCreate(BaseModel):
     def _shape(self) -> "MessageCreate":
         if self.type in ("system", "poll"):
             raise ValueError("Group updates and polls are made through their own endpoints")
+        if self.gif:
+            if self.type != "image" or self.file_id or self.album:
+                raise ValueError("A sticker or GIF is an image message with no file")
+            self.body = self.body.strip()
+            return self
         if self.album:
             if self.type != "image" or len(self.album) < 2:
                 raise ValueError("An album is two or more pictures sent as an image message")
@@ -177,7 +184,8 @@ class SubfolderBrief(BaseModel):
 
 
 class LastMessage(BaseModel):
-    preview: str
+    preview: str  # for a reaction, the whole line ("Rahul reacted 👍 to “…”")
+    kind: Literal["message", "reaction"] = "message"
     sender: UserBrief | None
     at: datetime
     mine: bool
@@ -290,6 +298,7 @@ class MessageOut(BaseModel):
     mentions: list[PydanticObjectId]
     links: list[str]
     file: FileOut | None
+    gif: GifEntry | None = None  # a sticker / GIF: shown straight from Giphy
     album: list[AlbumItemOut] = Field(default_factory=list)  # two or more pictures in one message
     poll: PollOut | None = None  # type "poll"
     duration: int | None

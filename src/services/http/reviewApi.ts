@@ -39,8 +39,16 @@ export interface Review {
   edited_at?: string | null;
   /** Earlier versions kept on this round. */
   revision_count?: number;
-  /** Pending, and the viewer is the picked approver (or an admin). */
+  /** Pending, and the viewer is the reviewer this was sent to. */
   can_decide: boolean;
+  /** The reviewer reopened this approved round ("sent for re-work"). It then reads as changes requested. */
+  rework?: boolean;
+  rework_reason?: string | null;
+  rework_at?: string | null;
+  /** Approved, and the viewer is its reviewer (not the assignee): they may send it back. */
+  can_rework?: boolean;
+  /** Sent back, with no new submission yet: the reviewer may change it back to Approved. */
+  can_undo_rework?: boolean;
 }
 
 export interface SubmitInput {
@@ -90,6 +98,10 @@ export const reviewApi = {
   clearFinished: (scope: ReviewScope) => changed(call<{ cleared: number }>(() => api.post('/reviews/clear', { scope }), 'Could not clear your list')),
   approve: (id: string, comments?: string) =>
     changed(call<Review>(() => api.post(`/reviews/${id}/approve`, { comments: comments || null }), 'Could not approve the task')),
+  /** Reopen approved work: back to In progress for the assignee, who is told why. The reason is required. */
+  rework: (id: string, reason: string) => changed(call<Review>(() => api.post(`/reviews/${id}/rework`, { reason }), 'Could not send it back for re-work')),
+  /** Change a re-work back to Approved (only before the assignee submits again). */
+  undoRework: (id: string) => changed(call<Review>(() => api.post(`/reviews/${id}/undo-rework`), 'Could not change it back to approved')),
   /** `comments` is the rich editor's HTML; `fileIds` are files or links attached to the feedback. */
   requestChanges: (id: string, comments: string, fileIds: string[] = []) =>
     changed(call<Review>(() => api.post(`/reviews/${id}/request-changes`, { comments, comments_html: true, file_ids: fileIds }), 'Could not request changes'))

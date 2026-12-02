@@ -80,7 +80,7 @@ export const typeVisual = (type: string, title = ''): TypeVisual => {
   if (t === 'task_comment' || t === 'change_request' || t.startsWith('activity_')) return { icon: MessageSquare, tone: 'info', system: false };
   if (t === 'task_approved' || t === 'review_approved' || t === 'office_resolved' || ((t === 'approval_answered' || t === 'client_approval') && approved))
     return { icon: BadgeCheck, tone: 'success', system: false };
-  if (t === 'review_changes_requested' || t === 'changes_requested' || t === 'task_rejected' || ((t === 'approval_answered' || t === 'client_approval') && rejected))
+  if (t === 'review_changes_requested' || t === 'review_rework' || t === 'changes_requested' || t === 'task_rejected' || ((t === 'approval_answered' || t === 'client_approval') && rejected))
     return { icon: XCircle, tone: 'danger', system: false };
   if (t === 'review_requested' || t === 'task_submitted' || t === 'client_approval') return { icon: Send, tone: 'info', system: false };
   if (t.startsWith('deliverables_') || t.includes('file') || t.includes('asset')) return { icon: Paperclip, tone: 'info', system: false };

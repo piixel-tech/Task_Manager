@@ -66,7 +66,7 @@ async def _scope(user: User, project_id: PydanticObjectId | None) -> dict:
     if user.role == "admin":
         return where
     headed = [s.id for s in await _headed(user) if project_id is None or s.project_id == project_id]
-    mine = {"assignee_id": user.id}
+    mine = {"assignee_ids": user.id}
     return {**where, "$or": [mine, {"subfolder_id": {"$in": headed}}] if headed else [mine]}
 
 
@@ -79,7 +79,7 @@ async def my_projects(user: User = Depends(get_current_user)) -> list[DailyProje
     else:
         subs = await Subfolder.find({"$or": [{"member_ids": user.id}, {"head_ids": user.id}]}).to_list()
         ids = {s.project_id for s in subs}
-        ids |= {r["_id"] for r in await Task.aggregate([{"$match": {"assignee_id": user.id}}, {"$group": {"_id": "$project_id"}}]).to_list()}
+        ids |= {r["_id"] for r in await Task.aggregate([{"$match": {"assignee_ids": user.id}}, {"$group": {"_id": "$project_id"}}]).to_list()}
         projects = await Project.find({"_id": {"$in": list(ids)}}).to_list() if ids else []
     return [DailyProject(id=p.id, name=p.name) for p in sorted(projects, key=lambda p: p.name.lower())]
 
@@ -115,7 +115,7 @@ async def daily_tasks(
     if span:
         conditions.append({"created_at": span})
     if assignee_id:
-        conditions.append({"assignee_id": assignee_id})
+        conditions.append({"assignee_ids": assignee_id})
     if task_status:
         conditions.append({"status": task_status})
 

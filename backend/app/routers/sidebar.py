@@ -28,7 +28,7 @@ async def tree(user: User = Depends(get_current_user)) -> SidebarTree:
 
     rows = await Task.get_motor_collection().aggregate(
         [
-            {"$match": {"assignee_id": user.id, "status": {"$in": list(OPEN_STATUSES)}}},
+            {"$match": {"assignee_ids": user.id, "status": {"$in": list(OPEN_STATUSES)}}},
             {"$group": {"_id": "$subfolder_id", "n": {"$sum": 1}}},
         ]
     ).to_list(None)

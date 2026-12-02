@@ -17,6 +17,7 @@ export interface Thread {
 
 interface TypingEntry {
   name: string;
+  avatar?: string | null;
   timer: ReturnType<typeof setTimeout>;
 }
 
@@ -60,7 +61,7 @@ interface ChatState {
   upsertMessage: (m: ChatMessage) => void;
   removeMessage: (groupId: string, messageId: string) => void;
   applyReceipts: (e: { group_id: string; user_id: string; kind: 'delivered' | 'seen'; message_ids: string[]; at: string }) => void;
-  setTyping: (groupId: string, userId: string, name: string) => void;
+  setTyping: (groupId: string, userId: string, name: string, avatar?: string | null) => void;
   /** Someone started (or stopped) recording a voice note. */
   setRecording: (groupId: string, userId: string, name: string, active: boolean) => void;
   upsertGroup: (g: ChatGroup) => void;
@@ -318,7 +319,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       return { threads: { ...s.threads, [group_id]: { ...t, items } } };
     }),
 
-  setTyping: (groupId, userId, name) => {
+  setTyping: (groupId, userId, name, avatar) => {
     const prev = get().typing[groupId]?.[userId];
     if (prev) clearTimeout(prev.timer);
     const timer = setTimeout(() => {
@@ -327,7 +328,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         return { typing: { ...s.typing, [groupId]: rest } };
       });
     }, TYPING_MS);
-    set((s) => ({ typing: { ...s.typing, [groupId]: { ...s.typing[groupId], [userId]: { name, timer } } } }));
+    set((s) => ({ typing: { ...s.typing, [groupId]: { ...s.typing[groupId], [userId]: { name, avatar, timer } } } }));
   },
 
   setRecording: (groupId, userId, name, active) => {

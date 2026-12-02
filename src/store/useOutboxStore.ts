@@ -80,6 +80,7 @@ function optimistic(clientId: string, groupId: string, input: SendInput, assets:
     mentions: [],
     links: [],
     file: input.file_id ? (byId[input.file_id] ?? null) : null,
+    gif: input.gif ?? null,
     album: input.album?.length ? input.album.filter((a) => byId[a.file_id]).map((a) => ({ file: byId[a.file_id], caption: a.caption ?? '' })) : undefined,
     duration: input.duration ?? null,
     reply: replyTo ? { id: replyTo.id, sender: replyTo.sender, type: replyTo.type, preview: previewOf(replyTo), deleted: false } : null,

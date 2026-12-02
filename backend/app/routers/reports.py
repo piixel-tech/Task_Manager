@@ -3,9 +3,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
 from app.core.deps import get_current_user, require_role
 from app.core.permissions import require
-from app.models import File, User
+from app.models import File, User, Workspace
+from app.services import halves
 from app.schemas.report import ReportList, ReportOut
-from app.services.monthly_report import employees_for, get_report, list_row, valid_month
+from app.services.monthly_report import employees_for, get_report, list_row, valid_month, without_lateness
 from app.services.report_pdf import file_name, render_pdf, zip_reports
 from app.services.storage import Storage, get_storage
 from app.services.workspace import get_workspace
@@ -35,8 +36,8 @@ async def _brand(storage: Storage) -> tuple[bytes | None, str]:
         logo = None
         if ws.logo_file_id:
             f = await File.get(ws.logo_file_id)
-            path = storage.get_path(f.storage_key) if f and f.storage_key else None
-            logo = path.read_bytes() if path and path.is_file() else None
+            path = await storage.local_path(f.storage_key) if f and f.storage_key else None
+            logo = path.read_bytes() if path else None
         return logo, ws.name or "Task Manager"
     except Exception:  # the PDF is still worth having without a logo
         return None, "Task Manager"
@@ -73,10 +74,11 @@ async def monthly_zip(
 @router.get("/monthly/{user_id}", response_model=ReportOut)
 async def monthly_report(user_id: PydanticObjectId, month: str, viewer: User = Depends(get_current_user)) -> ReportOut:
     """Read-only. The current month is live ("in progress"); a finished month is the frozen snapshot."""
-    return await get_report(await _employee(user_id, viewer), _month(month))
+    report = await get_report(await _employee(user_id, viewer), _month(month))
+    return report if viewer.role == "admin" else without_lateness(report)
 
 
 @router.get("/monthly/{user_id}/pdf")
 async def monthly_pdf(user_id: PydanticObjectId, month: str, viewer: User = Depends(get_current_user), storage: Storage = Depends(get_storage)) -> Response:
     report = await get_report(await _employee(user_id, viewer), _month(month))
-    return Response(render_pdf(report, *await _brand(storage)), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{file_name(report)}"'})
+    return Response(render_pdf(report, *await _brand(storage), show_late=viewer.role == "admin", hours=halves.hours_of(await Workspace.find_one())), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{file_name(report)}"'})

@@ -147,8 +147,14 @@ def can(
         return staff and target_id == user.id
     if action == "task.stop":  # stop your own running timer: always allowed
         return staff and target_id == user.id
-    if action == "task.review":  # approve / request changes, only when picked as approver
-        return admin or (staff and head and approver_id == user.id)
+    if action == "task.review":  # approve / request changes / send back for re-work: only the picked reviewer, an admin too
+        return approver_id == user.id and (admin or (staff and head))
+    if action in ("asset.view", "asset.add", "asset.delete"):  # the Assets Dump: staff only; members upload and see, heads / admins / the uploader delete
+        if action == "asset.view":
+            return admin or visible
+        if action == "asset.add":
+            return admin or (staff and member)
+        return admin or (staff and (head or (member and creator_id == user.id)))
     if action == "deliverable.edit":  # the stages themselves: heads and admins
         return admin or (staff and head)
     if action == "deliverable.add":  # set counts, add items: members (heads included) and admins. Not view-only readers.

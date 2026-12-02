@@ -19,7 +19,7 @@ describe('EditDayModal', () => {
   const person = { id: 'u1', name: 'Eva Employee' };
 
   it('names the half on a half day', () => {
-    expect(statusLabel('half_day', 'second')).toBe('Half day · second half');
+    expect(statusLabel('half_day', 'second')).toBe('Half day · Second half');
     expect(statusLabel('present', 'first')).toBe('Present');
     expect(statusLabel(null)).toBe('Not set');
   });

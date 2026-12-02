@@ -32,6 +32,19 @@ def when_text(r: LeaveRequest) -> str:
     return f"{_nice(r.start_date)} to {_nice(r.end_date)}"
 
 
+async def when_label(r: LeaveRequest) -> str:
+    """`when_text` with the times of a half ("20 Nov (first half), 10:00 AM - 1:30 PM"), from the workspace hours as they are now."""
+    text = when_text(r)
+    if r.start_date != r.end_date or r.duration == "full":
+        return text
+    from app.services import halves
+    from app.models import Workspace
+
+    half = r.duration.removesuffix("_half")
+    start, end = halves.hours_of(await Workspace.find_one())
+    return f"{_nice(r.start_date)} ({half} half), {halves.times_text(half, start, end)}"
+
+
 async def admins_of(company_id: PydanticObjectId | None) -> list[User]:
     """Every active admin, from all companies: who a request can be sent to. The person's own company comes first, then the
     others (companies by name), and admins by name inside each."""
@@ -115,16 +128,16 @@ async def create_request(user: User, body: LeaveRequestCreate) -> LeaveRequest:
         recipients(req),
         type="leave_request",
         title=f"{user.name} asked for {TYPE_LABEL[req.type]}",
-        body=f"{when_text(req)}. {req.reason}",
+        body=f"{await when_label(req)}. {req.reason}",
         link=ADMIN_LINK,
         actor_id=user.id,
     )
     await tell_admin(recipients(req), req.id, "created")
     for admin_id in recipients(req):
       await _email(
-        admin_id, "leave_requested", f"{user.name} asked for {TYPE_LABEL[req.type]}: {when_text(req)}",
+        admin_id, "leave_requested", f"{user.name} asked for {TYPE_LABEL[req.type]}: {await when_label(req)}",
         f"New {TYPE_LABEL[req.type]} request",
-        f"{user.name} asked for {TYPE_LABEL[req.type]}.\nDates: {when_text(req)}\nReason: {req.reason}",
+        f"{user.name} asked for {TYPE_LABEL[req.type]}.\nDates: {await when_label(req)}\nReason: {req.reason}",
         "Review request", ADMIN_LINK,
       )
     return req
@@ -146,12 +159,12 @@ async def decide(req: LeaveRequest, admin: User, *, approve: bool, reason: str |
         raise HTTPException(status.HTTP_409_CONFLICT, "This request was already decided")
     word = TYPE_LABEL[req.type]
     if approve:
-        title, text = f"Your {word} request was approved", f"{admin.name} approved {when_text(req)}."
+        title, text = f"Your {word} request was approved", f"{admin.name} approved {await when_label(req)}."
     else:
-        title, text = f"Your {word} request was rejected", f"{admin.name} rejected {when_text(req)}. Reason: {reason}"
+        title, text = f"Your {word} request was rejected", f"{admin.name} rejected {await when_label(req)}. Reason: {reason}"
     await notify([req.user_id], type="leave_decision", title=title, body=text, link=EMPLOYEE_LINK, actor_id=admin.id)
     await tell_admin(recipients(req), req.id, req.status)  # every addressed admin's open tabs
-    details = f"Type: {_word(req)}\nDates: {when_text(req)}\nStatus: {req.status.capitalize()}"
+    details = f"Type: {_word(req)}\nDates: {await when_label(req)}\nStatus: {req.status.capitalize()}"
     if not approve:
         details += f"\nReason: {reason}"
     await _email(
@@ -182,14 +195,14 @@ async def cancel_request(req: LeaveRequest, user: User) -> LeaveRequest:
             [req.decided_by or req.admin_id],
             type="leave_cancelled",
             title=f"{user.name} cancelled approved {TYPE_LABEL[req.type]}",
-            body=f"{when_text(req)}. It was approved and has now been cancelled.",
+            body=f"{await when_label(req)}. It was approved and has now been cancelled.",
             link=ADMIN_LINK,
             actor_id=user.id,
         )
         await _email(
-            req.decided_by or req.admin_id, "leave_cancelled", f"{user.name} cancelled approved {TYPE_LABEL[req.type]}: {when_text(req)}",
+            req.decided_by or req.admin_id, "leave_cancelled", f"{user.name} cancelled approved {TYPE_LABEL[req.type]}: {await when_label(req)}",
             f"Approved {TYPE_LABEL[req.type]} was cancelled",
-            f"{user.name} cancelled a request you approved.\nType: {_word(req)}\nDates: {when_text(req)}",
+            f"{user.name} cancelled a request you approved.\nType: {_word(req)}\nDates: {await when_label(req)}",
             "Open leave requests", ADMIN_LINK,
         )
     await tell_admin(recipients(req), req.id, "cancelled")  # it leaves the admin's lists at once

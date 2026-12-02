@@ -9,10 +9,12 @@ from app.core.deps import get_current_user
 from app.core.permissions import require
 from app.core.timeutil import as_utc, to_local_date, today_local, tz
 from app.integrations.runner import schedule_push
-from app.models import ExternalEvent, IntegrationConnection, User
-from app.models.booking import Attendee, Booking
+from app.models import ExternalEvent, IntegrationConnection, LeaveRequest, User, Workspace
+from app.models.booking import Attendee, Booking, involving
 from app.models.daily_status import DailyStatus
 from app.schemas.calendar import Availability, BookingCreate, BookingOut, Slot
+from app.services import attendance as att
+from app.services import halves
 from app.services.projects import client_team_ids
 from app.services.notify import notify
 
@@ -27,10 +29,9 @@ _host_locks: dict[PydanticObjectId, asyncio.Lock] = defaultdict(asyncio.Lock)
 
 
 def _view(booking: Booking, viewer: User) -> BookingOut:
-    """Everyone sees that a slot is busy; only the people involved (and admins) see the details."""
+    """Everyone sees that a slot is busy; only the people in the meeting (host, organizer, guests) and admins see the details and the Join link."""
     out = BookingOut.model_validate(booking, from_attributes=True)
-    involved = viewer.role == "admin" or viewer.id in (booking.host_user_id, booking.booked_by)
-    if not involved:
+    if viewer.role != "admin" and not booking.involves(viewer.id):
         out.title, out.note, out.meet_url, out.attendees = "Busy", "", "", []
     return out
 
@@ -56,9 +57,9 @@ async def list_bookings(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Range must be 0-92 days")
     lo = datetime.combine(start, time.min, tzinfo=tz()).astimezone(timezone.utc)
     hi = datetime.combine(end + timedelta(days=1), time.min, tzinfo=tz()).astimezone(timezone.utc)
-    rows = await Booking.find(
-        Booking.host_user_id == host_user_id, Booking.start < hi, Booking.end > lo
-    ).sort("+start").to_list()
+    # Their own calendar also lists the meetings they organized or were invited to on other people's calendars.
+    who = involving(user.id) if host_user_id == user.id else {"host_user_id": host_user_id}
+    rows = await Booking.find({"$and": [who, {"start": {"$lt": hi}, "end": {"$gt": lo}}]}).sort("+start").to_list()
     return [_view(b, user) for b in rows]
 
 
@@ -71,6 +72,35 @@ async def my_upcoming_bookings(user: User = Depends(get_current_user)) -> list[B
 
 
 SLOT_STEP = timedelta(minutes=30)
+
+
+async def bookable_spans(host: User, day: date) -> tuple[list[tuple[datetime, datetime]], str | None]:
+    """When the host can be booked on a local day: the workspace working hours (Settings > Workspace), on a working day, minus
+    the half they are off (a half day, or approved half-day leave). Read fresh every time, so a settings change applies at once.
+    Returns the allowed UTC spans and, when there are none, why."""
+    ws = await Workspace.find_one()
+    why = att.OffDays(ws).why(day, host.company_id)
+    if why:
+        return [], f"{why}: nobody is bookable that day"
+    iso = day.isoformat()
+    start, end = halves.hours_of(ws)
+    opens, closes = halves.off_window_utc("first", day, ws)[0], halves.off_window_utc("second", day, ws)[1]
+    spans = [(opens, closes)]
+    off: list[str] = []
+    record = await DailyStatus.find_one(DailyStatus.user_id == host.id, DailyStatus.date == iso)
+    if record is not None and record.status == "half_day" and record.half:
+        off.append("second" if record.half == "first" else "first")  # `half` is the half they work
+    leave = await LeaveRequest.find(
+        {"user_id": host.id, "type": "leave", "status": "approved", "deleted_at": None, "duration": {"$ne": "full"}, "start_date": {"$lte": iso}, "end_date": {"$gte": iso}}
+    ).to_list()
+    off += [r.duration.removesuffix("_half") for r in leave]
+    for half in dict.fromkeys(off):
+        a, z = halves.off_window_utc(half, day, ws)
+        spans = [piece for s, e in spans for piece in ((s, min(e, a)), (max(s, z), e)) if piece[0] < piece[1]]
+    if not spans:
+        return [], f"{host.name} is off that day"
+    note = f"Bookable {halves.clock12(start)} - {halves.clock12(end)}" + (f", except {' and '.join(halves.name(h, start, end).lower() for h in dict.fromkeys(off))} (off)" if off else "")
+    return spans, note
 
 
 async def _external_busy(host_id: PydanticObjectId, start: datetime, end: datetime) -> list[tuple[datetime, datetime]]:
@@ -103,6 +133,9 @@ async def availability(
     if await DailyStatus.find_one(DailyStatus.user_id == host.id, DailyStatus.date == day.isoformat(), DailyStatus.status == "leave"):
         return result([], f"{host.name} is on leave that day")
 
+    spans, reason = await bookable_spans(host, day)
+    if not spans:
+        return result([], reason)
     opens = datetime.combine(day, time.min, tzinfo=tz()).astimezone(timezone.utc)
     closes = datetime.combine(day + timedelta(days=1), time.min, tzinfo=tz()).astimezone(timezone.utc)
     busy = await Booking.find(Booking.host_user_id == host.id, Booking.start < closes, Booking.end > opens).to_list()
@@ -111,12 +144,14 @@ async def availability(
     now = datetime.now(timezone.utc)
     length = timedelta(minutes=minutes)
 
-    slots, t = [], opens
-    while t + length <= closes:
-        if t >= now and not any(t < end and t + length > start for start, end in busy):
-            slots.append(Slot(start=t, end=t + length))
-        t += SLOT_STEP
-    return result(slots, None if slots else "No free time left that day")
+    slots = []
+    for a, z in spans:
+        t = a
+        while t + length <= z:
+            if t >= now and not any(t < end and t + length > start for start, end in busy):
+                slots.append(Slot(start=t, end=t + length))
+            t += SLOT_STEP
+    return result(slots, reason if slots else "No free time left that day")
 
 
 async def _attendees(body: BookingCreate, host: User, user: User) -> list[Attendee]:
@@ -177,6 +212,10 @@ async def create_booking(body: BookingCreate, user: User = Depends(get_current_u
     day = to_local_date(start)
     if to_local_date(end - timedelta(seconds=1)) != day:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "A booking must stay within one day")
+
+    spans, reason = await bookable_spans(host, day)
+    if not any(a <= start and end <= z for a, z in spans):  # the backend, not the page, decides what can be booked
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"That time is outside {host.name}'s bookable hours. {reason or ''}".strip())
 
     on_leave = await DailyStatus.find_one(
         DailyStatus.user_id == host.id, DailyStatus.date == day.isoformat(), DailyStatus.status == "leave"

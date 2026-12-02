@@ -7,7 +7,7 @@ import { useWorkspaceStore } from '../../../store/useWorkspaceStore';
 import { dayOffOn } from '../../workspace/dayOff';
 import { Textarea } from '../../../components/ui/Input';
 import type { LeaveDuration, LeaveType } from '../../../services/http/leaveApi';
-import { DURATION_LABEL, TYPE_LABEL, workingDays, type Selection } from '../leaveUtils';
+import { DURATION_LABEL, durationText, TYPE_LABEL, workingDays, type Selection } from '../leaveUtils';
 import { useLeaveForm } from './useLeaveForm';
 
 const day = (d: string | null) => (d ? format(parseISO(d), 'EEE d') : '—');
@@ -94,7 +94,7 @@ export const LeaveSummary: React.FC<{
             label="Length"
             value={f.duration}
             onChange={(v: LeaveDuration) => f.setDuration(v)}
-            options={(Object.keys(DURATION_LABEL) as LeaveDuration[]).map((v) => ({ value: v, label: DURATION_LABEL[v] }))}
+            options={(Object.keys(DURATION_LABEL) as LeaveDuration[]).map((v) => ({ value: v, label: durationText(v) }))}
           />
         )}
         <ApproverPicker admins={admins} selected={f.adminIds} onChange={f.setAdminIds} />

@@ -102,7 +102,7 @@ async def check(token: str) -> tuple[PasswordReset | None, str | None]:
 async def revoke_all_sessions(user: User) -> None:
     """Sign the person out everywhere (every device with a sign-in record, and any older token without one).
     The caller saves `user`."""
-    await Session.find({"user_id": user.id, "revoked": False}).update({"$set": {"revoked": True}})
+    await Session.find({"user_id": user.id, "revoked": False}).update({"$set": {"revoked": True, "ended_at": datetime.now(timezone.utc)}})
     user.sessions_revoked_before = datetime.now(timezone.utc)
 
 

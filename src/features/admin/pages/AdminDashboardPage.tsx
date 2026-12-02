@@ -9,18 +9,15 @@ import {
   Plus,
   Users
 } from 'lucide-react';
-import {
-  projectService,
-  taskService,
-  userService
-} from '../../../services';
-import type { Project, Task, User } from '../../../types';
+import { projectService, userService } from '../../../services';
+import type { Project, User } from '../../../types';
 import { GreetingSubtitle, GreetingTitle } from '../../dashboard/greeting/DashboardGreeting';
 import { AdminWidgets } from '../../dashboard/widgets/AdminWidgets';
 import { WorkingNowSection } from '../../dashboard/widgets/WorkingNowSection';
 import { LeaveRequestsCard } from '../../leave/admin/LeaveRequestsCard';
-import { taskApi, type ApiTask } from '../../../services/http/taskApi';
 import { TodayOverview } from '../../status/components/TodayOverview';
+import { useWorkspaceStore } from '../../../store/useWorkspaceStore';
+import { halfLabel } from '../../workspace/halfDay';
 import { CelebrationsCard } from '../../celebrations/CelebrationsCard';
 import { OfficeBoardCard } from '../../office/components/OfficeBoardCard';
 import { UpcomingHolidays } from '../../workspace/UpcomingHolidays';
@@ -37,6 +34,9 @@ import { PageHeader } from '../../../components/ui/PageHeader';
 import { StaggerItem } from '../../../components/ui/Stagger';
 import { SkeletonCard } from '../../../components/ui/Skeleton';
 import { useAppStore } from '../../../store/useAppStore';
+import { socket } from '../../../services/socket';
+import { useApiQuery } from '../../../hooks/useApiQuery';
+import { dashboardApi } from '../../../services/http/dashboardApi';
 
 export const AdminDashboardPage: React.FC = () => {
   const navigate = useNavigate();
@@ -44,28 +44,37 @@ export const AdminDashboardPage: React.FC = () => {
 
   const [users, setUsers] = useState<User[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [liveTasks, setLiveTasks] = useState<ApiTask[]>([]);
   const overview = useDailyStatusStore((s) => s.overview);
   const loadOverview = useDailyStatusStore((s) => s.loadOverview);
   const [loading, setLoading] = useState(true);
   const [drawer, setDrawer] = useState<'present' | 'leave' | null>(null);
 
   useEffect(() => {
-    Promise.all([
-      userService.getUsers(),
-      projectService.getProjects(),
-      taskService.getTasks()
-    ])
-      .then(([usr, prj, tsk]) => {
+    Promise.all([userService.getUsers(), projectService.getProjects()])
+      .then(([usr, prj]) => {
         setUsers(usr);
         setProjects(prj);
-        setTasks(tsk);
       })
       .finally(() => setLoading(false));
-    taskApi.list().then((all) => setLiveTasks(all.filter((t) => t.timer_running))).catch(() => undefined);
     loadOverview();
   }, [loadOverview]);
+
+  // The task numbers (running, finished, total) are counted by the server, not worked out from every task here. They are the same
+  // answer the tiles below use (one request, shared), kept live by the timer events and after a socket reconnect. Never polled.
+  const summary = useApiQuery(['dashboard', 'admin'], () => dashboardApi.admin());
+  const reloadSummary = summary.reload;
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const soon = () => {
+      if (t) clearTimeout(t);
+      t = setTimeout(() => void reloadSummary(), 300); // several events together (a switch is two) load once
+    };
+    const offs = [socket.on('presence', soon), socket.on('task_timer', soon), socket.on('socket:reconnected', soon)];
+    return () => {
+      offs.forEach((off) => off());
+      if (t) clearTimeout(t);
+    };
+  }, [reloadSummary]);
 
   const displayName = 'Boss'; // the admin is greeted as Boss, whatever their name (unless they pick their own)
 
@@ -85,10 +94,10 @@ export const AdminDashboardPage: React.FC = () => {
   const presentToday = overview.filter((r) => r.status === 'present' || r.status === 'wfh' || r.status === 'half_day');
   const onLeaveToday = overview.filter((r) => r.status === 'leave');
 
-  const runningTasks = liveTasks;
+  const running = summary.data?.tasks.running ?? 0;
 
-  const completedTasks = tasks.filter((t) => t.status === 'completed');
-  const throughput = tasks.length > 0 ? (completedTasks.length / tasks.length) * 100 : 0;
+  const taskTotal = summary.data?.tasks.total ?? 0;
+  const throughput = taskTotal > 0 ? ((summary.data?.tasks.approved ?? 0) / taskTotal) * 100 : 0;
 
   return (
     <>
@@ -121,7 +130,7 @@ export const AdminDashboardPage: React.FC = () => {
         <HeroCard
           className="lg:col-span-12"
 
-          title={`${runningTasks.length} active tasks & ${presentToday.length} members in today`}
+          title={`${running} active tasks & ${presentToday.length} members in today`}
           description="Real-time workspace operation across Piixel Studio & Unwork SaaS."
           aside={
             <ProgressRing
@@ -152,7 +161,7 @@ export const AdminDashboardPage: React.FC = () => {
           <div className="flex flex-wrap gap-8">
             <HeroStat label="Working today" value={presentToday.length} />
             <HeroStat label="On leave" value={onLeaveToday.length} />
-            <HeroStat label="Tasks running" value={runningTasks.length} />
+            <HeroStat label="Tasks running" value={running} />
           </div>
         </HeroCard>
 
@@ -178,7 +187,7 @@ export const AdminDashboardPage: React.FC = () => {
           <StatCard
             label="Tasks running"
             to="/admin/tasks?quick=running"
-            value={runningTasks.length}
+            value={running}
             icon={<Play className="h-5 w-5" />}
             tone="primary"
             hint="Timers active right now"
@@ -267,7 +276,7 @@ export const AdminDashboardPage: React.FC = () => {
             items: (drawer === 'leave' ? onLeaveToday : presentToday).map((r) => ({
               id: r.user_id,
               label: r.name,
-              sub: r.status === 'wfh' ? 'Working from home' : r.status === 'half_day' ? 'Half day' : r.status === 'leave' ? 'On leave' : 'Present',
+              sub: r.status === 'wfh' ? 'Working from home' : r.status === 'half_day' ? (r.half ? `Half day · ${halfLabel(r.half, useWorkspaceStore.getState().workspace)}` : 'Half day') : r.status === 'leave' ? 'On leave' : 'Present',
               avatar: { name: r.name, src: r.avatar_url ?? undefined },
               to: `/admin/people/${r.user_id}`
             }))

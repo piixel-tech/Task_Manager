@@ -1,3 +1,4 @@
+import { isAssignee } from '../../tasks/components/TaskAssignees';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CheckCheck, ChevronDown, ClipboardCheck, Clock, Hourglass, RotateCcw, Send, ThumbsUp, Timer, Trash2 } from 'lucide-react';
@@ -63,7 +64,7 @@ const Switch: React.FC<{ mode: Mode; onChange: (m: Mode) => void; showReview: bo
   </div>
 );
 
-/** Reviews: "To review" for heads and admins (what was handed to them), "My submissions" for everyone (what they handed in). */
+/** Reviews: "To review" for whoever a submission was sent to (what was handed to them), "My submissions" for everyone (what they handed in). */
 export const ReviewsPage: React.FC = () => {
   const navigate = useNavigate();
   const confirm = useConfirm();
@@ -93,7 +94,7 @@ export const ReviewsPage: React.FC = () => {
     try {
       const [inbox, tasks] = await Promise.all([me?.role === 'client' ? Promise.resolve([]) : reviewApi.list(), taskApi.list({})]);
       setReviews(inbox);
-      const mine = tasks.filter((t) => t.assignee?.id === me?.id && t.review_rounds > 0);
+      const mine = tasks.filter((t) => isAssignee(t, me?.id) && t.review_rounds > 0);
       const perTask = await Promise.all(mine.map((t) => reviewApi.rounds(t.id)));
       setMyTasks(new Map(mine.map((t) => [t.id, t])));
       setRounds(perTask.flat());
@@ -362,7 +363,7 @@ export const ReviewsPage: React.FC = () => {
       <PageHeader
         className="pb-1"
         title="Reviews"
-        description={isAdmin ? 'Every submission across all projects, and the work you handed in yourself.' : 'Work people submitted to you, and the work you handed in.'}
+        description="Work sent to you, and work you handed in."
       />
 
       <div>

@@ -12,16 +12,17 @@ import { useConfirm } from '../../../hooks/useConfirm';
 import { integrationApi, type ConnectedApp } from '../../../services/http/integrationApi';
 import { toast } from '../../../store/useToastStore';
 import { useAuthStore } from '../../../store/authStore';
+import { FrameioConnectCard } from '../../frameio/FrameioConnectCard';
 
-const RESULT_TOASTS: Record<string, { tone: 'success' | 'error' | 'info'; title: string }> = {
-  connected: { tone: 'success', title: 'Google connected' },
+const RESULT_TOASTS: Record<string, { tone: 'success' | 'error' | 'info'; title: (app: string) => string }> = {
+  connected: { tone: 'success', title: (a) => `${a} connected` },
   // Connected, but part of what we asked for was left unticked on Google's screen.
-  partial: { tone: 'info', title: 'Google connected, with limits' },
-  denied: { tone: 'error', title: 'Google was not connected' },
-  error: { tone: 'error', title: 'Could not connect Google' }
+  partial: { tone: 'info', title: (a) => `${a} connected, with limits` },
+  denied: { tone: 'error', title: (a) => `${a} was not connected` },
+  error: { tone: 'error', title: (a) => `Could not connect ${a}` }
 };
 
-/** Settings > Connected apps. Each app in the backend's registry gets a card; today that is Google (Calendar, Meet, Drive, Docs & Sheets). */
+/** Settings > Connected apps. Each app in the backend's registry gets a card: Google (Calendar, Meet, Drive, Docs & Sheets) for everyone, and Frame.io for admins. */
 export const ConnectedAppsSection: React.FC = () => {
   const confirm = useConfirm();
   const [params, setParams] = useSearchParams();
@@ -46,7 +47,7 @@ export const ConnectedAppsSection: React.FC = () => {
     const result = params.get('result');
     if (!result) return;
     const t = RESULT_TOASTS[result] ?? RESULT_TOASTS.error;
-    toast[t.tone](t.title, params.get('message') ?? undefined);
+    toast[t.tone](t.title(params.get('app') === 'frameio' ? 'Frame.io' : 'Google'), params.get('message') ?? undefined);
     setParams({}, { replace: true });
     void load();
   }, [params, setParams, load]);
@@ -58,9 +59,13 @@ export const ConnectedAppsSection: React.FC = () => {
 
   return (
     <FadeIn>
-      {apps.map((app) => (
-        <AppCard key={app.key} app={app} confirm={confirm} onChange={load} />
-      ))}
+      {apps.map((app) =>
+        app.key === 'frameio' ? (
+          <FrameioConnectCard key={app.key} app={app} onChange={load} />
+        ) : (
+          <AppCard key={app.key} app={app} confirm={confirm} onChange={load} />
+        )
+      )}
     </FadeIn>
   );
 };

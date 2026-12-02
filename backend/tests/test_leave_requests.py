@@ -318,7 +318,7 @@ async def test_deleting_tells_the_admin_live(client, team, monkeypatch):
     a = (await ask(client, team, start_date=day(3), end_date=day(3))).json()
     sent.clear()
     await client.delete(f"/leave-requests/{a['id']}", headers=team.eva.headers)
-    assert sent == [({team.ada.user.id}, "leave_requests", "deleted")]
+    assert [s for s in sent if s[1] == "leave_requests"] == [({team.ada.user.id}, "leave_requests", "deleted")]  # (an email also announces itself on the Email log)
 
 
 # --- Emails: the three leave emails (in-app notifications are covered above and unchanged) -----------------------------

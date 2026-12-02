@@ -187,3 +187,26 @@
 }
 /* Compact spacing: everything sized in rem shrinks a little. */
 :root[data-density='compact'] { font-size: 14.5px; }
+
+/* Message ticks (Ticks.tsx): a chip in the card colour, so grey and blue are readable on every palette and in dark mode.
+   Grey = sent / delivered, bold blue = read. */
+.tc-tick {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 9999px;
+  padding: 1px 4px;
+  background: var(--tm-card);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tm-ink) 12%, transparent);
+}
+.tc-tick--grey {
+  color: color-mix(in srgb, var(--tm-ink) 58%, var(--tm-card));
+}
+.tc-tick--read {
+  color: #0b5fd9;
+}
+.tc-tick--bad {
+  color: var(--tm-danger);
+}
+[data-mode='dark'] .tc-tick--read {
+  color: #6cb2ff;
+}

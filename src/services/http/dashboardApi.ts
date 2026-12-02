@@ -9,6 +9,8 @@ export interface TaskCounts {
   in_review: number;
   running: number;
   open: number;
+  /** Finished. */
+  approved?: number;
   total: number;
 }
 

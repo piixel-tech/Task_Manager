@@ -40,6 +40,28 @@ DELETED_PREVIEW = "This message was deleted"
 MAX_TEXT = 4000
 
 
+async def blockers_of(sender_id: PydanticObjectId, ids: Iterable[PydanticObjectId]) -> set[PydanticObjectId]:
+    """Which of these people have blocked the sender: they receive nothing from them."""
+    ids = [i for i in unique(ids) if i != sender_id]
+    if not ids:
+        return set()
+    return {u.id for u in await User.find({"_id": {"$in": ids}, "blocked_user_ids": sender_id}).to_list()}
+
+
+async def check_can_message(group: ChatGroup, sender: User) -> None:
+    """In a one-to-one chat nobody can write to a person they blocked, or who blocked them. (In a group, the people who blocked the
+    sender just don't receive it.)"""
+    if not group.direct:
+        return
+    other = next((m for m in everyone(group) if m != sender.id), None)
+    if other is None:
+        return
+    if other in sender.blocked_user_ids:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "You blocked this person. Unblock them in Settings > Blocked to write to them.")
+    if await blockers_of(sender.id, [other]):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "You can't message this person.")
+
+
 def everyone(group: ChatGroup) -> list[PydanticObjectId]:
     """Team members and clients: everyone who can read the group."""
     return unique([*group.member_ids, *group.client_ids])
@@ -118,6 +140,8 @@ def preview_of(msg: ChatMessage, file: File | None = None) -> str:
     if msg.type == "approval":
         return ("⏰ Reminder: " if msg.reminder else "✅ Approval: ") + plain_of(msg)
     if msg.type == "image":
+        if msg.gif:
+            return "🎞️ " + ("Sticker" if msg.gif.kind == "sticker" else "GIF")
         if len(msg.album) > 1:
             return f"📷 {len(msg.album)} photos" + (f": {plain_of(msg)}" if plain_of(msg) else "")
         return "📷 " + (plain_of(msg) or "Photo")
@@ -197,6 +221,7 @@ async def message_outs(messages: list[ChatMessage], groups: dict[PydanticObjectI
                 mentions=[] if gone else m.mentions,
                 links=[] if gone else [link.url for link in m.links],
                 file=FileOut.model_validate(file, from_attributes=True) if file else None,
+                gif=None if gone else m.gif,
                 poll=None
                 if gone or not m.poll
                 else PollOut(
@@ -233,7 +258,7 @@ async def unread_count(group: ChatGroup, user: User) -> int:
     return await ChatMessage.find(
         {
             "group_id": group.id,
-            "sender_id": {"$ne": user.id},
+            "sender_id": {"$ne": user.id, "$nin": user.blocked_user_ids},
             "created_at": {"$gte": joined_at(group, user.id)},
             "seen_by.user_id": {"$ne": user.id},
             "deleted_for": {"$ne": user.id},
@@ -243,15 +268,43 @@ async def unread_count(group: ChatGroup, user: User) -> int:
     ).count()
 
 
+def _last_line(g: ChatGroup, last: ChatMessage | None, files: dict, people: dict, reaction, viewer: User) -> LastMessage | None:
+    """What the chat list shows under the name: the last message, or, when someone reacted after it, "Rahul reacted 👍 to “…”"."""
+    if last is None:
+        return None
+    if reaction:
+        r, target = reaction
+        who = "You" if r["user_id"] == viewer.id else (people[r["user_id"]].name.split()[0] if r["user_id"] in people else "Someone")
+        quoted = (preview_of(target, files.get(target.file_id) if target.file_id else None) or "message")[:40]
+        return LastMessage(
+            preview=f"{who} reacted {r['emoji']} to “{quoted}”", kind="reaction",
+            sender=brief(people[r["user_id"]]) if r["user_id"] in people else None, at=as_utc(last.created_at), mine=r["user_id"] == viewer.id,
+        )
+    return LastMessage(
+        preview=preview_of(last, files.get(last.file_id) if last.file_id else None),
+        sender=brief(people[last.sender_id]) if last.sender_id in people else None,
+        at=as_utc(last.created_at),
+        mine=last.sender_id == viewer.id,
+    )
+
+
 async def group_outs(groups: list[ChatGroup], viewer: User) -> list[GroupOut]:
     subs = {s.id: s for s in await Subfolder.find({"_id": {"$in": unique(g.subfolder_id for g in groups if g.subfolder_id)}}).to_list()}
     lasts: dict[PydanticObjectId, ChatMessage | None] = {}
     for g in groups:
-        lasts[g.id] = await ChatMessage.find({"group_id": g.id, "deleted_for": {"$ne": viewer.id}}).sort("-_id").first_or_none()
+        lasts[g.id] = await ChatMessage.find({"group_id": g.id, "deleted_for": {"$ne": viewer.id}, "sender_id": {"$nin": viewer.blocked_user_ids}}).sort("-_id").first_or_none()
     last_files = {
         f.id: f for f in await File.find({"_id": {"$in": [m.file_id for m in lasts.values() if m and m.file_id]}}).to_list()
     }
-    people = await load_users([m for g in groups for m in everyone(g)] + [m.sender_id for m in lasts.values() if m])
+    # The newest reaction counts as the latest thing in the chat when it came after the last message and is on a message this person can see.
+    reacted: dict = {}
+    for g in groups:
+        r = g.last_reaction
+        if r and lasts[g.id] and as_utc(r["at"]) > as_utc(lasts[g.id].created_at) and r["user_id"] not in viewer.blocked_user_ids:
+            target = await ChatMessage.get(r["message_id"])
+            if target and not target.deleted_for_all and viewer.id not in target.deleted_for:
+                reacted[g.id] = (r, target)
+    people = await load_users([m for g in groups for m in everyone(g)] + [m.sender_id for m in lasts.values() if m] + [r["user_id"] for r, _ in reacted.values()])
     icons = {f.id: f for f in await File.find({"_id": {"$in": [g.icon_file_id for g in groups if g.icon_file_id]}}).to_list()}
 
     out = []
@@ -274,14 +327,7 @@ async def group_outs(groups: list[ChatGroup], viewer: User) -> list[GroupOut]:
                 is_admin=False if g.direct else viewer.id in admins_of(g),
                 notify_mode="mentions" if viewer.id in g.mentions_only_by else "all",
                 subfolder=SubfolderBrief(id=sub.id, name=sub.name, project_id=sub.project_id) if sub else None,
-                last_message=LastMessage(
-                    preview=preview_of(last, last_files.get(last.file_id) if last.file_id else None),
-                    sender=brief(people[last.sender_id]) if last.sender_id in people else None,
-                    at=as_utc(last.created_at),
-                    mine=last.sender_id == viewer.id,
-                )
-                if last
-                else None,
+                last_message=_last_line(g, last, last_files, people, reacted.get(g.id), viewer),
                 unread_count=await unread_count(g, viewer),
                 can_manage=False if g.direct else can(viewer, "chat.manage", g, creator_id=g.created_by),
                 can_invite=can(viewer, "chat.invite", sub),
@@ -308,7 +354,8 @@ async def publish(user_ids: Iterable[PydanticObjectId], event: str, data: Any) -
 
 async def publish_message(group: ChatGroup, msg: ChatMessage, event: str = "chat:message") -> MessageOut:
     out = (await message_outs([msg], {group.id: group}))[0]
-    await publish(everyone(group), event, out.model_dump(mode="json"))
+    blocked = await blockers_of(msg.sender_id, everyone(group))  # no live message from someone they blocked
+    await publish([m for m in everyone(group) if m not in blocked], event, out.model_dump(mode="json"))
     return out
 
 
@@ -400,7 +447,7 @@ async def typing(user: User, group_id: Any) -> None:
     await publish(
         [m for m in everyone(group) if m != user.id],
         "chat:typing",
-        {"group_id": str(group.id), "user_id": str(user.id), "name": user.name},
+        {"group_id": str(group.id), "user_id": str(user.id), "name": user.name, "avatar_url": user.avatar_url},
     )
 
 
@@ -477,7 +524,8 @@ async def create_message(group: ChatGroup, sender: User, **fields) -> ChatMessag
         f = await File.get(fields["file_id"])
         fields["file_kind"] = "media" if f and f.mime.startswith(("image/", "video/")) else "doc"
     msg = ChatMessage(group_id=group.id, sender_id=sender.id, created_at=now, **fields)
-    msg.delivered_to = [Receipt(user_id=m, at=now) for m in everyone(group) if m != sender.id and manager.is_online(m)]
+    blocked = await blockers_of(sender.id, everyone(group))  # people who blocked the sender are not told anything
+    msg.delivered_to = [Receipt(user_id=m, at=now) for m in everyone(group) if m != sender.id and m not in blocked and manager.is_online(m)]
     await msg.insert()
     await ChatGroup.find({"_id": group.id}).update({"$set": {"last_message_at": now}})
     await _unarchive_for_new_message(group, sender)
@@ -526,7 +574,9 @@ def compose(body: str, html: bool, *, required: bool) -> dict:
 
 async def post_message(group: ChatGroup, sender: User, **fields) -> MessageOut:
     """Create, publish and notify: what every normal send does, whether typed now or scheduled earlier."""
-    allowed = {m for m in everyone(group) if m != sender.id}
+    await check_can_message(group, sender)
+    blocked = await blockers_of(sender.id, everyone(group))
+    allowed = {m for m in everyone(group) if m != sender.id and m not in blocked}
     fields["mentions"] = [m for m in fields.get("mentions", []) if m in allowed]  # only people who can read it
     msg = await create_message(group, sender, **fields)
     out = await publish_message(group, msg)

@@ -6,11 +6,13 @@ import { homeForRole } from '../../app/roleHome';
 import { ProfileSection } from './sections/ProfileSection';
 import { basePath, settingsGroupsFor } from './settingsMenu';
 import { ConnectedAppsSection } from './sections/ConnectedAppsSection';
+import { BlockedSection } from './sections/BlockedSection';
 import { AppearanceSection, FocusSection, HelpSection, NotificationsSection, PasswordSection, ShortcutsSection } from './sections/PreferenceSections';
 import { FestivalSection } from './sections/FestivalSection';
 import { EmailSection } from './sections/EmailSection';
 import { FestivalGreetingsSection } from './sections/FestivalGreetingsSection';
-import { CompaniesSection, PeopleSection, SecuritySection, TrashSection, WorkspaceSection } from './sections/AdminSections';
+import { CompaniesSection, PeopleSection, TrashSection, WorkspaceSection } from './sections/AdminSections';
+import { SecuritySection } from './sections/SecuritySection';
 
 const RENDER: Record<string, () => React.ReactNode> = {
   profile: () => <ProfileSection />,
@@ -18,6 +20,7 @@ const RENDER: Record<string, () => React.ReactNode> = {
   notifications: () => <NotificationsSection />,
   focus: () => <FocusSection />,
   appearance: () => <AppearanceSection />,
+  blocked: () => <BlockedSection />,
   'connected-apps': () => <ConnectedAppsSection />,
   shortcuts: () => <ShortcutsSection />,
   help: () => <HelpSection />,

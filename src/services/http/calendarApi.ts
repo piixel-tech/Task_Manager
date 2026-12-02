@@ -167,7 +167,19 @@ export const statusApi = {
     )
 };
 
+export interface Availability {
+  host_user_id: string;
+  date: string;
+  minutes: number;
+  /** Start times the host can be booked at: inside the workspace hours, on a working day, not in their off half. */
+  slots: { start: string; end: string }[];
+  note: string | null;
+}
+
 export const bookingApi = {
+  /** The free start times for one day, worked out by the server (the page never decides what can be booked). */
+  availability: (hostUserId: string, date: string, minutes: number) =>
+    call<Availability>(() => api.get('/bookings/availability', { params: { host_user_id: hostUserId, date, minutes } }), 'Could not load the free times'),
   list: (hostUserId: string, from: string, to: string) =>
     call<Booking[]>(
       () => api.get('/bookings', { params: { host_user_id: hostUserId, from, to } }),

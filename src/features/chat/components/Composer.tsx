@@ -120,19 +120,13 @@ export const Composer: React.FC<Props> = ({ group, meId, replyTo, onCancelReply,
     onCancelReply();
   };
 
-  /** A sticker or GIF was picked: save it as an image and send it on its own, like a photo (for everyone in a personal or group chat). */
+  /** A sticker or GIF was picked: it is sent by its Giphy address, so nothing is downloaded or uploaded and it shows in the chat at once
+   *  (the outbox puts it on screen before the server answers). */
   const sendGif = async (item: GifItem, kind: GifKind): Promise<boolean> => {
-    if (busy) return false;
-    setBusy(true);
     try {
-      const asset = await chatApi.importGif(item, kind);
-      await post({ type: 'image', file_id: asset.id, body: '', html: false }, [asset]);
+      await post({ type: 'image', body: '', html: false, gif: { id: item.id, kind, title: item.title, preview_url: item.preview_url, url: item.url, width: item.width, height: item.height } }, []);
       return true;
-    } catch (err) {
-      if (!isJobCancelled(err)) toast.error('Could not send it', err instanceof Error ? err.message : undefined);
-      return false;
     } finally {
-      setBusy(false);
       editor.current?.focus();
     }
   };

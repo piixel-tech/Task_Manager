@@ -42,7 +42,21 @@ export interface ApiTask {
   requirement: { id: string; title: string; project_id: string } | null;
   /** Open mid-way changes: the badge on task cards. */
   unresolved_changes: number;
+  /** The Frame.io video this task is about. */
+  frameio?: { file_id: string; name: string; view_url: string } | null;
+  /** Client change requests from Frame.io: still to do, and all of them. */
+  client_changes_open?: number;
+  client_changes_total?: number;
+  /** The first assignee. */
   assignee: UserBrief | null;
+  /** Everyone on the task, each with their own status, progress and timer. */
+  assignees?: { user: UserBrief; status: ApiTaskStatus; progress: number; timer_running: boolean }[];
+  /** How many assignees are approved ("2/3 done"), and how many there are. */
+  assignees_done?: number;
+  assignees_total?: number;
+  /** The viewer's own status when they are one of several assignees. `status` is already theirs; this is the task's own. */
+  my_status?: ApiTaskStatus | null;
+  overall_status?: ApiTaskStatus | null;
   created_by: UserBrief | null;
   start_date?: string | null;
   due_date: string | null;
@@ -73,7 +87,8 @@ export interface TaskInput {
   description: string;
   /** `description` is HTML from the rich editor. */
   html?: boolean;
-  assignee_id: string;
+  /** One or more people: each works, submits and is reviewed on their own. */
+  assignee_ids: string[];
   start_date?: string | null;
   due_date: string | null;
   priority: ApiPriority;
@@ -137,7 +152,7 @@ export const taskApi = {
   update: (id: string, input: Partial<Omit<TaskInput, 'subfolder_id'>>) => {
     const save = () => call<ApiTask>(() => api.patch(`/tasks/${id}`, input), 'Could not save the task');
     // Handing a task to someone is shown in the progress card; other edits stay quiet.
-    return input.assignee_id ? runJob({ title: 'Assigning task', run: save }) : save();
+    return input.assignee_ids?.length ? runJob({ title: 'Assigning task', run: save }) : save();
   },
   /** Tasks someone else gave you that you haven't opened yet (the nav badge). */
   unseenCount: async () => (await call<{ count: number }>(() => api.get('/tasks/unseen-count'), 'Could not load')).count,

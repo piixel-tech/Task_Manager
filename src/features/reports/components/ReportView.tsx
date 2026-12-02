@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { BackButton } from '../../../components/ui/BackButton';
+import { useAuthStore } from '../../../store/authStore';
+import { useHalfLabels } from '../../workspace/halfDay';
 import type { MonthlyReport, ReportTaskRow } from '../../../services/http/reportApi';
 import { clock12, niceTime } from '../reportFormat';
 import { buildSheet, STATUS_WORD, type DayRow, type Sheet, type VsTone } from '../sheet';
@@ -276,17 +278,17 @@ const AttendanceSummary: React.FC<{ report: MonthlyReport; sheet: Sheet }> = ({ 
   );
 };
 
-const LoginRecord: React.FC<{ report: MonthlyReport; sheet: Sheet; open: boolean; onToggle: () => void }> = ({ report, sheet, open, onToggle }) => {
+const LoginRecord: React.FC<{ report: MonthlyReport; sheet: Sheet; open: boolean; onToggle: () => void; showLate: boolean }> = ({ report, sheet, open, onToggle, showLate }) => {
   const usual = report.attendance.avg_login;
   const t = sheet.totals;
   const up = sheet.upcoming;
   return (
-    <SectionCard id="report-login" n={2} title="Daily login record" subtitle="One line per day, set against the usual login" chip={usual ? `Usual login ${clock12(usual)}` : undefined} open={open} onToggle={onToggle}>
+    <SectionCard id="report-login" n={2} title="Daily login record" subtitle={showLate ? 'One line per day, set against the usual login' : 'One line per day'} chip={usual ? `Usual login ${clock12(usual)}` : undefined} open={open} onToggle={onToggle}>
       <div className="overflow-x-auto rounded-2xl border border-[var(--tm-border)]/60" aria-label="Login by day">
         <table className="tm-stack w-full min-w-[520px]">
           <thead className="bg-[var(--tm-card-muted)]">
             <tr>
-              {['Date', 'Day', 'Status', 'Login time', report.attendance.work_start ? 'vs start time' : 'vs usual'].map((h) => (
+              {['Date', 'Day', 'Status', 'Login time', ...(showLate ? [report.attendance.work_start ? 'vs start time' : 'vs usual'] : [])].map((h) => (
                 <th key={h} scope="col" className={TH}>
                   {h}
                 </th>
@@ -295,11 +297,11 @@ const LoginRecord: React.FC<{ report: MonthlyReport; sheet: Sheet; open: boolean
           </thead>
           <tbody>
             {sheet.days.map((d) => (
-              <LoginLine key={d.date} d={d} />
+              <LoginLine key={d.date} d={d} showLate={showLate} />
             ))}
             {up && (
               <tr className="border-t border-[var(--tm-border)]/60">
-                <td colSpan={5} className="px-3 py-2.5 text-[12.5px] italic text-[var(--tm-ink-muted)]">
+                <td colSpan={showLate ? 5 : 4} className="px-3 py-2.5 text-[12.5px] italic text-[var(--tm-ink-muted)]">
                   {rangeLabel(up.from, up.to)} · {plural(up.working, 'working day')} remaining
                 </td>
               </tr>
@@ -307,8 +309,8 @@ const LoginRecord: React.FC<{ report: MonthlyReport; sheet: Sheet; open: boolean
           </tbody>
           <tfoot className="bg-[var(--tm-card-muted)]">
             <tr className="border-t border-[var(--tm-border)] text-[13px] font-bold text-[var(--tm-ink)]">
-              <td className="px-3 py-2.5" colSpan={5}>
-                Month to date · {t.present} present · {t.late} late
+              <td className="px-3 py-2.5" colSpan={showLate ? 5 : 4}>
+                Month to date · {t.present} present{showLate ? ` · ${t.late} late` : ''}
               </td>
             </tr>
           </tfoot>
@@ -318,7 +320,8 @@ const LoginRecord: React.FC<{ report: MonthlyReport; sheet: Sheet; open: boolean
   );
 };
 
-const LoginLine: React.FC<{ d: DayRow }> = ({ d }) => {
+const LoginLine: React.FC<{ d: DayRow; showLate: boolean }> = ({ d, showLate }) => {
+  const { label } = useHalfLabels();
   const dash = <span className="text-[var(--tm-ink-muted)]">—</span>;
   return (
     <tr className={`border-t border-[var(--tm-border)]/60 first:border-0 ${d.off ? 'bg-[var(--tm-card-muted)]/60' : ''}`}>
@@ -328,7 +331,7 @@ const LoginLine: React.FC<{ d: DayRow }> = ({ d }) => {
         {d.status ? (
           <span className={`${PILL} ${DAY_PILL[d.status]}`}>
             {STATUS_WORD[d.status]}
-            {d.status === 'half_day' && d.half ? ` · ${d.half} half` : ''}
+            {d.status === 'half_day' && d.half ? ` · ${label(d.half)}` : ''}
           </span>
         ) : d.off ? (
           <span className="italic text-[var(--tm-ink-muted)]">{d.off}</span>
@@ -344,7 +347,7 @@ const LoginLine: React.FC<{ d: DayRow }> = ({ d }) => {
           </span>
         )}
       </td>
-      <td className={`${TD} whitespace-nowrap ${d.vs ? VS_CLASS[d.vs.tone] : ''}`}>{d.vs ? d.vs.text : dash}</td>
+      {showLate && <td className={`${TD} whitespace-nowrap ${d.vs ? VS_CLASS[d.vs.tone] : ''}`}>{d.vs ? d.vs.text : dash}</td>}
     </tr>
   );
 };
@@ -509,7 +512,8 @@ const GROUP_OF_ID: Record<string, GroupKey> = { 'report-done': 'done', 'report-o
 
 /** One employee's month as a sheet: attendance summary, daily login record, then the task report. `controls` sit above the section links. */
 export const ReportView: React.FC<{ report: MonthlyReport; onOpenTask?: (taskId: string) => void; admin?: boolean; controls?: React.ReactNode; backTo?: string }> = ({ report, onOpenTask, admin, controls, backTo }) => {
-  const sheet = buildSheet(report);
+  const showLate = useAuthStore((s) => s.user?.role) === 'admin'; // late / early minutes are admin-only
+  const sheet = buildSheet(report, new Date(), showLate);
   const p = report.person;
   // The daily login record starts closed. The task report folds, and so does each of its three groups (Done starts closed, Overdue and
   // Remaining open). The PDF always has everything open.
@@ -558,7 +562,7 @@ export const ReportView: React.FC<{ report: MonthlyReport; onOpenTask?: (taskId:
         </header>
 
         <AttendanceSummary report={report} sheet={sheet} />
-        <LoginRecord report={report} sheet={sheet} open={loginOpen} onToggle={() => setLoginOpen((o) => !o)} />
+        <LoginRecord report={report} sheet={sheet} open={loginOpen} onToggle={() => setLoginOpen((o) => !o)} showLate={showLate} />
         <TaskReport report={report} sheet={sheet} open={tasksOpen} onToggle={() => setTasksOpen((o) => !o)} groups={groups} onToggleGroup={(g) => setGroups((x) => ({ ...x, [g]: !x[g] }))} onOpenTask={onOpenTask} />
 
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--tm-border)] px-1 pt-4 text-[12px] text-[var(--tm-ink-muted)]">

@@ -123,8 +123,8 @@ async def test_inbox_shows_a_heads_own_pending_reviews_and_admin_sees_all(client
     assert (await client.get("/reviews", headers=team.cleo.headers)).status_code == 403
     assert (await client.get("/reviews")).status_code == 401
 
-    admin_view = (await client.get("/reviews", headers=team.admin.headers)).json()
-    assert [r["task_title"] for r in admin_view] == ["A"] and admin_view[0]["can_decide"] is True
+    # a submission goes only to the reviewer it was sent to: an admin who was not picked gets nothing
+    assert (await client.get("/reviews", headers=team.admin.headers)).json() == []
 
 
 async def test_admin_sees_reviews_for_every_subfolder_and_filters_by_decision(client, team):
@@ -137,8 +137,7 @@ async def test_admin_sees_reviews_for_every_subfolder_and_filters_by_decision(cl
     assert (await submit(client, team.vic, v, team.vic)).status_code == 422
     await client.post(f"/reviews/{ra['id']}/approve", headers=team.hana.headers)
 
-    allr = (await client.get("/reviews", headers=team.admin.headers)).json()
-    assert len(allr) == 1 and allr[0]["decision"] == "approved"
+    assert (await client.get("/reviews", headers=team.admin.headers)).json() == []  # not picked: not in the admin's queue
     assert (await client.get("/reviews?decision=pending", headers=team.admin.headers)).json() == []
     assert len((await client.get("/reviews?decision=approved", headers=team.hana.headers)).json()) == 1
     assert (await client.get("/reviews?decision=bogus", headers=team.hana.headers)).status_code == 422
@@ -148,7 +147,7 @@ async def test_pending_count(client, team):
     assert (await client.get("/reviews/pending-count", headers=team.hana.headers)).json() == {"count": 0}
     await submitted(client, team)
     assert (await client.get("/reviews/pending-count", headers=team.hana.headers)).json() == {"count": 1}
-    assert (await client.get("/reviews/pending-count", headers=team.admin.headers)).json() == {"count": 1}
+    assert (await client.get("/reviews/pending-count", headers=team.admin.headers)).json() == {"count": 0}  # only the picked reviewer counts
     assert (await client.get("/reviews/pending-count", headers=team.vic.headers)).json() == {"count": 0}
     assert (await client.get("/reviews/pending-count", headers=team.cleo.headers)).json() == {"count": 0}
 
@@ -191,16 +190,17 @@ async def test_only_the_picked_approver_or_an_admin_can_decide(client, team):
     assert (await client.post(f"/reviews/{rv['id']}/approve")).status_code == 401
     assert (await get_task(client, team.mia, t))["status"] == "submitted"  # nothing slipped through
 
-    assert (await client.post(f"/reviews/{rv['id']}/approve", headers=team.admin.headers)).status_code == 200
+    assert (await client.post(f"/reviews/{rv['id']}/approve", headers=team.admin.headers)).status_code == 403  # an admin who was not picked cannot decide
+    assert (await client.post(f"/reviews/{rv['id']}/approve", headers=team.hana.headers)).status_code == 200
     review = await TaskReview.find_one()
-    assert review.decided_by == team.admin.user.id and review.approver_id == team.hana.user.id
+    assert review.decided_by == team.hana.user.id and review.approver_id == team.hana.user.id
 
 
 async def test_a_head_who_lost_headship_can_no_longer_decide(client, team):
     _, rv = await submitted(client, team)
     await Subfolder.find_all().update({"$pull": {"head_ids": team.hana.user.id}})
     assert (await client.post(f"/reviews/{rv['id']}/approve", headers=team.hana.headers)).status_code == 403
-    assert (await client.post(f"/reviews/{rv['id']}/approve", headers=team.admin.headers)).status_code == 200  # admin unblocks
+    assert (await client.post(f"/reviews/{rv['id']}/approve", headers=team.admin.headers)).status_code == 403  # not picked: not an admin's to decide
 
 
 async def test_unknown_review_is_404(client, team):
@@ -250,7 +250,7 @@ async def test_every_round_is_listed_with_who_and_when_and_the_employee_can_resu
     assert (await get_task(client, team.mia, t))["review_rounds"] == 3
 
     # the same history is visible to the head and admin, not to outsiders or clients
-    for who, code in ((team.hana, 200), (team.admin, 200), (team.max, 200), (team.ollie, 403), (team.cleo, 403)):
+    for who, code in ((team.hana, 200), (team.admin, 200), (team.max, 200), (team.ollie, 403), (team.cleo, 403)):  # (an admin may read any task)
         assert (await client.get(f"/tasks/{t['id']}/reviews", headers=who.headers)).status_code == code, who
     assert (await client.post(f"/tasks/{t['id']}/submit", json={"note": "x", "approver_id": team.hana.id}, headers=team.mia.headers)).status_code == 409
 
@@ -359,7 +359,7 @@ async def test_hiding_from_to_review_only_changes_my_list(client, team):
 
     assert (await client.post(f"/reviews/{rv['id']}/hide", json={"scope": "inbox"}, headers=team.hana.headers)).status_code == 200
     assert (await client.get("/reviews", headers=team.hana.headers)).json() == []
-    assert len((await client.get("/reviews", headers=team.admin.headers)).json()) == 1  # an admin's own list is separate
+    assert (await client.get("/reviews", headers=team.admin.headers)).json() == []  # an admin who was not picked has none
     hist = (await client.get(f"/tasks/{t['id']}/reviews", headers=team.mia.headers)).json()
     assert len(hist) == 1 and hist[0]["hidden_in_mine"] is False  # the history and the submitter's list are untouched
     assert (await get_task(client, team.mia, t))["status"] == "approved"

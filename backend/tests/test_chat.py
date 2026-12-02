@@ -364,7 +364,7 @@ async def test_typing_goes_to_everyone_else_in_the_group(client, team, live):
     live.sent.clear()
     await chat_service.typing(team.mia.user, g["id"])
     (to, data), = live.events("chat:typing")
-    assert to == {team.max.user.id, team.hana.user.id} and data == {"group_id": g["id"], "user_id": team.mia.id, "name": "Mia Member"}
+    assert to == {team.max.user.id, team.hana.user.id} and data == {"group_id": g["id"], "user_id": team.mia.id, "name": "Mia Member", "avatar_url": None}
     live.sent.clear()
     for who, gid in ((team.vic.user, g["id"]), (team.mia.user, str(team.design.id)), (team.mia.user, "nope"), (team.mia.user, None)):
         await chat_service.typing(who, gid)  # not a member / no such group / garbage: ignored

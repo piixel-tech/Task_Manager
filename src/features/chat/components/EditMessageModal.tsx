@@ -9,7 +9,7 @@ import { toast } from '../../../store/useToastStore';
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const toHtml = (m: ChatMessage) => (m.html ? m.body : m.body.split(/\n/).map((l) => `<p>${escapeHtml(l)}</p>`).join(''));
 
-/** Change the text of a message you sent in the last 15 minutes. Everyone then sees it marked "Edited". */
+/** Change the text of a message you sent in the last 5 minutes. Everyone then sees it marked "Edited". */
 export const EditMessageModal: React.FC<{ message: ChatMessage | null; onClose: () => void }> = ({ message, onClose }) => {
   const editor = useRef<RichEditorHandle>(null);
   const [busy, setBusy] = useState(false);

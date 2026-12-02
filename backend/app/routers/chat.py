@@ -30,6 +30,7 @@ from app.schemas.chat import (
     ReadOut,
     UnreadOut,
 )
+from app.routers.chat_gifs import checked_gif, remember_recent
 from app.services.chat import (
     add_receipts,
     admins_of,
@@ -260,6 +261,9 @@ async def add_members(group_id: PydanticObjectId, body: MembersAdd, user: User =
     require(user, "chat.manage", group, creator_id=group.created_by)
     new = [u for u in unique(body.user_ids) if u not in everyone(group)]
     await check_people(new)
+    refused = await User.find({"_id": {"$in": new}, "blocked_group_ids": group.id}).to_list()
+    if refused:  # they left and blocked this group: they come back only when they unblock it themselves
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{', '.join(p.name for p in refused)} blocked this group and can't be added until they unblock it")
     if new:
         now = datetime.now(timezone.utc)
         group.member_ids = [*group.member_ids, *new]
@@ -336,7 +340,7 @@ async def list_messages(
 ) -> MessagePage:
     """Newest page first by default; `before` goes further back, `after` forward, `around` opens a window on one message. Items come oldest first."""
     group = await member_group(group_id, user)
-    base: dict = {"group_id": group.id, "deleted_for": {"$ne": user.id}}
+    base: dict = {"group_id": group.id, "deleted_for": {"$ne": user.id}, "sender_id": {"$nin": user.blocked_user_ids}}  # nothing from people they blocked
 
     async def older(than: dict, n: int) -> list[ChatMessage]:
         return await ChatMessage.find({**base, "_id": than}).sort("-_id").limit(n).to_list()
@@ -366,7 +370,9 @@ async def send_message(group_id: PydanticObjectId, body: MessageCreate, user: Us
         again = await ChatMessage.find_one({"group_id": group.id, "sender_id": user.id, "client_id": body.client_id})
         if again:
             return (await message_outs([again], {group.id: group}))[0]
-    if body.album:
+    if body.gif:
+        checked_gif(body.gif)
+    elif body.album:
         for item in body.album:
             await check_attachment("image", item.file_id, user)
     elif body.file_id:
@@ -377,7 +383,10 @@ async def send_message(group_id: PydanticObjectId, body: MessageCreate, user: Us
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The message you are replying to is not in this group")
     fields = compose(body.body, body.html, required=body.type == "text") if body.body else {"body": "", "html": False, "text": "", "mentions": [], "links": []}
     try:
-        return await post_message(group, user, type=body.type, file_id=body.file_id, album=[AlbumItem(file_id=a.file_id, caption=a.caption) for a in body.album], duration=body.duration, reply_to=body.reply_to, client_id=body.client_id, **fields)
+        out = await post_message(group, user, type=body.type, file_id=body.file_id, gif=body.gif, album=[AlbumItem(file_id=a.file_id, caption=a.caption) for a in body.album], duration=body.duration, reply_to=body.reply_to, client_id=body.client_id, **fields)
+        if body.gif:
+            await remember_recent(user, body.gif)  # sending it makes it one of my recent ones
+        return out
     except DuplicateKeyError:  # two copies of the same send raced: keep the first
         again = await ChatMessage.find_one({"group_id": group.id, "sender_id": user.id, "client_id": body.client_id})
         if again is None:
@@ -475,9 +484,17 @@ async def toggle_reaction(message_id: PydanticObjectId, body: ReactionSet, user:
         raise HTTPException(status.HTTP_409_CONFLICT, "This message was deleted")
     if msg.type == "system":
         raise HTTPException(status.HTTP_409_CONFLICT, "Group updates can't be reacted to")
-    op = "$pull" if user.id in msg.reactions.get(body.emoji, []) else "$addToSet"
-    await ChatMessage.find({"_id": msg.id}).update({op: {f"reactions.{body.emoji}": user.id}})
-    return await publish_message(group, await ChatMessage.get(msg.id), "chat:message_update")
+    adding = user.id not in msg.reactions.get(body.emoji, [])
+    await ChatMessage.find({"_id": msg.id}).update({"$addToSet" if adding else "$pull": {f"reactions.{body.emoji}": user.id}})
+    # the chat list shows the newest reaction ("Rahul reacted 👍 to …"); taking it back clears it
+    last = group.last_reaction or {}
+    if adding:
+        await ChatGroup.find({"_id": group.id}).update({"$set": {"last_reaction": {"message_id": msg.id, "user_id": user.id, "emoji": body.emoji, "at": datetime.now(timezone.utc)}}})
+    elif last.get("message_id") == msg.id and last.get("user_id") == user.id and last.get("emoji") == body.emoji:
+        await ChatGroup.find({"_id": group.id}).update({"$set": {"last_reaction": None}})
+    out = await publish_message(group, await ChatMessage.get(msg.id), "chat:message_update")
+    await _push_group(group)  # every open chat list refreshes its preview
+    return out
 
 
 @router.post("/messages/{message_id}/played", response_model=MessageOut)
@@ -494,20 +511,20 @@ async def mark_played(message_id: PydanticObjectId, user: User = Depends(get_cur
     return await publish_message(group, await ChatMessage.get(msg.id), "chat:message_update")
 
 
-EDIT_WINDOW = timedelta(minutes=15)
+EDIT_WINDOW = timedelta(minutes=5)  # the only place the window is decided: the page just hides the button
 MAX_PINNED_CHATS = 3
 
 
 @router.patch("/messages/{message_id}", response_model=MessageOut)
 async def edit_message(message_id: PydanticObjectId, body: MessageEdit, user: User = Depends(get_current_user)) -> MessageOut:
-    """The sender changes the text of a message (or a file's caption) within 15 minutes. Everyone sees it marked "edited"."""
+    """The sender changes the text of a message (or a file's caption) within 5 minutes. Everyone sees it marked "edited"."""
     msg, group = await _message_or_404(message_id, user)
     if msg.sender_id != user.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the sender can edit a message")
     if msg.deleted_for_all or msg.type not in ("text", "file", "image"):
         raise HTTPException(status.HTTP_409_CONFLICT, "This message cannot be edited")
     if datetime.now(timezone.utc) - as_utc(msg.created_at) > EDIT_WINDOW:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Messages can only be edited for 15 minutes after they are sent")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Messages can only be edited for 5 minutes after they are sent")
     fields = compose(body.body, body.html, required=msg.type == "text") if body.body.strip() else {"body": "", "html": False, "text": "", "mentions": [], "links": []}
     if msg.type == "text" and not (fields["body"] or "").strip():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "A text message needs some text")
@@ -627,6 +644,7 @@ async def forward_message(message_id: PydanticObjectId, body: ForwardBody, user:
             links=msg.links,
             file_kind=msg.file_kind,
             file_id=msg.file_id,
+            gif=msg.gif,
             album=msg.album,
             duration=msg.duration,
             forwarded_from=msg.forwarded_from or msg.sender_id,

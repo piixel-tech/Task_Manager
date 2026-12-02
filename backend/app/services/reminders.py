@@ -43,11 +43,11 @@ async def run_reminders(today: date | None = None) -> int:
         )
         if not claimed or claimed.modified_count != 1:
             continue
-        assignee = await User.get(task.assignee_id)
-        if assignee is None or not assignee.is_active:
+        waiting = [i for i in task.assignee_ids if task.status_of(i) in OPEN_STATUSES]  # not those whose part is handed in or approved
+        if not waiting:
             continue
         await notify_task(
-            [task.assignee_id],
+            waiting,
             type="task_overdue" if days_left < 0 else "task_reminder",
             title=f"Reminder: {task.title}",
             body=f"This task {_when(days_left)}.",

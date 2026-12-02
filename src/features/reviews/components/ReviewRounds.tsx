@@ -15,9 +15,9 @@ const DECISION: Record<ReviewDecision, { label: string; tone: string }> = {
   changes_requested: { label: 'Changes requested', tone: 'bg-[var(--tm-danger-bg)] text-[var(--tm-danger)]' }
 };
 
-export const DecisionPill: React.FC<{ decision: ReviewDecision }> = ({ decision }) => (
+export const DecisionPill: React.FC<{ decision: ReviewDecision; rework?: boolean }> = ({ decision, rework }) => (
   <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${DECISION[decision].tone}`}>
-    {DECISION[decision].label}
+    {rework ? 'Re-work' : DECISION[decision].label}
   </span>
 );
 
@@ -71,7 +71,7 @@ export const ReviewRounds: React.FC<{ rounds: Review[] }> = ({ rounds }) => (
       <li key={r.id} className="space-y-3 rounded-[var(--tm-radius-md)] border border-[var(--tm-border)] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[13px] font-extrabold text-[var(--tm-ink)]">Round {r.round}</span>
-          <DecisionPill decision={r.decision} />
+          <DecisionPill decision={r.decision} rework={r.rework} />
         </div>
 
         <div className="space-y-2 rounded-[var(--tm-radius-md)] bg-[var(--tm-card-muted)] p-3 text-[13px]">
@@ -98,7 +98,7 @@ export const ReviewRounds: React.FC<{ rounds: Review[] }> = ({ rounds }) => (
           >
             <p className="flex flex-wrap items-center gap-x-2 text-[12px] text-[var(--tm-ink-muted)]">
               <Person who={r.decided_by} />
-              {r.decision === 'approved' ? 'approved' : 'requested changes'}
+              {r.decision === 'approved' ? 'approved' : r.rework ? 'sent it back for re-work' : 'requested changes'}
               {r.decided_at && ` · ${when(r.decided_at)}`}
             </p>
             {r.comments ? <RichBody text={r.comments} html={r.comments_html} className="text-[var(--tm-ink)]" /> : <p className="text-[var(--tm-ink-muted)]">No comments.</p>}

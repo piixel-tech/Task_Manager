@@ -77,6 +77,11 @@ def meet_url_of(event: dict) -> str:
     return ""
 
 
+def is_holiday_calendar(calendar_id: str) -> bool:
+    """Google's built-in "Holidays in <country>" calendars. Holidays are managed in Settings > Workspace, so they are never offered or synced."""
+    return calendar_id.endswith("#holiday@group.v.calendar.google.com")
+
+
 def has_service(scopes: list[str] | set[str], key: str) -> bool:
     """Whether a connection holding `scopes` can use a service."""
     return set(client.SERVICE_SCOPES[key]) <= set(scopes)
@@ -245,6 +250,7 @@ class GoogleCalendarProvider(Provider):
                     "selected": bool(c.get("selected")),
                 }
                 for c in cals
+                if not is_holiday_calendar(c["id"])  # connections made before holiday calendars were hidden
             ],
             "write_calendar": connection.config.get("write_calendar"),
             "push_active": any(c.get("channel") for c in cals),
@@ -295,6 +301,8 @@ class GoogleCalendarProvider(Provider):
         old = {c["id"]: c for c in config.get("calendars", [])}
         merged = []
         for r in remote:
+            if is_holiday_calendar(r["id"]):
+                continue  # public holidays come only from Settings > Workspace
             prev = old.get(r["id"], {})
             merged.append(
                 {
@@ -323,6 +331,11 @@ class GoogleCalendarProvider(Provider):
             remote = await auth.call(client.list_calendars)
             connection.config = self._merge_calendars(connection.config, remote, first_time=False)
             await connection.save()
+            # Holiday calendars ticked before they were hidden: their copied events would double the workspace holidays.
+            await ExternalEvent.find(
+                ExternalEvent.user_id == connection.user_id, ExternalEvent.provider == self.key,
+                {"calendar_id": {"$regex": r"#holiday@group\.v\.calendar\.google\.com$"}},
+            ).delete()
             for cal in connection.config["calendars"]:
                 if cal.get("selected"):
                     result.pulled += await self._pull_calendar(connection, auth, cal)
@@ -624,7 +637,7 @@ class GoogleCalendarProvider(Provider):
         if getattr(res, "modified_count", 0):
             booking = await Booking.get(booking_id)
             if booking:  # the booking card on screen can now show Join
-                await manager.send_to_users([booking.host_user_id, booking.booked_by], "calendar_sync", {"provider": "google"})
+                await manager.send_to_users(list({booking.host_user_id, booking.booked_by, *[a.user_id for a in booking.attendees if a.user_id]}), "calendar_sync", {"provider": "google"})
 
     async def _desired(self, user_id: PydanticObjectId) -> dict[tuple[str, PydanticObjectId], tuple[str, dict]]:
         """Everything of theirs that belongs on Google right now: upcoming bookings, and open tasks that have a due date."""
@@ -683,7 +696,7 @@ class GoogleCalendarProvider(Provider):
             body["description"] = "\n\n".join(lines)
             add("booking", b.id, body)
 
-        tasks = await Task.find({"assignee_id": user_id, "due_date": {"$ne": None}, "status": {"$ne": "approved"}}).to_list()
+        tasks = [t for t in await Task.find({"assignee_ids": user_id, "due_date": {"$ne": None}}).to_list() if t.status_of(user_id) != "approved"]
         for t in tasks:
             try:
                 due = date.fromisoformat(t.due_date)

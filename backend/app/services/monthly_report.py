@@ -244,7 +244,7 @@ async def build_report(user: User, month: str, now: datetime | None = None, comp
     time = TimeTotals(total_seconds=total_seconds, avg_seconds_per_day=total_seconds // working_days if working_days else 0, working_days=working_days)
 
     # --- Tasks: assigned to them and due this month, or finished this month ---
-    mine = await Task.find(Task.assignee_id == user.id).to_list()
+    mine = await Task.find({"assignee_ids": user.id}).to_list()
     known = {t.id for t in mine}
     elsewhere = [tid for tid, s in per_task.items() if s > 0 and tid not in known]  # time tracked on a task that is not theirs
     if elsewhere:
@@ -255,9 +255,9 @@ async def build_report(user: User, month: str, now: datetime | None = None, comp
         by_task.setdefault(r.task_id, []).append(r)
 
     def completed_on(t: Task) -> str | None:
-        if t.status != "approved":
+        if t.status_of(user.id) != "approved":
             return None
-        approvals = [r.decided_at for r in by_task.get(t.id, []) if r.decision == "approved" and r.decided_at]
+        approvals = [r.decided_at for r in by_task.get(t.id, []) if r.decision == "approved" and r.decided_at and (not t.multi or r.submitted_by == user.id)]
         return to_local_date(max(approvals, key=as_utc)).isoformat() if approvals else None
 
     chosen = [
@@ -279,7 +279,7 @@ async def build_report(user: User, month: str, now: datetime | None = None, comp
     for t in chosen:
         done = completed_on(t)
         late_days = early_days = overdue_days = 0
-        if t.status != "approved":
+        if t.status_of(user.id) != "approved":
             if t.due_date and t.due_date < today.isoformat():
                 result = "Overdue"  # not done and the due date has passed
                 overdue_days = (today - date.fromisoformat(t.due_date)).days
@@ -391,3 +391,14 @@ async def finalize_previous_month() -> int:
             await get_report(user, month)
             made += 1
     return made
+
+
+def without_lateness(report: ReportOut) -> ReportOut:
+    """The report as an employee may see it: no late / early minutes, no late count, no start time to measure them against.
+    Those are admin-only; they are removed here, before the response is built, not hidden on the page."""
+    out = report.model_copy(deep=True)
+    out.attendance.late_count = 0
+    out.attendance.work_start = None
+    for d in out.attendance.days:
+        d.late_minutes = None
+    return out

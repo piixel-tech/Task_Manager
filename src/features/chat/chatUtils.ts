@@ -6,7 +6,7 @@ export const REACTIONS = ['👍', '❤️', '😂', '😮', '🙏', '🎉'];
 export function previewOf(m: ChatMessage): string {
   if (m.deleted) return 'This message was deleted';
   if (m.type === 'approval') return `${m.reminder ? '⏰ Reminder' : '✅ Approval'}: ${m.text || m.approval?.question || ''}`;
-  if (m.type === 'image') return `📷 ${m.text || 'Photo'}`;
+  if (m.type === 'image') return m.gif ? `🎞️ ${m.gif.kind === 'sticker' ? 'Sticker' : 'GIF'}` : `📷 ${m.text || 'Photo'}`;
   if (m.type === 'voice') return '🎤 Voice message';
   if (m.type === 'system') return m.text || m.body;
   if (m.type === 'poll') return `📊 Poll: ${m.poll?.question ?? m.text}`;

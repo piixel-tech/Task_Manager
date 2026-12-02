@@ -53,7 +53,7 @@ async def run_digest() -> int:
     for user in await User.find({"is_active": True, "role": {"$in": ["admin", "employee"]}}).to_list():
         if await _already_today(user.id, "daily_digest"):
             continue
-        due = await Task.find({"assignee_id": user.id, "due_date": day, "status": {"$in": list(OPEN_STATUSES)}}).count()
+        due = await Task.find({"assignee_ids": user.id, "due_date": day, "status": {"$in": list(OPEN_STATUSES)}}).count()
         reviews = await TaskReview.find({"approver_id": user.id, "decision": "pending"}).count()
         away = [n for n in names if n != user.name]
         parts = []

@@ -9,6 +9,7 @@ For the signed-in person `me`:
 - mine:     (admin's page) every task on my own plate, whoever gave it to me.
 - team:     (admin only) the tasks of everyone else: assigned to anyone but me.
 """
+import asyncio
 import re
 from datetime import date, timedelta
 from typing import Literal
@@ -31,22 +32,23 @@ async def _review_task_ids(user: User) -> list[PydanticObjectId]:
 
 async def scope_query(user: User, scope: str, review_ids: list[PydanticObjectId] | None = None) -> dict:
     me = user.id
+    # A task can have several assignees (`assignee_ids`): "mine" means I am one of them, "someone else" means at least one other is.
     if scope == "created":
-        return {"created_by": me, "assignee_id": me}
+        return {"created_by": me, "assignee_ids": me}
     if scope == "assigned":
-        return {"assignee_id": me, "created_by": {"$ne": me}}
+        return {"assignee_ids": me, "created_by": {"$ne": me}}
     if scope == "by_me":
-        return {"created_by": me, "assignee_id": {"$ne": me}}
+        return {"created_by": me, "assignee_ids": {"$elemMatch": {"$ne": me}}}
     if scope == "mine":
-        return {"assignee_id": me}
+        return {"assignee_ids": me}
     if scope == "team":
-        return {"assignee_id": {"$ne": me}} if user.role == "admin" else {"_id": {"$in": []}}  # only an admin has a team view
+        return {"assignee_ids": {"$elemMatch": {"$ne": me}}} if user.role == "admin" else {"_id": {"$in": []}}  # only an admin has a team view
     ids = review_ids if review_ids is not None else await _review_task_ids(user)
     if scope == "review":
         return {"_id": {"$in": ids}, "status": "submitted"}
     if user.role == "admin":
         return {}
-    return {"$or": [{"created_by": me}, {"assignee_id": me}, {"_id": {"$in": ids}, "status": "submitted"}]}
+    return {"$or": [{"created_by": me}, {"assignee_ids": me}, {"_id": {"$in": ids}, "status": "submitted"}]}
 
 
 def due_query(due: str, today: date | None = None) -> dict:
@@ -76,17 +78,39 @@ def bucket(status: str, due_date: str | None, today: str) -> str | None:
     return "in_progress" if status == "in_progress" else "upcoming"
 
 
+def _status_for(doc: dict, me: PydanticObjectId) -> str:
+    """The status a person sees on a task: their own when they are one of several assignees, else the task's."""
+    if len(doc.get("assignee_ids") or []) > 1:
+        mine = next((a for a in doc.get("assignments") or [] if a.get("user_id") == me), None)
+        if mine:
+            return mine["status"]
+    return doc["status"]
+
+
+async def _count_scope(coll, user: User, scope: str, ids: list, today: str) -> tuple[str, dict[str, int]]:
+    """One view's numbers. The database groups the (many) tasks with one assignee by status and due date, so only a few rows come back;
+    only the few tasks with several assignees are read one by one (their status is per person)."""
+    query = await scope_query(user, scope, ids)
+    row = {"pending": 0, "upcoming": 0, "in_progress": 0, "overdue": 0}
+    single = {"assignee_ids.1": {"$exists": False}}
+    groups = await coll.aggregate(
+        [{"$match": {"$and": [query, single]}}, {"$group": {"_id": {"s": "$status", "d": "$due_date"}, "n": {"$sum": 1}}}]
+    ).to_list(None)
+    for g in groups:
+        b = bucket(g["_id"]["s"], g["_id"].get("d"), today)
+        if b:
+            row[b] += g["n"]
+    async for t in coll.find({"$and": [query, {"assignee_ids.1": {"$exists": True}}]}, {"status": 1, "due_date": 1, "assignee_ids": 1, "assignments": 1}):
+        b = bucket(_status_for(t, user.id), t.get("due_date"), today)
+        if b:
+            row[b] += 1
+    return scope, {**row, "total": sum(row.values())}
+
+
 async def counts(user: User) -> dict[str, dict[str, int]]:
-    """Per view: pending, upcoming, in_progress, overdue, and `total` (their sum; completed tasks are not counted)."""
+    """Per view: pending, upcoming, in_progress, overdue, and `total` (their sum; completed tasks are not counted). The views are counted together."""
     today = today_local().isoformat()
     ids = await _review_task_ids(user)
     coll = Task.get_motor_collection()
-    out: dict[str, dict[str, int]] = {}
-    for scope in SCOPES:
-        row = {"pending": 0, "upcoming": 0, "in_progress": 0, "overdue": 0}
-        async for t in coll.find(await scope_query(user, scope, ids), {"status": 1, "due_date": 1}):
-            b = bucket(t["status"], t.get("due_date"), today)
-            if b:
-                row[b] += 1
-        out[scope] = {**row, "total": sum(row.values())}
-    return out
+    done = await asyncio.gather(*(_count_scope(coll, user, s, ids, today) for s in SCOPES))
+    return {scope: row for scope, row in done}

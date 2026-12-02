@@ -14,6 +14,7 @@ import { ADMIN_ITEMS, ME_ITEMS, basePath, profilePath, settingsGroupsFor } from 
 
 // The real sections talk to the API; here only which sections a role gets is under test.
 vi.mock('./sections/ProfileSection', () => ({ ProfileSection: () => <p>profile-body</p> }));
+vi.mock('./sections/SecuritySection', () => ({ SecuritySection: () => <p>security-body</p> }));
 vi.mock('./sections/ConnectedAppsSection', () => ({ ConnectedAppsSection: () => <p>connected-apps-body</p> }));
 vi.mock('./sections/PreferenceSections', () => ({
   AppearanceSection: () => <p>appearance-body</p>,
@@ -26,14 +27,13 @@ vi.mock('./sections/PreferenceSections', () => ({
 vi.mock('./sections/AdminSections', () => ({
   CompaniesSection: () => <p>companies-body</p>,
   PeopleSection: () => <p>people-body</p>,
-  SecuritySection: () => <p>security-body</p>,
   TrashSection: () => <p>trash-body</p>,
   WorkspaceSection: () => <p>workspace-body</p>
 }));
 
-const ME_TEAM = ['My profile', 'Change password', 'Notifications and sound', 'Focus mode', 'Appearance', 'Connected apps', 'Keyboard shortcuts', 'Help'];
-const ME_CLIENT = ['My profile', 'Change password', 'Notifications and sound', 'Appearance', 'Help'];
-const ADMIN_ONLY = ['People', 'Companies', 'Workspace settings', 'Festival theme', 'Festival greetings', 'Email', 'Trash', 'Security'];
+const ME_TEAM = ['My profile', 'Change password', 'Security', 'Notifications and sound', 'Focus mode', 'Appearance', 'Blocked', 'Connected apps', 'Keyboard shortcuts', 'Help'];
+const ME_CLIENT = ['My profile', 'Change password', 'Security', 'Notifications and sound', 'Appearance', 'Blocked', 'Help'];
+const ADMIN_ONLY = ['People', 'Companies', 'Workspace settings', 'Festival theme', 'Festival greetings', 'Email', 'Trash'];
 
 const person = (role: UserRole, id = `${role}-1`): User =>
   ({ id, name: `${role} person`, jobTitle: 'Tester', company: 'piixel', role, loginId: `${role}@x.com`, active: true }) as User;
@@ -108,7 +108,7 @@ describe('the settings page', () => {
   });
 
   it('an employee opening an admin section is sent back to their profile', () => {
-    for (const id of ['people', 'companies', 'workspace', 'trash', 'security']) {
+    for (const id of ['people', 'companies', 'workspace', 'trash']) {
       cleanup();
       settingsAt('employee', `/app/settings/${id}`);
       expect(where()).toBe('/app/settings/profile');
@@ -117,7 +117,7 @@ describe('the settings page', () => {
   });
 
   it('a client cannot open Connected apps, Focus mode or Keyboard shortcuts, or any admin section', () => {
-    for (const id of ['connected-apps', 'focus', 'shortcuts', 'people', 'security']) {
+    for (const id of ['connected-apps', 'focus', 'shortcuts', 'people']) {
       cleanup();
       settingsAt('client', `/client/settings/${id}`);
       expect(where()).toBe('/client/settings/profile');
@@ -179,7 +179,7 @@ describe('route guards', () => {
   };
 
   it.each(['employee', 'client'] as const)('%s can never open admin settings pages', (role) => {
-    for (const id of ['people', 'companies', 'workspace', 'trash', 'security']) {
+    for (const id of ['people', 'companies', 'workspace', 'trash']) {
       cleanup();
       app(`/admin/settings/${id}`, role);
       expect(screen.queryByText('admin-area')).toBeNull();
@@ -230,7 +230,7 @@ describe('the avatar menu', () => {
   it('links into the role\'s own settings and its own profile view', () => {
     open('client');
     const hrefs = screen.getAllByRole('menuitem').map((m) => m.getAttribute('href'));
-    expect(hrefs.slice(0, 5)).toEqual(['profile', 'password', 'notifications', 'appearance', 'help'].map((id) => `/client/settings/${id}`));
+    expect(hrefs.slice(0, 7)).toEqual(['profile', 'password', 'security', 'notifications', 'appearance', 'blocked', 'help'].map((id) => `/client/settings/${id}`));
     expect(screen.queryAllByRole('link').some((a) => a.getAttribute('href') === '/client/people/client-1')).toBe(false);
   });
 });

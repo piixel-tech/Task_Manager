@@ -1,3 +1,4 @@
+import { AssetsDump } from '../../assets/AssetsDump';
 import { FadeIn } from '../../../components/ui/FadeIn';
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -27,8 +28,8 @@ import { useApiQuery } from '../../../hooks/useApiQuery';
 import { queryClient } from '../../../services/queryClient';
 import { SubfolderTasksTab, useSubfolderTasks, type TaskFilter } from '../components/SubfolderTasks';
 
-type Tab = 'overview' | 'tasks' | 'checklist' | 'deliverables' | 'changes';
-const TABS: Tab[] = ['overview', 'tasks', 'checklist', 'deliverables', 'changes'];
+type Tab = 'overview' | 'tasks' | 'checklist' | 'deliverables' | 'assets' | 'changes';
+const TABS: Tab[] = ['overview', 'tasks', 'checklist', 'deliverables', 'assets', 'changes'];
 
 export const SubfolderPage: React.FC = () => {
   const { projectId = '', id = '' } = useParams<{ projectId: string; id: string }>();
@@ -134,6 +135,7 @@ export const SubfolderPage: React.FC = () => {
           { id: 'tasks', label: 'Tasks' },
           { id: 'checklist', label: 'Essentials' },
           { id: 'deliverables', label: 'Deliverables' },
+          { id: 'assets', label: 'Assets Dump' },
           { id: 'changes', label: 'Mid-way changes', count: openChanges || undefined }
         ]}
       />
@@ -143,6 +145,7 @@ export const SubfolderPage: React.FC = () => {
       {tab === 'tasks' && <SubfolderTasksTab data={taskData} filter={taskFilter} onFilter={setTaskFilter} />}
       {tab === 'checklist' && <ChecklistTab subfolderId={subfolder.id} />}
       {tab === 'deliverables' && <DeliverablesTab key={subfolder.id} subfolderId={subfolder.id} />}
+      {tab === 'assets' && <AssetsDump key={subfolder.id} projectId={project.id} subfolderId={subfolder.id} subfolders={[{ id: subfolder.id, name: subfolder.name }]} />}
       {tab === 'changes' && <ChangesBox subfolderId={subfolder.id} projectId={project.id} onCount={setOpenChanges} />}
 
       {!subfolder.can_work && (

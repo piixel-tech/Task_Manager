@@ -46,6 +46,13 @@ class Provider(ABC):
     key: str  # url-safe id, also the value stored in `IntegrationConnection.provider`
     name: str
     description: str
+    company_scoped: bool = False  # one connection per company (made by an admin) instead of one per person
+    connected_note: str | None = None  # what the "connected" notification says (the default text is Google's)
+    disconnect_note: str | None = None  # likewise for "disconnected"
+
+    def allowed(self, user: User) -> bool:
+        """May this person see and manage the app at all? Default: anyone who may manage integrations."""
+        return True
 
     @abstractmethod
     async def setup_problem(self, user: User) -> str | None:

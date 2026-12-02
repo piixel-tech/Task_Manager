@@ -7,11 +7,13 @@ import { TimePicker } from '../../../components/ui/TimePicker';
 import { useConfirm } from '../../../hooks/useConfirm';
 import { statusApi, type HalfOfDay, type StatusEntry } from '../../../services/http/calendarApi';
 import { ABSENT_STATUS, DAY_STATUSES, statusMeta, type DayStatus } from '../statusMeta';
+import { useWorkspaceStore } from '../../../store/useWorkspaceStore';
+import { halfAt, halfLabel, halfTimes, useHalfLabels } from '../../workspace/halfDay';
 
-/** "Half day · second half", "Present". */
+/** "Half day · Second half (1:30 PM – 5:00 PM)", "Present". The times come from Settings > Workspace. */
 export const statusLabel = (status: DayStatus | null | undefined, half?: HalfOfDay | null): string => {
   const label = statusMeta(status)?.label ?? 'Not set';
-  return status === 'half_day' && half ? `${label} · ${half} half` : label;
+  return status === 'half_day' && half ? `${label} · ${halfLabel(half, useWorkspaceStore.getState().workspace)}` : label;
 };
 
 const clock = (iso?: string | null) => (iso ? format(parseISO(iso), 'h:mm a') : '—');
@@ -33,6 +35,7 @@ export const EditDayModal: React.FC<{
   onSaved: () => void;
 }> = ({ isOpen, onClose, person, date, current, onSaved }) => {
   const confirm = useConfirm();
+  const { ws } = useHalfLabels();
   const [status, setStatus] = useState<DayStatus>('present');
   const [time, setTime] = useState('09:00');
   const [half, setHalf] = useState<HalfOfDay>('first');
@@ -43,7 +46,7 @@ export const EditDayModal: React.FC<{
     if (!isOpen) return;
     setStatus(current?.status ?? 'present');
     setTime(current?.login_at ? format(parseISO(current.login_at), 'HH:mm') : '09:00');
-    setHalf(current?.half ?? (current?.login_at && parseISO(current.login_at).getHours() >= 13 ? 'second' : 'first'));
+    setHalf(current?.half ?? (current?.login_at ? halfAt(parseISO(current.login_at), ws) : 'first'));
     setNote('');
     setError(null);
   }, [isOpen, current, date]);
@@ -106,9 +109,10 @@ export const EditDayModal: React.FC<{
                 role="radio"
                 aria-checked={half === h}
                 onClick={() => setHalf(h)}
-                className={`rounded-full px-4 py-2 text-[13px] font-semibold transition-colors ${half === h ? 'bg-[var(--tm-solid)] text-[var(--tm-solid-ink)]' : 'bg-[var(--tm-card-muted)] text-[var(--tm-ink)] hover:bg-[var(--tm-bg-sunken)]'}`}
+                className={`rounded-2xl px-4 py-2 text-[13px] font-semibold transition-colors ${half === h ? 'bg-[var(--tm-solid)] text-[var(--tm-solid-ink)]' : 'bg-[var(--tm-card-muted)] text-[var(--tm-ink)] hover:bg-[var(--tm-bg-sunken)]'}`}
               >
                 {h === 'first' ? 'First half' : 'Second half'}
+                {halfTimes(h, ws) && <span className="block text-[11px] font-medium opacity-80">{halfTimes(h, ws)}</span>}
               </button>
             ))}
           </div>

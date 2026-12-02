@@ -12,9 +12,11 @@ from fastapi import HTTPException, status
 from pymongo.errors import DuplicateKeyError
 
 from app.models import (
+    Asset,
     ChatGroup,
     ChatMessage,
     ChecklistItem,
+    ClientChange,
     DeliverablePlan,
     OfficePost,
     Project,
@@ -34,6 +36,7 @@ from app.services.checklist import delete_files
 _ORDER: list[tuple[str, Any]] = [
     ("projects", Project),
     ("subfolders", Subfolder),
+    ("assets", Asset),
     ("requirements", Requirement),
     ("checklist_items", ChecklistItem),
     ("deliverable_plans", DeliverablePlan),
@@ -41,6 +44,7 @@ _ORDER: list[tuple[str, Any]] = [
     ("time_logs", TimeLog),
     ("task_reviews", TaskReview),
     ("task_activity", TaskActivity),
+    ("client_changes", ClientChange),
     ("office_posts", OfficePost),
 ]
 _MODELS = dict(_ORDER)
@@ -70,6 +74,9 @@ def _files_of(payload: dict) -> list[PydanticObjectId]:
             ids += d.get("file_ids", [])
     for d in payload.get("checklist_items", []):
         ids += d.get("attachment_ids", [])
+    for d in payload.get("assets", []):
+        if d.get("file_id"):
+            ids.append(d["file_id"])
     for d in payload.get("office_posts", []):
         if d.get("photo_id"):
             ids.append(d["photo_id"])
@@ -87,6 +94,7 @@ async def _task_bundle(task_ids: list[PydanticObjectId]) -> dict:
         "time_logs": await _raw(TimeLog, {"task_id": {"$in": task_ids}}),
         "task_reviews": await _raw(TaskReview, {"task_id": {"$in": task_ids}}),
         "task_activity": await _raw(TaskActivity, {"task_id": {"$in": task_ids}}),
+        "client_changes": await _raw(ClientChange, {"task_id": {"$in": task_ids}}),
     }
     bundle["chat_task_links"] = [
         {"message": m["_id"], "task": m["task_id"]} for m in await _raw(ChatMessage, {"task_id": {"$in": task_ids}})
@@ -98,6 +106,7 @@ async def _subfolder_bundle(sub_ids: list[PydanticObjectId]) -> dict:
     tasks = await _raw(Task, {"subfolder_id": {"$in": sub_ids}})
     bundle = await _task_bundle([t["_id"] for t in tasks])
     bundle["subfolders"] = await _raw(Subfolder, {"_id": {"$in": sub_ids}})
+    bundle["assets"] = await _raw(Asset, {"subfolder_id": {"$in": sub_ids}})
     bundle["checklist_items"] = await _raw(ChecklistItem, {"subfolder_id": {"$in": sub_ids}})
     bundle["deliverable_plans"] = await _raw(DeliverablePlan, {"subfolder_id": {"$in": sub_ids}})
     bundle["task_activity"] += await _raw(TaskActivity, {"subfolder_id": {"$in": sub_ids}, "task_id": None})
@@ -119,11 +128,13 @@ async def _remove_task_docs(task_ids: list[PydanticObjectId]) -> None:
     await _drop(TimeLog, {"task_id": {"$in": task_ids}})
     await _drop(TaskReview, {"task_id": {"$in": task_ids}})
     await _drop(TaskActivity, {"task_id": {"$in": task_ids}})
+    await _drop(ClientChange, {"task_id": {"$in": task_ids}})
     await _drop(Task, {"_id": {"$in": task_ids}})
 
 
 async def _remove_subfolder_docs(sub_ids: list[PydanticObjectId]) -> None:
     await _remove_task_docs([t.id for t in await Task.find({"subfolder_id": {"$in": sub_ids}}).to_list()])
+    await _drop(Asset, {"subfolder_id": {"$in": sub_ids}})
     await _drop(ChecklistItem, {"subfolder_id": {"$in": sub_ids}})
     await _drop(DeliverablePlan, {"subfolder_id": {"$in": sub_ids}})
     await _drop(TaskActivity, {"subfolder_id": {"$in": sub_ids}})
@@ -230,6 +241,23 @@ async def trash_requirement(req: Requirement, actor: User) -> TrashItem:
         file_ids=_files_of(payload),
     ).insert()
     await _drop(Requirement, {"_id": req.id})
+    return item
+
+
+async def trash_asset(asset: Asset, actor: User) -> TrashItem:
+    """One Assets Dump item waits in the Trash for 30 days. Its bytes stay where they are (persistent storage, or the uploader's Drive)
+    until it is purged."""
+    payload = {"assets": await _raw(Asset, {"_id": asset.id})}
+    item = await TrashItem(
+        kind="asset",
+        title=asset.name,
+        context=await _names(asset.project_id, asset.subfolder_id) + " › Assets Dump",
+        original_id=asset.id,
+        deleted_by=actor.id,
+        payload=payload,
+        file_ids=_files_of(payload),
+    ).insert()
+    await _drop(Asset, {"_id": asset.id})
     return item
 
 
@@ -341,6 +369,12 @@ async def restore(item: TrashItem) -> str:
             raise HTTPException(status.HTTP_409_CONFLICT, "Restore its task first: it has nowhere to go")
         if await TaskActivity.get(entry["_id"]):
             raise HTTPException(status.HTTP_409_CONFLICT, "This is already back")
+    elif item.kind == "asset":
+        raw = p["assets"][0]
+        if await Subfolder.get(raw["subfolder_id"]) is None:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Restore its subfolder (or project) first: it has nowhere to go")
+        if await Asset.get(raw["_id"]):
+            raise HTTPException(status.HTTP_409_CONFLICT, "This item is already back")
     elif item.kind == "office_post":
         if await OfficePost.get(p["office_posts"][0]["_id"]):
             raise HTTPException(status.HTTP_409_CONFLICT, "This post is already back")
@@ -368,7 +402,27 @@ async def purge(item: TrashItem) -> None:
             await drop_file_if_unused(fid, ignore_trash=item.id)
     else:
         await delete_files(item.file_ids, ignore_trash=item.id)
+        await _drop_drive_copies(item.payload.get("assets") or [])
     await item.delete()
+
+
+async def _drop_drive_copies(assets: list[dict]) -> None:
+    """Assets Dump items kept in someone's Google Drive: remove the Drive file when the item is gone for good. Best effort: if their Google
+    connection no longer works the file is simply left in their Drive (it was made by Task Manager, in its own folder)."""
+    from app.integrations.google import client
+    from app.integrations.google.workspace import _open
+
+    for raw in assets:
+        if raw.get("source") != "drive" or not raw.get("drive_file_id"):
+            continue
+        try:
+            owner = await User.get(raw["uploaded_by"])
+            if owner is None:
+                continue
+            auth, _ = await _open(owner, "drive")
+            await auth.call(client.delete_drive_file, raw["drive_file_id"])
+        except Exception:  # noqa: BLE001 - never stop a purge over a file in someone's Drive
+            continue
 
 
 async def purge_expired(now: datetime | None = None) -> int:

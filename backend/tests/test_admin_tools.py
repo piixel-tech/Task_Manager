@@ -101,14 +101,20 @@ async def test_bookable_all_day_and_holidays_follow_the_workspace(client, team):
         assert r.status_code == 200, r.text
         return r.json()
 
-    all_day = local_hours((await slots())["slots"])
-    assert all_day[0] == "00:00" and all_day[-1] == "23:30" and len(all_day) == 48  # no after-hours limit
-    await client.put("/workspace", json={"work_start": "10:00", "work_end": "12:00"}, headers=team.admin.headers)
-    assert local_hours((await slots())["slots"]) == all_day  # the office hours setting no longer limits bookings
+    await client.put("/workspace", json={"work_start": "09:00", "work_end": "18:00", "weekly_off": []}, headers=team.admin.headers)
+    nine_to_six = local_hours((await slots())["slots"])
+    assert nine_to_six[0] == "09:00" and nine_to_six[-1] == "17:30"  # only inside the workspace hours
 
-    # holidays are shown on calendars, not enforced: bookings stay open on them
+    # the hours follow Settings > Workspace at once, and the backend refuses a booking outside them
+    await client.put("/workspace", json={"work_start": "10:00", "work_end": "12:00"}, headers=team.admin.headers)
+    assert local_hours((await slots())["slots"]) == ["10:00", "10:30", "11:00", "11:30"]
+    start = datetime.combine(day, datetime.min.time(), tzinfo=tz()).replace(hour=20)
+    body = {"host_user_id": str(team.mia.id), "start": start.isoformat(), "end": (start + timedelta(minutes=30)).isoformat(), "title": "Late"}
+    assert (await client.post("/bookings", json=body, headers=team.max.headers)).status_code == 422
+
+    # a holiday is not a working day: nobody can be booked on it
     await client.post("/workspace/holidays", json={"date": day.isoformat(), "name": "Founders Day", "type": "company"}, headers=team.admin.headers)
-    assert len((await slots())["slots"]) == 48
+    assert (await slots())["slots"] == []
 
 
 # --- Companies --------------------------------------------------------------------------------------------------------------------
@@ -409,11 +415,11 @@ async def test_holidays_take_single_dates_ranges_and_companies(client, team):
     assert (await client.post("/workspace/holidays", json={"dates": [iso[0]], "name": "Bad", "company_ids": ["64b000000000000000000000"]}, headers=h)).status_code == 422
     assert (await client.post("/workspace/holidays", json={"dates": [iso[0]], "name": "X"}, headers=team.mia.headers)).status_code == 403
 
-    # no company listed = both companies; the calendar side never blocks a booking
+    # no company listed = both companies; a holiday is not a working day, so nobody is bookable on it
     both = (await client.post("/workspace/holidays", json={"dates": [iso[0]], "name": "Founders Day"}, headers=h)).json()["holidays"]
     assert [x for x in both if x["name"] == "Founders Day"][0]["company_ids"] == []
     av = (await client.get("/bookings/availability", params={"host_user_id": team.mia.id, "date": iso[0]}, headers=team.max.headers)).json()
-    assert len(av["slots"]) == 48
+    assert av["slots"] == [] and "Holiday" in av["note"]
 
 
 async def test_holiday_edit_and_delete(client, team):

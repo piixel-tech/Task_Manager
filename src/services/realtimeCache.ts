@@ -17,7 +17,9 @@ export const installRealtimeCache = () => {
     if (t.startsWith('project_') || t.startsWith('subfolder_')) stale('projects', 'project', 'subfolder');
   });
   const offTimer = socket.on('timer', () => stale('tasks'));
-  const offTaskTimer = socket.on('task_timer', () => stale('tasks'));
+  const offTaskTimer = socket.on('task_timer', () => stale('tasks', 'subfolder', 'project'));
+  const offPresence = socket.on('presence', () => stale('tasks'));
+  const offBack = socket.on('socket:reconnected', () => stale('tasks', 'projects', 'project', 'subfolder')); // what was missed while the socket was down
   const offConnected = socket.on('connected', () => stale('tasks', 'projects', 'project', 'subfolder')); // what was missed while away
 
   // Any play / pause of my own timer (the store's counter) changes the task lists.
@@ -50,6 +52,8 @@ export const installRealtimeCache = () => {
     offNote();
     offTimer();
     offTaskTimer();
+    offPresence();
+    offBack();
     offConnected();
     offRev();
     offAuth();

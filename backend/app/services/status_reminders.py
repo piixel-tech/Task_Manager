@@ -14,6 +14,7 @@ from app.core.timeutil import today_local, tz
 from app.models import DailyStatus, LeaveRequest, User, Workspace
 from app.models.status_reminder import StatusReminderSent
 from app.services import email as mail
+from app.services import halves
 from app.services.attendance import OffDays, is_default_absent
 from app.services.notify import notify
 
@@ -85,6 +86,9 @@ async def send_step(user: User, step: int, day: date) -> bool:
     except DuplicateKeyError:
         return False
     subject, heading, text = _COPY[step]
+    start, end = halves.hours_of(await Workspace.find_one())
+    if step == 1:  # the first reminder says what a half day means today
+        text += f" A half day is the first half ({halves.times_text('first', start, end)}) or the second half ({halves.times_text('second', start, end)})."
     first = user.name.split()[0] if user.name.strip() else "there"
     await mail.send_quietly(user.email, TYPE, subject, heading=heading.format(first=first), text=text, button_label="Set my status", path=PATH)
     await notify([user.id], TYPE, subject, text, link=PATH)

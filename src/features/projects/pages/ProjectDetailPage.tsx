@@ -1,3 +1,4 @@
+import { AssetsDump } from '../../assets/AssetsDump';
 import { formatDate } from '../../../utils/time';
 import { FadeIn } from '../../../components/ui/FadeIn';
 import React, { useEffect, useState } from 'react';
@@ -32,7 +33,7 @@ export const ProjectDetailPage: React.FC = () => {
   const confirm = useConfirm();
   const user = useAuthStore((s) => s.user);
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') === 'requirements' ? 'requirements' : 'subfolders';
+  const tab = params.get('tab') === 'requirements' ? 'requirements' : params.get('tab') === 'assets' ? 'assets' : 'subfolders';
   const prefix = user?.role === 'admin' ? '/admin' : '/app';
 
   const [editing, setEditing] = useState(false);
@@ -121,15 +122,20 @@ export const ProjectDetailPage: React.FC = () => {
       <div className="mt-6">
       <PillTabs
         activeTab={tab}
-        onChange={(t) => setParams(t === 'requirements' ? { tab: 'requirements' } : {}, { replace: true })}
+        onChange={(t) => setParams(t === 'requirements' || t === 'assets' ? { tab: t } : {}, { replace: true })}
         tabs={[
           { id: 'subfolders', label: 'Subfolders', count: project.subfolders.length },
-          { id: 'requirements', label: 'Requirements', count: requirementCount }
+          { id: 'requirements', label: 'Requirements', count: requirementCount },
+          { id: 'assets', label: 'Assets Dump' }
         ]}
       />
       </div>
 
-      {tab === 'requirements' ? (
+      {tab === 'assets' ? (
+        <div className="mt-8">
+          <AssetsDump projectId={project.id} subfolders={project.subfolders.map((s) => ({ id: s.id, name: s.name }))} />
+        </div>
+      ) : tab === 'requirements' ? (
         <div className="mt-8">
           <RequirementsPanel projectId={project.id} subfolders={project.subfolders.map((s) => ({ id: s.id, name: s.name }))} />
         </div>

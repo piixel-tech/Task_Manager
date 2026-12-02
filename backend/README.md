@@ -156,3 +156,17 @@ pytest tests/test_google_integration.py tests/test_google_workspace.py
 ```
 
 Only Google's HTTP endpoints are mocked (with `respx`); the API, database, encryption and sync code are real.
+
+## Frame.io (client change requests)
+
+Admins connect Frame.io under **Settings > Connected apps** (one connection per company). Client comments on a linked video become
+a checklist of changes on the task (see SPEC.md > Frame.io).
+
+1. In the [Adobe Developer Console](https://developer.adobe.com/console) create a project, add the **Frame.io API** and an
+   **OAuth Web App** credential. Add `FRAMEIO_REDIRECT_URI` (default `http://localhost:8000/api/v1/integrations/frameio/callback`) as
+   its redirect URI, exactly.
+2. Put `FRAMEIO_CLIENT_ID` and `FRAMEIO_CLIENT_SECRET` in `.env`. Without them the card says "Frame.io not configured".
+3. Set `PUBLIC_BASE_URL` to this API's public **https** address: Frame.io posts comment events to
+   `PUBLIC_BASE_URL/api/v1/integrations/frameio/webhook`, which is created for you when an admin connects. On localhost use a tunnel
+   (ngrok or similar); without one the connection works but the card shows "Comments can't arrive yet".
+4. The Adobe login that connects must be an **admin of the Frame.io account** (webhooks need it).

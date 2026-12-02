@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Camera, Link2, LogOut, ShieldCheck, ShieldOff, Trash2, UserMinus, UserPlus } from 'lucide-react';
+import { Ban, Camera, Link2, LogOut, ShieldCheck, ShieldOff, Trash2, UserMinus, UserPlus } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Avatar } from '../../../components/ui/Avatar';
 import { Button } from '../../../components/ui/Button';
@@ -167,6 +167,33 @@ export const GroupInfoModal: React.FC<Props> = ({ group, onClose }) => {
         dropGroup(group.id);
       },
       successTitle: 'You left the group'
+    }).then((ok) => ok && onClose());
+
+  const other = group.direct ? group.members.find((u) => u.id !== me?.id) : undefined;
+  /** Chat only: their messages stop reaching me. Tasks and projects are not touched. An admin cannot be blocked. */
+  const blockPerson = () =>
+    other &&
+    confirm({
+      title: `Block ${other.name}?`,
+      message: `You will not receive messages from ${other.name}, and neither of you can write in this chat. Tasks and projects are not affected. Undo it any time in Settings > Blocked.`,
+      confirmLabel: 'Block',
+      danger: true,
+      action: async () => {
+        await chatApi.blockUser(other.id);
+      },
+      successTitle: `${other.name} blocked`
+    }).then((ok) => ok && onClose());
+  const blockGroup = () =>
+    confirm({
+      title: `Block “${group.name}”?`,
+      message: 'You leave the group and nobody can add you back until you unblock it in Settings > Blocked. Tasks and projects are not affected.',
+      confirmLabel: 'Block group',
+      danger: true,
+      action: async () => {
+        await chatApi.blockGroup(group.id);
+        dropGroup(group.id);
+      },
+      successTitle: 'Group blocked'
     }).then((ok) => ok && onClose());
 
   const destroy = () =>
@@ -342,6 +369,16 @@ export const GroupInfoModal: React.FC<Props> = ({ group, onClose }) => {
           {!group.direct && (
             <Button variant="outline" onClick={leave} leftIcon={<LogOut className="h-4 w-4" />}>
               Leave group
+            </Button>
+          )}
+          {!group.direct && (
+            <Button variant="outline" onClick={blockGroup} leftIcon={<Ban className="h-4 w-4" />}>
+              Block group
+            </Button>
+          )}
+          {other && other.role !== 'admin' && (
+            <Button variant="outline" onClick={blockPerson} leftIcon={<Ban className="h-4 w-4" />}>
+              Block {other.name.split(' ')[0]}
             </Button>
           )}
           {group.can_manage && (

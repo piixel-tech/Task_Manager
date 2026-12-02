@@ -96,6 +96,8 @@ async def _project_of(group: ChatGroup) -> Project | None:
 
 async def join_group(group: ChatGroup, invite: Invite, client: User) -> None:
     """Put a client in the group (once), and on the project if the group is linked to a subfolder."""
+    if group.id in client.blocked_group_ids:  # they blocked it: only they can undo that, in Settings
+        raise HTTPException(status.HTTP_409_CONFLICT, "You blocked this group. Unblock it in Settings > Blocked to join again.")
     already = client.id in group.client_ids
     if not already:
         await ChatGroup.find({"_id": group.id}).update(

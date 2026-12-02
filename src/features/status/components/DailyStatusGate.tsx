@@ -8,14 +8,14 @@ import { useDailyStatusStore } from '../../../store/useDailyStatusStore';
 import { socket } from '../../../services/socket';
 import { useWorkspaceStore } from '../../../store/useWorkspaceStore';
 import { dayOffOn, ymdOf } from '../../workspace/dayOff';
+import { halfAt, halfTimes, halfWindow } from '../../workspace/halfDay';
 import type { HalfOfDay } from '../../../services/http/calendarApi';
 import { DAY_STATUSES, slotText, type DayStatus } from '../statusMeta';
 
-/** From 1 pm a half day is most likely the second half (they joined after lunch). */
-const AFTER_LUNCH_HOUR = 13;
-const HALVES: { value: HalfOfDay; label: string; hint: string }[] = [
-  { value: 'first', label: 'First half', hint: 'Here in the morning, off after lunch' },
-  { value: 'second', label: 'Second half', hint: 'Joined after lunch' }
+/** The two buttons of a half day. The times under them are the workspace hours split in two (Settings > Workspace). */
+const HALVES: { value: HalfOfDay; label: string }[] = [
+  { value: 'first', label: 'First half' },
+  { value: 'second', label: 'Second half' }
 ];
 
 /** How long "Skip for now" hides the popup before it asks again. */
@@ -33,7 +33,7 @@ export const DailyStatusGate: React.FC = () => {
   const isStaff = user?.role === 'admin' || user?.role === 'employee';
 
   const [choice, setChoice] = useState<DayStatus | null>(null);
-  const [half, setHalf] = useState<HalfOfDay>(() => (new Date().getHours() >= AFTER_LUNCH_HOUR ? 'second' : 'first'));
+  const [half, setHalf] = useState<HalfOfDay>(() => halfAt(new Date(), useWorkspaceStore.getState().workspace));
   const [saving, setSaving] = useState(false);
   const [slotFrom, setSlotFrom] = useState('09:00');
   const [slotTo, setSlotTo] = useState('18:00');
@@ -83,14 +83,18 @@ export const DailyStatusGate: React.FC = () => {
   useEffect(() => {
     if (open) {
       setChoice(today?.status ?? null);
-      setHalf(today?.half ?? (new Date().getHours() >= AFTER_LUNCH_HOUR ? 'second' : 'first'));
+      setHalf(today?.half ?? halfAt(new Date(), workspace));
       setError(null);
       // The remaining hours: the half that is not leave / WFH (the afternoon after a morning off, the morning after an afternoon off).
       const off = today?.restriction?.off_half;
-      setSlotFrom(today?.present_from ?? (off === 'second' ? '09:00' : off === 'first' ? '13:00' : '09:00'));
-      setSlotTo(today?.present_to ?? (off === 'second' ? '13:00' : '18:00'));
+      const first = halfWindow('first', workspace);
+      const second = halfWindow('second', workspace);
+      const whole = workspace ? { from: workspace.work_start, to: workspace.work_end } : { from: '09:00', to: '18:00' };
+      const remaining = (off === 'second' ? first : off === 'first' ? second : null) ?? whole;
+      setSlotFrom(today?.present_from ?? remaining.from);
+      setSlotTo(today?.present_to ?? remaining.to);
     }
-  }, [open, today?.status, today?.half, today?.restriction?.off_half, today?.present_from, today?.present_to]);
+  }, [open, workspace, today?.status, today?.half, today?.restriction?.off_half, today?.present_from, today?.present_to]);
 
   if (!isStaff) return null;
 
@@ -230,7 +234,7 @@ export const DailyStatusGate: React.FC = () => {
               className={`rounded-2xl px-4 py-2.5 text-left transition-colors ${half === h.value ? 'bg-[var(--tm-solid)] text-[var(--tm-solid-ink)]' : 'bg-[var(--tm-card-muted)] text-[var(--tm-ink)] hover:bg-[var(--tm-bg-sunken)]'}`}
             >
               <span className="block text-[13px] font-bold">{h.label}</span>
-              <span className={`block text-[11.5px] ${half === h.value ? 'opacity-80' : 'text-[var(--tm-ink-muted)]'}`}>{h.hint}</span>
+              <span className={`block text-[11.5px] tabular-nums ${half === h.value ? 'opacity-80' : 'text-[var(--tm-ink-muted)]'}`}>{halfTimes(h.value, workspace) || ' '}</span>
             </button>
           ))}
         </div>

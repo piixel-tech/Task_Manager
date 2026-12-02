@@ -50,7 +50,7 @@ async def activity_outs(rows: list[TaskActivity], viewer: User, sub: Subfolder, 
     out = []
     for r in rows:
         if r.kind == "change_request":  # the task's assignee and the heads tick these
-            ok = can(viewer, "activity.resolve", sub, target_id=task.assignee_id if task else None)
+            ok = can(viewer, "activity.resolve", sub, target_id=task.target_for(viewer.id) if task else None)
         else:
             ok = can(viewer, "activity.resolve", sub, creator_id=r.author_id, assigned_id=r.assigned_to)
         out.append(
@@ -101,7 +101,7 @@ async def people_who_can_see(person_ids: Iterable[PydanticObjectId], sub: Subfol
     for pid, p in people.items():
         if not p.is_active:
             continue
-        seen = (pid in on_task and can(p, "task.view", sub, siblings=siblings, target_id=task.assignee_id)) if task else can(p, "subfolder.view", sub, siblings=siblings)
+        seen = (pid in on_task and can(p, "task.view", sub, siblings=siblings, target_id=task.target_for(p.id))) if task else can(p, "subfolder.view", sub, siblings=siblings)
         if seen:
             out[pid] = p
     return out

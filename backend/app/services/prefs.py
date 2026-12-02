@@ -82,6 +82,8 @@ _BY_PREFIX: list[tuple[str, str]] = [
     ("booking_", "bookings"),
     ("task_", "tasks"),
     ("change_request", "tasks"),
+    ("client_change", "tasks"),
+    ("assets_", "tasks"),
     ("activity_", "tasks"),
     ("project_", "tasks"),
     ("subfolder_", "tasks"),

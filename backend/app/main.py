@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -9,9 +10,11 @@ from app.core.db import close_db, init_db
 from app.integrations import rotation
 from app.integrations.google import credentials as google_credentials
 from app.models import Company
+from app.services.bootstrap import bootstrap_admin
 from app.services.scheduler import start_scheduler, stop_scheduler
+from app.services.uploads import migrate_uploads
 from app.routers import email as email_router
-from app.routers import activity, approvals, auth, bookings, chat, chat_extras, chat_gifs, celebrations, checklist, companies, daily_status, daily_tasks, dashboard, deliverables, export, external_events, files, google_workspace, festival, focus, health, integrations, integrations_google, invites, leave_requests, team_invites, me, notifications, office, portal, projects, push, reports, requirements, reviews, security, sidebar, subfolders, tasks, themes, timer, trash, users, workspace, ws
+from app.routers import activity, approvals, assets, auth, bookings, chat, chat_blocks, chat_extras, chat_gifs, celebrations, checklist, companies, daily_status, daily_tasks, dashboard, deliverables, export, external_events, files, google_workspace, festival, focus, frameio, health, integrations, integrations_google, invites, leave_requests, team_invites, me, notifications, office, portal, projects, push, reports, requirements, reviews, security, sidebar, subfolders, tasks, themes, timer, trash, users, workspace, ws
 
 
 log = logging.getLogger(__name__)
@@ -28,15 +31,25 @@ async def warn_about_google_config() -> None:
         log.exception("Could not check the Google configuration")
 
 
+async def _move_uploads() -> None:
+    try:
+        await migrate_uploads()
+    except Exception:
+        log.exception("Could not move the uploads to the persistent store")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
+    await bootstrap_admin()
     await warn_about_google_config()
     rotation.log_keys()
     await rotation.reencrypt_with_primary()
+    move = asyncio.create_task(_move_uploads())  # in the background: the app is up while old files are copied over
     start_scheduler()
     yield
     stop_scheduler()
+    move.cancel()
     await close_db()
 
 
@@ -74,6 +87,7 @@ api_v1.include_router(dashboard.router)
 api_v1.include_router(email_router.router)
 api_v1.include_router(integrations_google.router)
 api_v1.include_router(google_workspace.router)
+api_v1.include_router(frameio.router)
 api_v1.include_router(integrations.router)
 api_v1.include_router(external_events.router)
 api_v1.include_router(projects.router)
@@ -87,7 +101,9 @@ api_v1.include_router(checklist.router)
 api_v1.include_router(deliverables.router)
 api_v1.include_router(office.router)
 api_v1.include_router(activity.router)
+api_v1.include_router(assets.router)
 api_v1.include_router(chat.router)
+api_v1.include_router(chat_blocks.router)
 api_v1.include_router(chat_extras.router)
 api_v1.include_router(chat_gifs.router)
 api_v1.include_router(focus.router)

@@ -78,7 +78,7 @@ async def export_tasks(
             t.title,
             projects[t.project_id].name if t.project_id in projects else "",
             subs[t.subfolder_id].name if t.subfolder_id in subs else "",
-            people[t.assignee_id].name if t.assignee_id in people else "",
+            ", ".join(people[i].name for i in t.assignee_ids if i in people),
             t.status,
             t.priority,
             t.due_date or "",

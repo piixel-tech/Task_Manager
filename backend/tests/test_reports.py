@@ -176,7 +176,7 @@ async def test_the_report_shows_the_half_of_a_half_day_and_an_admin_edit(client,
     await DailyStatus(user_id=team.mia.user.id, date=day, status="half_day", half="second", set_at=at(day, 14, 5), first_set_at=at(day, 14, 5), edits=[edit]).insert()
 
     days = [d for d in (await client.get(url(team.mia.user), headers=team.mia.headers)).json()["attendance"]["days"] if d["status"] != "absent"]  # today starts Absent
-    assert days == [{"date": day, "status": "half_day", "login_time": "14:05", "half": "second", "edited": True, "edited_by": team.admin.user.name, "present_from": None, "present_to": None, "present_minutes": 0, "late_minutes": 305}]
+    assert days == [{"date": day, "status": "half_day", "login_time": "14:05", "half": "second", "edited": True, "edited_by": team.admin.user.name, "present_from": None, "present_to": None, "present_minutes": 0, "late_minutes": None}]  # an employee never gets late / early minutes
 
 
 async def test_a_weekly_off_worked_counts_as_a_working_day(team):

@@ -61,7 +61,7 @@ async def sign_out_one(session_id: PydanticObjectId) -> LoggedOut:
     row = await Session.get(session_id)
     if row is None or row.revoked:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That sign-in is already over")
-    await Session.find({"_id": row.id}).update({"$set": {"revoked": True}})
+    await Session.find({"_id": row.id}).update({"$set": {"revoked": True, "ended_at": datetime.now(timezone.utc)}})
     if not await Session.find({"user_id": row.user_id, "revoked": False}).count():
         await _tell(row.user_id)
     else:
@@ -75,7 +75,7 @@ async def sign_out_everywhere(user_id: PydanticObjectId) -> LoggedOut:
     person = await User.get(user_id)
     if person is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
-    result = await Session.find({"user_id": person.id, "revoked": False}).update({"$set": {"revoked": True}})
+    result = await Session.find({"user_id": person.id, "revoked": False}).update({"$set": {"revoked": True, "ended_at": datetime.now(timezone.utc)}})
     person.sessions_revoked_before = datetime.now(timezone.utc)
     await person.save()
     await _tell(person.id)

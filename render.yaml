@@ -15,6 +15,9 @@ services:
         sync: false
       - key: DB_NAME
         value: task_manager
+      # Uploads live in MongoDB (GridFS), not on this server's disk, which Render wipes on every restart and deploy.
+      - key: STORAGE_BACKEND
+        value: gridfs
       - key: JWT_SECRET
         generateValue: true
       - key: INTEGRATIONS_FERNET_KEY

@@ -5,6 +5,8 @@ from beanie import Document, PydanticObjectId
 from pydantic import BaseModel, Field
 from pymongo import IndexModel
 
+from app.models.gif import GifEntry
+
 MessageType = Literal["text", "file", "image", "voice", "approval", "system", "poll"]  # "system": "X made Y an admin"
 
 
@@ -59,6 +61,7 @@ class ChatGroup(Document):
     archived_by: list[PydanticObjectId] = Field(default_factory=list)  # people who archived it (it comes back when a new message arrives, unless they muted it)
     marked_unread_by: list[PydanticObjectId] = Field(default_factory=list)  # people who marked it unread by hand (cleared when they open it)
     last_message_at: datetime | None = None
+    last_reaction: dict | None = None  # the newest reaction: message_id, user_id, emoji, at (shown in the chat list)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
     class Settings:
@@ -78,6 +81,7 @@ class ChatMessage(Document):
     task_id: PydanticObjectId | None = None  # a task was created from this message
     file_kind: Literal["media", "doc"] | None = None  # which shared tab a file belongs in
     file_id: PydanticObjectId | None = None
+    gif: GifEntry | None = None  # a sticker / GIF from the picker: sent by its Giphy address, nothing is downloaded or uploaded again
     album: list[AlbumItem] = Field(default_factory=list)  # several pictures sent as one message (file_id is the first of them)
     poll: Poll | None = None  # type "poll": the question, the options and who voted
     duration: int | None = None  # voice notes: seconds

@@ -23,7 +23,16 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"  # dev-only routes are disabled for anything else
 
     UPLOAD_DIR: str = "uploads"
+    # Where uploads are kept: "gridfs" (MongoDB, survives restarts and deploys) or "local" (a folder on the server's disk). Empty = gridfs in
+    # production, local otherwise. Never rely on "local" on a host whose disk is wiped on restart (Render).
+    STORAGE_BACKEND: str = ""
     MAX_UPLOAD_MB: int = 25
+    # Assets Dump (raw files that may be needed later): the biggest file, in MB. Files go to the uploader's Google Drive; without Drive they
+    # go to persistent storage, which takes smaller ones.
+    ASSET_MAX_MB: int = 5120
+    ASSET_STORAGE_MAX_MB: int = 200
+    # Where a sign-in's address is looked up to show roughly where it was ("{ip}" is replaced). Empty = no lookup: only the address is kept.
+    GEOIP_URL: str = "https://ipwho.is/{ip}"
     GIPHY_API_KEY: str = ""  # the chat's sticker and GIF picker (https://developers.giphy.com); empty = the picker says it is not set up
 
     # --- Integrations (see backend/README.md > Google Calendar) ---
@@ -44,6 +53,11 @@ class Settings(BaseSettings):
     GOOGLE_PUSH_ENABLED: bool = False
     PUBLIC_BASE_URL: str = ""  # e.g. https://tm.example.com  (the webhook is PUBLIC_BASE_URL/api/v1/integrations/google/webhook)
 
+    # Frame.io V4 (Adobe IMS OAuth). One Adobe Developer Console project; the redirect URI must match it exactly.
+    FRAMEIO_CLIENT_ID: str = ""
+    FRAMEIO_CLIENT_SECRET: str = ""
+    FRAMEIO_REDIRECT_URI: str = "http://localhost:8000/api/v1/integrations/frameio/callback"
+
     # Web Push (notifications while the tab is closed). Generate the pair with:  python -m scripts.generate_vapid
     VAPID_PUBLIC_KEY: str = ""
     VAPID_PRIVATE_KEY: str = ""
@@ -51,6 +65,7 @@ class Settings(BaseSettings):
 
     ADMIN_EMAIL: str | None = None
     ADMIN_PASSWORD: str | None = None
+    SEED_COMPANIES: str = "Piixel,Unwork"  # comma-separated; the admin is created in the first one
 
     @property
     def cors_allow_origins(self) -> list[str]:

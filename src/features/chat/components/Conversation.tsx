@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { TypingNow, typersFrom } from './TypingNow';
 import { useNavigate } from 'react-router-dom';
 import { ArrowDown, ArrowLeft, CalendarClock, Info, Link2, PanelRight, Search } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
@@ -106,7 +107,7 @@ export const Conversation: React.FC<{ group: ChatGroup; onBack: () => void; onIn
   }, [loadedItems, hasNewer, outbox, group.id]);
   const firstId = items[0]?.id;
   const last = items[items.length - 1];
-  const typers = Object.values(typingNow ?? {}).map((t) => t.name.split(' ')[0]);
+  const typers = typersFrom(typingNow);
   const recordingNow = useChatStore((s) => s.recording[group.id]);
   const recorders = Object.values(recordingNow ?? {}).map((t) => t.name.split(' ')[0]);
 
@@ -335,7 +336,7 @@ export const Conversation: React.FC<{ group: ChatGroup; onBack: () => void; onIn
               {recorders.length > 0 ? (
                 <span className="font-semibold text-[var(--tm-success)]">{recorders.length === 1 ? `${recorders[0]} is recording audio…` : `${recorders.length} people are recording audio…`}</span>
               ) : typers.length > 0 ? (
-                <span>{typers.length === 1 ? `${typers[0]} is typing…` : typers.length === 2 ? `${typers.join(' and ')} are typing…` : `${typers.length} people are typing…`}</span>
+                <TypingNow typers={typers} direct={!!dm} />
               ) : group.description && !dm ? (
                 <span title={group.description}>{group.description}</span>
               ) : dm && dmStatus ? (

@@ -20,7 +20,7 @@ import { assetApi, taskApi, type ApiTask, type Asset } from '../../../services/h
 import { isJobCancelled } from '../../../services/jobs';
 import { reviewApi, type Review } from '../../../services/http/reviewApi';
 import { formatDate } from '../../../utils/time';
-import { isOverdue, progressTone, StatusDot } from '../components/TaskMeta';
+import { isOverdue, progressTone, STATUS_LABEL, StatusDot } from '../components/TaskMeta';
 import { useReloadOnTimerChange } from '../components/TaskTimer';
 import { LiveTotal } from '../components/LiveTotal';
 import { useTimerStore } from '../../../store/useTimerStore';
@@ -30,7 +30,10 @@ import { ReviewRounds } from '../../reviews/components/ReviewRounds';
 import { SubmitReviewModal } from '../../reviews/components/SubmitReviewModal';
 import { RichText } from '../../../components/editor/RichText';
 import { ActivityPanel } from '../../activity/components/ActivityPanel';
+import { AssigneeStatusList, doneText, isAssignee, TaskAssignees } from '../components/TaskAssignees';
 import { TimerLogCard } from '../components/TimerLogCard';
+import { ClientChangesCard } from '../../frameio/ClientChangesCard';
+import { FrameioLinkCard } from '../../frameio/FrameioLinkCard';
 import { DriveFileViewer } from '../../google/DriveFileViewer';
 import { DriveKindIcon } from '../../google/DriveKindIcon';
 import { AttachMenu } from '../../google/AttachMenu';
@@ -92,10 +95,10 @@ export const TaskDetailPage: React.FC = () => {
   }, [load]);
 
   // Opening a task you were given clears its "new" badge in the nav.
-  const assigneeId = task?.assignee?.id;
+  const iAmAssignee = !!task && isAssignee(task, me?.id);
   useEffect(() => {
-    if (id && me?.id && assigneeId === me.id) taskApi.markSeen(id).catch(() => {});
-  }, [id, me?.id, assigneeId]);
+    if (id && me?.id && iAmAssignee) taskApi.markSeen(id).catch(() => {});
+  }, [id, me?.id, iAmAssignee]);
 
   // A decision or resubmission on this task arrives live.
   useEffect(
@@ -276,7 +279,7 @@ export const TaskDetailPage: React.FC = () => {
         </Card>
       )}
 
-      {task.status === 'submitted' && (
+      {(task.status === 'submitted' || (!!task.pending_review_id && task.can_review)) && (
         <Card>
           <CardContent className="flex flex-wrap items-center justify-between gap-3 pt-6">
             <p className="text-[13.5px] text-[var(--tm-ink-soft)]">
@@ -287,7 +290,7 @@ export const TaskDetailPage: React.FC = () => {
             </p>
             {task.can_review && task.pending_review_id && (
               <ReviewActions
-                review={{ id: task.pending_review_id, task_title: task.title, submitted_by: task.assignee }}
+                review={{ id: task.pending_review_id, task_title: task.title, submitted_by: rounds.find((r) => r.id === task.pending_review_id)?.submitted_by ?? task.assignee }}
                 onDone={load}
               />
             )}
@@ -336,7 +339,9 @@ export const TaskDetailPage: React.FC = () => {
           </div>
         </Tile>
         <Tile label="Assignee">
-          {task.assignee ? (
+          {task.assignees && task.assignees.length > 1 ? (
+            <TaskAssignees task={task} size="xs" />
+          ) : task.assignee ? (
             <PersonLink userId={task.assignee.id} className="flex items-center gap-2">
               <Avatar name={task.assignee.name} src={task.assignee.avatar_url ?? undefined} size="xs" />
               <span className="truncate">{task.assignee.name}</span>
@@ -411,6 +416,26 @@ export const TaskDetailPage: React.FC = () => {
             </CardContent>
           </Card>
 
+          {task.assignees && task.assignees.length > 1 && (
+            <Card>
+              <CardHeader>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <CardTitle className="text-base font-extrabold">Assignees</CardTitle>
+                    <CardDescription>Each has their own status. Done when all are approved.</CardDescription>
+                  </div>
+                  <span className="text-[12px] font-semibold text-[var(--tm-ink-muted)]">{doneText(task)}</span>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <AssigneeStatusList task={task} statusLabel={(s) => STATUS_LABEL[s as keyof typeof STATUS_LABEL] ?? s} />
+              </CardContent>
+            </Card>
+          )}
+
+          <FrameioLinkCard task={task} canEdit={!!(task.can_edit || task.can_edit_details)} onChanged={apply} />
+          <ClientChangesCard task={task} canTick={task.can_open} />
+
           <TimerLogCard taskId={task.id} />
 
           {rounds.length > 0 && (
@@ -436,7 +461,7 @@ export const TaskDetailPage: React.FC = () => {
 
       </div>
 
-        <div className="min-w-0 lg:sticky lg:top-24 lg:col-span-2 lg:self-start">
+        <div className="min-w-0 lg:col-span-2 lg:self-start">
           <ActivityPanel task={task} />
         </div>
       </div>

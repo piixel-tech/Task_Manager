@@ -15,6 +15,8 @@ import { TimerTitle } from '../../features/tasks/components/useTimerTitle';
 import { LeaveDecisionHost } from '../../features/leave/components/LeaveDecisionHost';
 import { TourHost } from '../../features/tour/TourHost';
 import { warmRichEditor } from '../editor/RichEditor';
+import { FloatingChat } from '../../features/chat/components/FloatingChat';
+import { InactiveTabOverlay } from './InactiveTabOverlay';
 
 interface AppShellProps {
   /** Role-specific overlays and gates that sit beside the shell (status gate, celebrations). */
@@ -59,6 +61,8 @@ export const AppShell: React.FC<AppShellProps> = ({ extras, banner }) => {
       </div>
       <BottomTabBar />
       <PhoneDrawer />
+      <FloatingChat />
+      <InactiveTabOverlay />
     </div>
   );
 };

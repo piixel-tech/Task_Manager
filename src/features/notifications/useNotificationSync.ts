@@ -4,6 +4,7 @@ import { useNotificationStore } from '../../store/useNotificationStore';
 import { toast } from '../../store/useToastStore';
 import { stripEmoji } from './notificationVisuals';
 import { socket } from '../../services/socket';
+import { api } from '../../services/api';
 import { amFocused } from '../../store/useFocusStore';
 import { useFocusSync } from '../focus/useFocusSync';
 import { useSettingsStore } from '../../store/useSettingsStore';
@@ -12,6 +13,7 @@ import { router } from '../../app/router';
 import { playNotificationSound, showDesktopNotification } from './notificationAlerts';
 import { toNotification, type ApiNotification } from '../../services/http/notificationApi';
 import { enablePush, listenForPushNavigation } from './webPush';
+import { useActiveTabStore } from '../../store/useActiveTabStore';
 
 /**
  * Keeps the bell in sync for the signed-in user: loads the list and badge,
@@ -20,6 +22,8 @@ import { enablePush, listenForPushNavigation } from './webPush';
  */
 export function useNotificationSync(): void {
   const userId = useAuthStore((state) => state.user?.id);
+  // Only the tab in use listens: an inactive tab has no live connection, so no sounds, popups or double notifications.
+  const active = useActiveTabStore((state) => state.active);
   useFocusSync();
 
   // This person's saved appearance and notification choices apply as soon as they are known.
@@ -35,6 +39,7 @@ export function useNotificationSync(): void {
       clear();
       return;
     }
+    if (!active) return; // waiting behind "Use here": nothing runs here until this tab is taken back into use
 
     fetchNotifications();
     void useMutesStore.getState().load();
@@ -77,15 +82,18 @@ export function useNotificationSync(): void {
       toast.error('You were signed out', 'An admin ended this session.');
       void useAuthStore.getState().logout();
     });
+    // One of my devices was signed out from another (Settings > Security): this one asks, and leaves if it was the one.
+    const offCheck = socket.on('session:check', () => void api.get('/auth/me').catch(() => undefined));
     socket.connect();
 
     return () => {
       off();
       offRevoked();
+      offCheck();
       offPushClick();
       offReconnected();
       window.removeEventListener('focus', onFocus);
       socket.disconnect();
     };
-  }, [userId]);
+  }, [userId, active]);
 }

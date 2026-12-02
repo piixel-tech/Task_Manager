@@ -62,6 +62,8 @@ export interface ChatMessage {
   mentions: string[];
   links: string[];
   file: Asset | null;
+  /** A sticker or GIF: shown straight from Giphy. */
+  gif?: GifEntry | null;
   /** Two or more pictures sent as one message (`file` is the first of them), each with its own caption. */
   album?: { file: Asset; caption: string }[];
   /** Polls: the question, the options and who chose each. */
@@ -83,7 +85,7 @@ export interface ChatMessage {
   status: MessageStatus;
   /** Deleted for everyone. */
   deleted: boolean;
-  /** The sender changed the text (possible for 15 minutes). */
+  /** The sender changed the text (possible for 5 minutes). */
   edited_at?: string | null;
   /** Echoed back to the sender: matches the message to the one waiting in the outbox. */
   client_id?: string | null;
@@ -112,7 +114,8 @@ export interface ChatGroup {
   /** My choice for this group: every message, or only @mentions and approvals. */
   notify_mode?: 'all' | 'mentions';
   subfolder: { id: string; name: string; project_id: string } | null;
-  last_message: { preview: string; sender: UserBrief | null; at: string; mine: boolean } | null;
+  /** `kind: 'reaction'`: the whole line is in `preview` ("Rahul reacted 👍 to “…”"). */
+  last_message: { preview: string; kind?: 'message' | 'reaction'; sender: UserBrief | null; at: string; mine: boolean } | null;
   unread_count: number;
   /** The creator: rename, link, remove people, delete. */
   can_manage: boolean;
@@ -231,10 +234,17 @@ export interface GifPage {
   next: number | null;
 }
 
+export interface ChatBlocks {
+  users: UserBrief[];
+  groups: { id: string; name: string }[];
+}
+
 export interface SendInput {
   type?: MessageType;
   body?: string;
   file_id?: string;
+  /** A sticker or GIF from the picker (type "image", no file): sent by its Giphy address, nothing is uploaded. */
+  gif?: GifEntry;
   /** 2 to 10 pictures as one message (type "image"). */
   album?: { file_id: string; caption?: string }[];
   duration?: number;
@@ -290,6 +300,13 @@ export const chatApi = {
   addGifFavourite: (entry: GifEntry) => call<GifLists>(() => api.put('/chat/gifs/favourites', entry), 'Could not add it to your favourites'),
   removeGifFavourite: (kind: 'gif' | 'sticker', id: string) =>
     call<GifLists>(() => api.delete(`/chat/gifs/favourites/${kind}/${id}`), 'Could not remove it from your favourites'),
+  /** Blocked people and groups (Settings > Blocked). */
+  blocks: () => call<ChatBlocks>(() => api.get('/chat/blocks'), 'Could not load your blocked list'),
+  blockUser: (id: string) => call<ChatBlocks>(() => api.put(`/chat/blocks/users/${id}`), 'Could not block this person'),
+  unblockUser: (id: string) => call<ChatBlocks>(() => api.delete(`/chat/blocks/users/${id}`), 'Could not unblock this person'),
+  /** Leaves the group and refuses being added again until unblocked. */
+  blockGroup: (id: string) => call<ChatBlocks>(() => api.put(`/chat/blocks/groups/${id}`), 'Could not block this group'),
+  unblockGroup: (id: string) => call<ChatBlocks>(() => api.delete(`/chat/blocks/groups/${id}`), 'Could not unblock this group'),
   send: (id: string, input: SendInput) =>
     call<ChatMessage>(() => api.post(`/chat/groups/${id}/messages`, input), 'Could not send the message'),
   markRead: (id: string) => call<{ unread_count: number }>(() => api.post(`/chat/groups/${id}/read`), 'Could not mark as read'),

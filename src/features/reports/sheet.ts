@@ -75,7 +75,8 @@ export const GROUP_OF: Record<ReportTaskRow['result'], 'done' | 'overdue' | 'rem
   Pending: 'remaining'
 };
 
-export function buildSheet(report: MonthlyReport, today: Date = new Date()): Sheet {
+/** `showLate` is false for employees: late / early against the start time is for admins only, so no "vs" is worked out at all. */
+export function buildSheet(report: MonthlyReport, today: Date = new Date(), showLate = true): Sheet {
   const [y, m] = report.month.split('-').map(Number);
   const last = new Date(y, m, 0).getDate();
   const todayIso = isoOf(today);
@@ -110,7 +111,9 @@ export function buildSheet(report: MonthlyReport, today: Date = new Date()): She
     if (rec) {
       const hasLogin = rec.status !== 'leave' && rec.status !== 'absent' && !!rec.login_time;
       // Against the workspace start time (present and half days); a snapshot from before it was recorded falls back to the usual login.
-      const vs: DayRow['vs'] = a.work_start
+      const vs: DayRow['vs'] = !showLate
+        ? null
+        : a.work_start
         ? hasLogin && rec.late_minutes !== null && rec.late_minutes !== undefined
           ? { text: lateText(rec.late_minutes)!, tone: rec.late_minutes > 0 ? 'late' : rec.late_minutes < 0 ? 'early' : 'ontime' }
           : null

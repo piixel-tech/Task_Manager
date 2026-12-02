@@ -1,12 +1,11 @@
 """Seed companies and the initial admin. Run from backend/: python -m scripts.seed"""
 import asyncio
+import logging
 
 from app.core.config import settings
 from app.core.db import close_db, init_db
-from app.core.security import hash_password
-from app.models import Company, User
-
-COMPANIES = ["Piixel", "Unwork"]
+from app.models import User
+from app.services.bootstrap import create_admin, ensure_companies
 
 
 async def main() -> None:
@@ -15,24 +14,11 @@ async def main() -> None:
 
     await init_db()
     try:
-        companies = {}
-        for name in COMPANIES:
-            company = await Company.find_one(Company.name == name)
-            if company is None:
-                company = await Company(name=name).insert()
-                print(f"Created company {name}")
-            companies[name] = company
+        companies = await ensure_companies()
 
         email = settings.ADMIN_EMAIL.lower()
         if await User.find_one(User.email == email) is None:
-            await User(
-                name="Admin",
-                email=email,
-                password_hash=hash_password(settings.ADMIN_PASSWORD),
-                role="admin",
-                company_id=companies["Piixel"].id,
-            ).insert()
-            print(f"Created admin {email}")
+            await create_admin(companies[0])
         else:
             print(f"Admin {email} already exists")
     finally:
@@ -40,4 +26,5 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     asyncio.run(main())

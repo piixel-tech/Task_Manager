@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { TreePalm } from 'lucide-react';
+import { PlaneTakeoff } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/Card';
 import { PageHeader } from '../../../components/ui/PageHeader';
@@ -58,7 +58,7 @@ export const LeaveRequestsPage: React.FC = () => {
         title="Leave"
         description="Ask for leave or work from home."
         actions={
-          <Button onClick={requestLeave} leftIcon={<TreePalm className="h-4 w-4" />}>
+          <Button onClick={requestLeave} leftIcon={<PlaneTakeoff className="h-4 w-4" />}>
             Request leave
           </Button>
         }

@@ -50,7 +50,7 @@ async def build_sections(user: User) -> list[tuple[str, int, Section]]:
             more = (f"+{total - len(items)} more", more_path) if total > len(items) else None
             out.append((key, total, (title, items, more)))
 
-    open_mine = {"assignee_id": user.id, "status": {"$in": list(OPEN_STATUSES)}}
+    open_mine = {"assignee_ids": user.id, "status": {"$in": list(OPEN_STATUSES)}}
     due = await Task.find({**open_mine, "due_date": day}).sort("title").to_list()
     add("due", "Due today", len(due), _task_items(user, due[:SHOWN]), f"{base}/tasks")
     late = await Task.find({**open_mine, "due_date": {"$lt": day, "$nin": [None, ""]}}).sort("due_date").to_list()

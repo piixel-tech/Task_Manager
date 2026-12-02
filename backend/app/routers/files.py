@@ -16,6 +16,7 @@ from app.schemas.file import FileOut, LinkCreate
 from app.services.checklist import files_in_use
 from app.services.task_access import NO_ACCESS, task_files_hidden
 from app.services.storage import FileTooLarge, Storage, get_storage, safe_filename
+from app.services.uploads import refetch_giphy
 
 router = APIRouter(prefix="/files", tags=["files"], dependencies=[Depends(get_current_user)])
 
@@ -126,8 +127,10 @@ async def download_file(
         raise HTTPException(status.HTTP_403_FORBIDDEN, NO_ACCESS)
     if file.kind != "upload" or not file.storage_key:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Links have nothing to download")
-    path = storage.get_path(file.storage_key)
-    if not path.is_file():
+    path = await storage.local_path(file.storage_key)
+    if path is None and await refetch_giphy(file, storage):  # a sticker / GIF whose bytes were lost comes back from its source
+        path = await storage.local_path(file.storage_key)
+    if path is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "File is missing from storage")
     if w and file.mime in THUMB_MIMES:
         thumb = await run_in_threadpool(_thumbnail, path, w)

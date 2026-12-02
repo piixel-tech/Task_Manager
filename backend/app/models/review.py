@@ -38,6 +38,13 @@ class TaskReview(Document):
     decided_by: PydanticObjectId | None = None  # the approver, or an admin stepping in
     decided_at: datetime | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    # "Send for re-work": the reviewer reopens an approved round. It then reads as changes requested; `rework_prev` keeps what the approval
+    # said, so changing it back to Approved restores it exactly.
+    rework: bool = False
+    rework_reason: str | None = None
+    rework_by: PydanticObjectId | None = None
+    rework_at: datetime | None = None
+    rework_prev: dict | None = None
     # People who cleared this round from their own list. View-only: the task, the round and its history are untouched.
     inbox_hidden_for: list[PydanticObjectId] = Field(default_factory=list)  # cleared from "To review"
     mine_hidden_for: list[PydanticObjectId] = Field(default_factory=list)  # cleared from "My submissions"
@@ -47,5 +54,6 @@ class TaskReview(Document):
         indexes = [
             IndexModel([("task_id", 1), ("round", 1)], unique=True),
             IndexModel([("approver_id", 1), ("decision", 1)]),
+            IndexModel([("submitted_by", 1), ("decision", 1)]),  # "my submissions" and the review view of the task lists
             IndexModel([("decision", 1), ("created_at", -1)]),
         ]

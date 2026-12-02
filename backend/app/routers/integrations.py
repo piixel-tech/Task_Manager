@@ -61,14 +61,21 @@ class DisconnectOut(BaseModel):
     revoked: bool
 
 
-def _provider(key: str) -> Provider:
+def _provider(key: str, user: User | None = None) -> Provider:
     provider = registry.get(key)
-    if provider is None:
+    if provider is None or (user is not None and not provider.allowed(user)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown app")
     return provider
 
 
 async def _mine(provider: Provider, user: User) -> IntegrationConnection | None:
+    """The person's own connection; for a company-wide app (Frame.io) the one their company shares."""
+    if provider.company_scoped:
+        if user.company_id is None:
+            return None
+        return await IntegrationConnection.find_one(
+            IntegrationConnection.provider == provider.key, IntegrationConnection.company_id == user.company_id
+        )
     return await IntegrationConnection.find_one(
         IntegrationConnection.user_id == user.id, IntegrationConnection.provider == provider.key
     )
@@ -96,6 +103,12 @@ async def list_apps(user: User = Depends(get_current_user)) -> list[ProviderOut]
     mine = {c.provider: c for c in await IntegrationConnection.find(IntegrationConnection.user_id == user.id).to_list()}
     out = []
     for p in registry.all_providers():
+        if not p.allowed(user):
+            continue
+        if p.company_scoped:
+            shared = await _mine(p, user)
+            if shared:
+                mine[p.key] = shared
         problem = await p.setup_problem(user)
         out.append(
             ProviderOut(
@@ -115,14 +128,14 @@ async def list_apps(user: User = Depends(get_current_user)) -> list[ProviderOut]
 async def client_config(provider_key: str, user: User = Depends(get_current_user)) -> dict:
     """The client ID and API key of the signed-in person's own company (never the secret), so the frontend hardcodes nothing."""
     require(user, "integration.manage")
-    return await _provider(provider_key).client_config(user)
+    return await _provider(provider_key, user).client_config(user)
 
 
 @router.post("/{provider_key}/connect", response_model=ConnectOut)
 async def connect(provider_key: str, user: User = Depends(get_current_user)) -> ConnectOut:
     """Start OAuth: the browser is sent to the returned address and comes back through the callback below."""
     require(user, "integration.manage")
-    provider = _provider(provider_key)
+    provider = _provider(provider_key, user)
     problem = await provider.setup_problem(user)
     if problem:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, problem)
@@ -149,7 +162,7 @@ async def callback(
     error: str | None = None,
     scope: str | None = None,
 ) -> RedirectResponse:
-    """Where Google sends the browser back. No bearer token here: the signed `state` we issued says who it is."""
+    """Where the app sends the browser back. No bearer token here: the signed `state` we issued says who it is."""
     provider = registry.get(provider_key)
     user: User | None = None
     try:
@@ -163,10 +176,10 @@ async def callback(
         q = {"app": provider_key, "result": result, **({"message": message[:200]} if message else {})}
         return RedirectResponse(f"{_home(user)}?{urlencode(q)}", status_code=status.HTTP_303_SEE_OTHER)
 
-    if user is None or not user.is_active or provider is None:
+    if user is None or not user.is_active or provider is None or not provider.allowed(user):
         return back("error", "That sign-in link expired. Start again from Settings.")
     if error or not code:
-        return back("denied" if error == "access_denied" else "error", "" if error == "access_denied" else (error or "No code from Google"))
+        return back("denied" if error == "access_denied" else "error", "" if error == "access_denied" else (error or f"No code from {provider.name}"))
     try:
         require(user, "integration.manage")
         async with _connect_locks[(provider.key, user.id)]:
@@ -181,7 +194,7 @@ async def callback(
         [user.id],
         type="integration_connected",
         title=f"{provider.name} connected",
-        body=gap or "Calendar, Meet, Drive, Docs and Sheets are ready. Your calendars will sync in the background.",
+        body=gap or provider.connected_note or "Calendar, Meet, Drive, Docs and Sheets are ready. Your calendars will sync in the background.",
         link="/admin/settings/connected-apps" if user.role == "admin" else "/app/settings/connected-apps",
     )
     # Connected, but they unticked part of what we asked for: say so instead of showing a plain success.
@@ -191,7 +204,7 @@ async def callback(
 @router.delete("/{provider_key}", response_model=DisconnectOut)
 async def disconnect(provider_key: str, user: User = Depends(get_current_user)) -> DisconnectOut:
     require(user, "integration.manage")
-    provider = _provider(provider_key)
+    provider = _provider(provider_key, user)
     conn = await _mine(provider, user)
     if conn is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"{provider.name} isn't connected")
@@ -205,7 +218,7 @@ async def disconnect(provider_key: str, user: User = Depends(get_current_user)) 
         [user.id],
         type="integration_disconnected",
         title=f"{provider.name} disconnected",
-        body="Access was revoked." if revoked else "We removed it here; remove Task Manager at myaccount.google.com/permissions to finish.",
+        body=provider.disconnect_note or ("Access was revoked." if revoked else "We removed it here; remove Task Manager at myaccount.google.com/permissions to finish."),
         link="/admin/settings/connected-apps" if user.role == "admin" else "/app/settings/connected-apps",
     )
     return DisconnectOut(revoked=revoked)
@@ -214,7 +227,7 @@ async def disconnect(provider_key: str, user: User = Depends(get_current_user)) 
 @router.post("/{provider_key}/sync", response_model=ConnectionOut)
 async def sync_now(provider_key: str, user: User = Depends(get_current_user)) -> ConnectionOut:
     require(user, "integration.manage")
-    provider = _provider(provider_key)
+    provider = _provider(provider_key, user)
     conn = await _mine(provider, user)
     if conn is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"{provider.name} isn't connected")
@@ -228,7 +241,7 @@ async def sync_now(provider_key: str, user: User = Depends(get_current_user)) ->
 async def save_config(provider_key: str, body: ConfigIn, user: User = Depends(get_current_user)) -> ConnectionOut:
     """Which calendars to sync (and which one new events are written to). Syncs right after."""
     require(user, "integration.manage")
-    provider = _provider(provider_key)
+    provider = _provider(provider_key, user)
     conn = await _mine(provider, user)
     if conn is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"{provider.name} isn't connected")

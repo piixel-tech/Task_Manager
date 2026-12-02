@@ -2,7 +2,7 @@ from datetime import datetime, time, timedelta, timezone
 
 from app.core.timeutil import today_local, tz
 from app.models import ClientApproval, File, Project, Task, User
-from app.models.booking import Booking
+from app.models.booking import Booking, involving
 from app.models.chat import ChatGroup
 from app.models.task import OPEN_STATUSES, TimeLog
 from app.schemas.calendar import BookingOut
@@ -66,8 +66,9 @@ async def admin_dashboard(user: User) -> AdminDashboard:
         overdue=total("overdue"),
         due_today=total("due_today"),
         in_review=total("in_review"),
-        running=await TimeLog.find(TimeLog.running == True).count(),  # noqa: E712
+        running=len(await TimeLog.get_motor_collection().distinct("task_id", {"running": True})),  # tasks with a timer running now
         open=total("open"),
+        approved=total("approved"),
         total=total("total"),
     )
 
@@ -91,7 +92,8 @@ async def admin_dashboard(user: User) -> AdminDashboard:
     per_user_rows = await tasks.aggregate(
         [
             {"$match": {"$expr": is_open}},
-            {"$group": {"_id": "$assignee_id", "open": {"$sum": 1}, "overdue": one(is_overdue)}},
+            {"$unwind": "$assignee_ids"},
+            {"$group": {"_id": "$assignee_ids", "open": {"$sum": 1}, "overdue": one(is_overdue)}},
         ]
     ).to_list(None)
     per_user = {row["_id"]: (row["open"], row["overdue"]) for row in per_user_rows}
@@ -114,8 +116,6 @@ async def admin_dashboard(user: User) -> AdminDashboard:
 
 
 async def my_bookings(user: User, limit: int = 20) -> list[Booking]:
-    """Meetings I host or booked that have not ended yet, soonest first."""
+    """Meetings I host, booked or was invited to that have not ended yet, soonest first."""
     now = datetime.now(timezone.utc)
-    return await Booking.find(
-        {"$or": [{"host_user_id": user.id}, {"booked_by": user.id}], "end": {"$gt": now}}
-    ).sort("+start").limit(limit).to_list()
+    return await Booking.find({"$and": [involving(user.id), {"end": {"$gt": now}}]}).sort("+start").limit(limit).to_list()

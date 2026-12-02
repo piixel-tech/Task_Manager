@@ -8,8 +8,8 @@ import { Check, Hourglass } from 'lucide-react';
 import type { ApiTask } from '../../../services/http/taskApi';
 import { heatAttrs, type Heat } from '../../../utils/deadlineHeat';
 import { PRIORITY_LOOK } from './TaskDetailPanel';
-import { Avatar } from '../../../components/ui/Avatar';
 import { TaskLiveTime, TaskTimerButton } from './TaskTimer';
+import { isAssignee, TaskAssignees } from './TaskAssignees';
 
 const OPEN = ['todo', 'in_progress', 'changes_requested'];
 
@@ -26,13 +26,11 @@ export function dueText(task: Pick<ApiTask, 'due_date' | 'status'>, now: Date = 
 
 /** Who the task is for: their avatar and name, with a "You" tag on your own. */
 const AssigneeLine: React.FC<{ task: ApiTask; meId?: string; muted: boolean }> = ({ task, meId, muted }) => {
-  const who = task.assignee;
-  if (!who) return <span className={`mt-0.5 block text-[12px] ${muted ? 'opacity-70' : 'text-[var(--tm-ink-muted)]'}`}>Unassigned</span>;
+  if (!task.assignee) return <span className={`mt-0.5 block text-[12px] ${muted ? 'opacity-70' : 'text-[var(--tm-ink-muted)]'}`}>Unassigned</span>;
   return (
     <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12px] font-semibold">
-      <Avatar name={who.name} src={who.avatar_url ?? undefined} size="xs" />
-      <span className="truncate">{who.name}</span>
-      {who.id === meId && <span className="shrink-0 rounded-full bg-[var(--tm-primary-soft)] px-1.5 text-[10.5px] font-bold text-[var(--tm-primary-dark)]">You</span>}
+      <TaskAssignees task={task} size="xs" />
+      {isAssignee(task, meId) && <span className="shrink-0 rounded-full bg-[var(--tm-primary-soft)] px-1.5 text-[10.5px] font-bold text-[var(--tm-primary-dark)]">You</span>}
     </span>
   );
 };

@@ -22,6 +22,7 @@ from reportlab.platypus import BaseDocTemplate, Flowable, Frame, Image, KeepToge
 
 from app.core.timeutil import today_local
 from app.schemas.report import ReportOut
+from app.services import halves
 from app.services.attendance import late_text
 from app.services.monthly_report import clock12, clock12_exact, nice_time
 
@@ -87,7 +88,7 @@ def versus_usual(login: str, usual: str) -> tuple[str, str]:
     return (f"{nice_time(-d * 60)} early", "early") if d < 0 else (f"{nice_time(d * 60)} late", "late")
 
 
-def build_sheet(report: ReportOut, today: date | None = None) -> Sheet:
+def build_sheet(report: ReportOut, today: date | None = None, show_late: bool = True) -> Sheet:
     today = today or today_local()
     y, m = int(report.month[:4]), int(report.month[5:])
     a = report.attendance
@@ -115,7 +116,9 @@ def build_sheet(report: ReportOut, today: date | None = None) -> Sheet:
         rec = by_date.get(iso)
         if rec:
             has_login = rec.status not in ("leave", "absent") and bool(rec.login_time)
-            if a.work_start:  # measured against the workspace start time: present and half days only
+            if not show_late:  # late / early minutes are for admins only
+                vs = None
+            elif a.work_start:  # measured against the workspace start time: present and half days only
                 vs = (late_text(rec.late_minutes), "late" if rec.late_minutes > 0 else "early" if rec.late_minutes < 0 else "ontime") if has_login and rec.late_minutes is not None else None
             else:  # a snapshot made before the start time was recorded: against their usual login
                 vs = versus_usual(rec.login_time, a.avg_login) if has_login and a.avg_login else None
@@ -330,30 +333,31 @@ PILL_COLORS = {
 }
 
 
-def login_table(report: ReportOut, s: Sheet, width: float) -> Table:
-    w = [width * f for f in (0.16, 0.1, 0.26, 0.2, 0.28)]
+def login_table(report: ReportOut, s: Sheet, width: float, show_late: bool = True, hours: tuple[str, str] | None = None) -> Table:
+    w = [width * f for f in ((0.16, 0.1, 0.26, 0.2, 0.28) if show_late else (0.22, 0.14, 0.36, 0.28))]
     dash = '<font color="#6E6B7B">—</font>'
     a = report.attendance
-    data = [[P(h, 7.5, True, SECOND) for h in ("Date", "Day", "Status", "Login time", "vs start time" if a.work_start else "vs usual")]]
+    heads = ("Date", "Day", "Status", "Login time") + (("vs start time" if a.work_start else "vs usual",) if show_late else ())
+    data = [[P(h, 7.5, True, SECOND) for h in heads]]
     greyed: list[int] = []
     for i, d in enumerate(s.days, start=1):
         if d.status:
-            status = Pill(STATUS_WORD[d.status] + (f" ({d.half} half)" if d.half else ""), *PILL_COLORS[d.status])
+            status = Pill(STATUS_WORD[d.status] + (f" ({halves.name(d.half, *hours)})" if d.half and hours else f" ({d.half} half)" if d.half else ""), *PILL_COLORS[d.status])
         elif d.off:
             status = P(f'<font color="#6E6B7B"><i>{d.off}</i></font>', 8)
             greyed.append(i)
         else:
             status = Pill("No status", *PILL_COLORS[None])
         vs = f'<font color="{hexof(VS_COLOR[d.vs[1]])}">{"<b>" if d.vs[1] == "late" else ""}{safe(d.vs[0])}{"</b>" if d.vs[1] == "late" else ""}</font>' if d.vs else dash
-        data.append([P(f"<b>{d.label}</b>", 8), P(d.weekday, 8), status, P(d.login or dash, 8), P(vs, 8)])
+        data.append([P(f"<b>{d.label}</b>", 8), P(d.weekday, 8), status, P(d.login or dash, 8)] + ([P(vs, 8)] if show_late else []))
     spans: list = []
     if s.upcoming:
         first, last, working = s.upcoming
         f, l = date.fromisoformat(first), date.fromisoformat(last)
         span = f"{f.day} – {l.day} {calendar.month_abbr[l.month]}" if f != l else f"{f.day} {calendar.month_abbr[f.month]}"
-        data.append([P(f"<i>{span} · {plural(working, 'working day')} remaining</i>", 8, color=MUTED), "", "", "", ""])
+        data.append([P(f"<i>{span} · {plural(working, 'working day')} remaining</i>", 8, color=MUTED)] + [""] * (len(heads) - 1))
         spans.append(("SPAN", (0, len(data) - 1), (-1, len(data) - 1)))
-    data.append([P(f"<b>Month to date · {s.present} present · {s.late} late</b>", 8), "", "", "", ""])
+    data.append([P(f"<b>Month to date · {s.present} present{f' · {s.late} late' if show_late else ''}</b>", 8)] + [""] * (len(heads) - 1))
     spans.append(("SPAN", (0, len(data) - 1), (-1, len(data) - 1)))
     t = grid(data, w, footer=True)
     t.setStyle(TableStyle([*spans, *[("BACKGROUND", (0, r), (-1, r), SOFT) for r in greyed], ("TOPPADDING", (0, 1), (-1, -2), 2.5), ("BOTTOMPADDING", (0, 1), (-1, -2), 2.5), ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
@@ -374,7 +378,7 @@ def task_table(rows: list, date_label: str, date_of, width: float) -> Table:
     return grid(data, w)
 
 
-def render_pdf(report: ReportOut, logo: bytes | None = None, brand: str = "Task Manager") -> bytes:
+def render_pdf(report: ReportOut, logo: bytes | None = None, brand: str = "Task Manager", show_late: bool = True, hours: tuple[str, str] | None = None) -> bytes:
     buf = io.BytesIO()
     page_w, page_h = A4
     margin, bottom = 12 * mm, 18 * mm
@@ -383,7 +387,7 @@ def render_pdf(report: ReportOut, logo: bytes | None = None, brand: str = "Task 
     doc = BaseDocTemplate(buf, pagesize=A4, leftMargin=margin, rightMargin=margin, topMargin=margin, bottomMargin=bottom, title=f"Monthly report {p.name} {report.month}", author=brand)
     doc.addPageTemplates([PageTemplate(id="page", frames=[Frame(margin, bottom, width, page_h - margin - bottom, leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0, id="body")])])
 
-    s = build_sheet(report)
+    s = build_sheet(report, show_late=show_late)
     a = report.attendance
     story: list = []
 
@@ -429,7 +433,7 @@ def render_pdf(report: ReportOut, logo: bytes | None = None, brand: str = "Task 
     story.append(Spacer(1, 14))
 
     # --- 2. Daily login record ---
-    story += [heading("Daily login record", width, n=2, aside=f"Usual login {clock12(a.avg_login)}" if a.avg_login else ""), Spacer(1, 3), login_table(report, s, width), Spacer(1, 14)]
+    story += [heading("Daily login record", width, n=2, aside=f"Usual login {clock12(a.avg_login)}" if a.avg_login else ""), Spacer(1, 3), login_table(report, s, width, show_late, hours), Spacer(1, 14)]
 
     # --- 3. Task report ---
     story += [heading("Task report", width, n=3), Spacer(1, 3)]

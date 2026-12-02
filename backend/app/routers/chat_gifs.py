@@ -58,7 +58,7 @@ class GifLists(BaseModel):
     favourites: list[GifEntry]
 
 
-def _checked(entry: GifEntry) -> GifEntry:
+def checked_gif(entry: GifEntry) -> GifEntry:
     """Only Giphy's own files can be kept (the same rule as importing)."""
     if not entry.id or not GIPHY_MEDIA.match(entry.url) or not GIPHY_MEDIA.match(entry.preview_url):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "That is not a sticker or GIF from the picker")
@@ -67,6 +67,14 @@ def _checked(entry: GifEntry) -> GifEntry:
 
 async def _prefs(user: User) -> GifPrefs:
     return await GifPrefs.find_one({"user_id": user.id}) or await GifPrefs(user_id=user.id).insert()
+
+
+async def remember_recent(user: User, entry: GifEntry) -> None:
+    """A sticker / GIF that was just sent becomes my newest recent one (the last 30), on every device."""
+    prefs = await _prefs(user)
+    prefs.recent = [entry, *[r for r in prefs.recent if not (r.id == entry.id and r.kind == entry.kind)]][:MAX_RECENT]
+    await prefs.save()
+    await _changed(user)
 
 
 async def _changed(user: User) -> None:
@@ -81,14 +89,20 @@ def _pick(images: dict, *names: str) -> dict:
     return {}
 
 
+def _lean(rendition: dict) -> str:
+    """The WebP address of a rendition when Giphy has one (much smaller than its GIF), else its plain address."""
+    web = rendition.get("webp")
+    return web if web and GIPHY_MEDIA.match(web) else rendition.get("url", "")
+
+
 def _item(raw: dict) -> GifItem | None:
     images = raw.get("images") or {}
-    full = _pick(images, "downsized", "fixed_height", "original")
+    full = _pick(images, "fixed_height", "downsized", "original")
     small = _pick(images, "fixed_width_small", "fixed_width", "fixed_height_small") or full
     if not full.get("url") or not GIPHY_MEDIA.match(full["url"]):
         return None
     return GifItem(
-        id=str(raw.get("id", "")), title=(raw.get("title") or "")[:120], preview_url=small.get("url") or full["url"], url=full["url"],
+        id=str(raw.get("id", "")), title=(raw.get("title") or "")[:120], preview_url=_lean(small) or full["url"], url=_lean(full),
         width=int(full.get("width") or 0), height=int(full.get("height") or 0),
     )
 
@@ -132,7 +146,7 @@ async def mine(user: User = Depends(get_current_user)) -> GifLists:
 @router.put("/favourites", response_model=GifLists)
 async def add_favourite(entry: GifEntry, user: User = Depends(get_current_user)) -> GifLists:
     """Add a sticker / GIF to my favourites (adding one that is already there just moves it to the front)."""
-    entry = _checked(entry)
+    entry = checked_gif(entry)
     prefs = await _prefs(user)
     prefs.favourites = [entry, *[f for f in prefs.favourites if not (f.id == entry.id and f.kind == entry.kind)]][:MAX_FAVOURITES]
     await prefs.save()

@@ -84,8 +84,13 @@ export function useChatRealtime(): void {
       socket.on('chat:message_removed', (e: { group_id: string; message_id: string }) => store.getState().removeMessage(e.group_id, e.message_id)),
       socket.on('chat:presence', (e: { user_id: string; online: boolean; last_seen: string | null }) => store.getState().setPresence(e.user_id, e.online, e.last_seen)),
       socket.on('chat:receipts', (e) => store.getState().applyReceipts(e)),
-      socket.on('chat:typing', (e: { group_id: string; user_id: string; name: string }) => {
-        if (e.user_id !== userId) store.getState().setTyping(e.group_id, e.user_id, e.name);
+      socket.on('chat:typing', (e: { group_id: string; user_id: string; name: string; avatar_url?: string | null }) => {
+        if (e.user_id !== userId) store.getState().setTyping(e.group_id, e.user_id, e.name, e.avatar_url);
+      }),
+      // I blocked or unblocked someone (here or on another device): what the lists and open chats show changes.
+      socket.on('chat:blocks', () => {
+        store.setState({ threads: {} });
+        void store.getState().loadGroups();
       }),
       socket.on('chat:recording', (e: { group_id: string; user_id: string; name: string; active: boolean }) => {
         if (e.user_id !== userId) store.getState().setRecording(e.group_id, e.user_id, e.name, e.active);

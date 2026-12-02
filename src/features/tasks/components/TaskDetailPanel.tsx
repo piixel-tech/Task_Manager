@@ -1,12 +1,13 @@
 import React from 'react';
 import { differenceInCalendarDays, parseISO } from 'date-fns';
-import { AlertCircle, ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, Check, Folder, Pause, Play, Send } from 'lucide-react';
+import { AlertCircle, ArrowDown, MessageSquareWarning, ArrowRight, ArrowUp, ArrowUpRight, Check, Folder, Pause, Play, Send } from 'lucide-react';
 import { Avatar } from '../../../components/ui/Avatar';
 import { PersonLink } from '../../../components/ui/PersonLink';
 import type { ApiPriority, ApiTask, ApiTaskStatus, Asset } from '../../../services/http/taskApi';
 import { RichBody } from '../../reviews/components/RichBody';
 import { SubmissionFiles } from '../../reviews/components/ReviewRounds';
 import { formatDate } from '../../../utils/time';
+import { TaskAssignees, isAssignee } from './TaskAssignees';
 import { formatDuration } from '../../../utils/format';
 import { isOverdue, StatusDot } from './TaskMeta';
 import { LiveTotal } from './LiveTotal';
@@ -92,7 +93,7 @@ export const TaskDetailPanel: React.FC<{
   const lateDays = late && task.due_date ? differenceInCalendarDays(new Date(), parseISO(task.due_date)) : 0;
   const prio = PRIORITY_LOOK[task.priority];
   const step = reviewStep(task.status);
-  const byOther = !!meId && task.assignee?.id === meId && !!task.created_by && task.created_by.id !== meId;
+  const byOther = isAssignee(task, meId) && !!task.created_by && task.created_by.id !== meId;
 
   return (
     <article
@@ -119,6 +120,12 @@ export const TaskDetailPanel: React.FC<{
         </p>
         <h2 className="mt-1 text-[24px] font-semibold leading-[1.2] tracking-[-0.01em] text-[var(--tp-title)]">{task.title}</h2>
         <div className="mt-3.5 flex flex-wrap items-center gap-2">
+          {(task.client_changes_open ?? 0) > 0 && (
+            <span title={`${task.client_changes_open} open client ${task.client_changes_open === 1 ? 'change' : 'changes'} from Frame.io`} className={CHIP_SOFT}>
+              <MessageSquareWarning className="h-3.5 w-3.5" />
+              {task.client_changes_open}
+            </span>
+          )}
           {task.unresolved_changes > 0 && (
             <span title={`${task.unresolved_changes} open mid-way ${task.unresolved_changes === 1 ? 'change' : 'changes'}`} className={CHIP_SOFT}>
               <AlertCircle className="h-3.5 w-3.5" />
@@ -221,10 +228,14 @@ export const TaskDetailPanel: React.FC<{
           </div>
         </Cell>
         <Cell title="Assignee">
-          <PersonLink userId={task.assignee?.id} className="flex items-center gap-2 text-[13px] font-semibold text-[var(--tp-text)]">
-            {task.assignee && <Avatar name={task.assignee.name} src={task.assignee.avatar_url ?? undefined} size="sm" />}
-            {task.assignee?.name ?? 'Unassigned'}
-          </PersonLink>
+          {task.assignees && task.assignees.length > 1 ? (
+            <TaskAssignees task={task} size="sm" className="text-[13px] font-semibold text-[var(--tp-text)]" />
+          ) : (
+            <PersonLink userId={task.assignee?.id} className="flex items-center gap-2 text-[13px] font-semibold text-[var(--tp-text)]">
+              {task.assignee && <Avatar name={task.assignee.name} src={task.assignee.avatar_url ?? undefined} size="sm" />}
+              {task.assignee?.name ?? 'Unassigned'}
+            </PersonLink>
+          )}
         </Cell>
         <Cell title="Due date">
           <span className={`text-[13px] font-semibold ${late ? 'text-[var(--tp-red)]' : 'text-[var(--tp-text)]'}`}>

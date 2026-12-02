@@ -30,6 +30,8 @@ class User(Document):
     custom_themes: list[dict] = Field(default_factory=list)  # up to 5 themes this person built (routers/themes.py)
     mutes: dict[str, str] = Field(default_factory=dict)  # "chat:<id>" / "subfolder:<id>" -> ISO time it ends, or "always"
     sidebar_state: dict = Field(default_factory=dict)  # which sidebar nodes are open, and their order
+    blocked_user_ids: list[PydanticObjectId] = Field(default_factory=list)  # chat: people whose messages this person does not receive
+    blocked_group_ids: list[PydanticObjectId] = Field(default_factory=list)  # chat: groups this person left and cannot be added to again
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
     class Settings:

@@ -278,3 +278,61 @@ async def list_drive_files(token: str, *, q: str, order_by: str, page_token: str
 
 def _q(value: str) -> str:
     return quote(value, safe="")
+
+
+# --- Drive: folders, big uploads and downloads (Assets Dump) ------------------------------------------------------------
+FOLDER_MIME = "application/vnd.google-apps.folder"
+UPLOAD_API = "https://www.googleapis.com/upload/drive/v3"
+
+
+def _drive_q(text: str) -> str:
+    """A string for Drive's query language."""
+    return text.replace("\\", "\\\\").replace("'", "\'")
+
+
+async def find_folder(token: str, name: str, parent: str | None) -> str | None:
+    """The id of a folder Task Manager made with this name (under `parent`, or in My Drive), if there is one."""
+    q = f"mimeType = '{FOLDER_MIME}' and name = '{_drive_q(name)}' and trashed = false and '{parent or 'root'}' in parents"
+    body = await _api("GET", "/files", token, base=DRIVE_API, params={"q": q, "fields": "files(id)", "pageSize": "1", "supportsAllDrives": "true", "includeItemsFromAllDrives": "true"})
+    files = body.get("files") or []
+    return files[0]["id"] if files else None
+
+
+async def create_folder(token: str, name: str, parent: str | None) -> str:
+    meta: dict[str, Any] = {"name": name, "mimeType": FOLDER_MIME}
+    if parent:
+        meta["parents"] = [parent]
+    body = await _api("POST", "/files", token, base=DRIVE_API, params={"fields": "id", "supportsAllDrives": "true"}, json=meta)
+    return body["id"]
+
+
+async def start_resumable_upload(token: str, name: str, parent: str, mime: str, size: int) -> str:
+    """Open an upload session in a folder. The address it returns takes the file in pieces and needs no token."""
+    resp = await _send(
+        "POST",
+        f"{UPLOAD_API}/files",
+        params={"uploadType": "resumable", "supportsAllDrives": "true", "fields": DRIVE_FILE_FIELDS},
+        headers={"Authorization": f"Bearer {token}", "X-Upload-Content-Type": mime or "application/octet-stream", "X-Upload-Content-Length": str(size)},
+        json={"name": name, "parents": [parent]},
+    )
+    if resp.status_code != 200 or not resp.headers.get("location"):
+        raise _error(resp)
+    return resp.headers["location"]
+
+
+async def put_upload_piece(session_url: str, data: bytes, start: int, total: int) -> dict | None:
+    """Send bytes `start`..`start+len-1`. Returns the finished file's facts once the last piece is in, else None."""
+    end = start + len(data) - 1
+    async with httpx.AsyncClient(timeout=120) as http:
+        resp = await http.put(session_url, content=data, headers={"Content-Range": f"bytes {start}-{end}/{total}", "Content-Length": str(len(data))})
+    if resp.status_code in (200, 201):
+        return resp.json()
+    if resp.status_code == 308:
+        return None
+    raise _error(resp)
+
+
+async def delete_drive_file(token: str, file_id: str) -> None:
+    resp = await _send("DELETE", f"{DRIVE_API}/files/{_q(file_id)}", headers={"Authorization": f"Bearer {token}"}, params={"supportsAllDrives": "true"})
+    if resp.status_code not in (200, 204, 404):
+        raise _error(resp)

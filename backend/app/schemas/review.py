@@ -74,6 +74,18 @@ class ChangesBody(BaseModel):
         return v
 
 
+class ReworkBody(BaseModel):
+    reason: str  # required: the assignee needs to know why
+
+    @field_validator("reason")
+    @classmethod
+    def _reason(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Say why it needs re-work")
+        return v[:2000]
+
+
 class ReviewOut(BaseModel):
     id: PydanticObjectId
     task_id: PydanticObjectId
@@ -97,7 +109,12 @@ class ReviewOut(BaseModel):
     created_at: datetime
     edited_at: datetime | None = None  # the submitter edited it while it waited
     revision_count: int = 0  # how many earlier versions are kept
-    can_decide: bool  # pending, and the viewer is the picked approver (or an admin)
+    can_decide: bool  # pending, and the viewer is the picked reviewer
+    rework: bool = False  # the reviewer reopened this approved round
+    rework_reason: str | None = None
+    rework_at: datetime | None = None
+    can_rework: bool = False  # approved, and the viewer is its reviewer (not the assignee): they may send it back
+    can_undo_rework: bool = False  # sent back, with no new submission yet: the reviewer may change it back to Approved
     hidden_in_mine: bool = False  # the viewer cleared this from their "My submissions" list
 
 

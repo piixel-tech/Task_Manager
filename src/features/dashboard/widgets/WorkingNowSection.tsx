@@ -9,8 +9,11 @@ import { StaggerItem } from '../../../components/ui/Stagger';
 import { socket } from '../../../services/socket';
 import { timerApi, type ActiveTimer, type ActiveTimers } from '../../../services/http/timerApi';
 import { STATUS_LABEL } from '../../tasks/components/TaskMeta';
+import { useNow } from '../../../hooks/useNow';
 import { formatDate, getTodayDateString } from '../../../utils/time';
 import { DashboardCard, WidgetEmpty, WidgetSkeleton, timeOf } from './DashboardCard';
+import { useDailyStatusStore } from '../../../store/useDailyStatusStore';
+import { useHalfLabels } from '../../workspace/halfDay';
 
 const PRIORITY_TONE: Record<ActiveTimer['task']['priority'], ChipTone> = { urgent: 'bad', high: 'warn', medium: 'info', low: 'neutral' };
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -29,29 +32,43 @@ const hm = (seconds: number) => {
   return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
 };
 
-/** One tick a second, in the browser's clock; every row counts from the server's start time, so a skewed clock cannot show the wrong time. */
-function useNowMs(serverNow: string | undefined): number {
-  const offset = useRef(0);
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (serverNow) offset.current = Date.parse(serverNow) - Date.now();
-  }, [serverNow]);
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
-  return now + offset.current;
+/**
+ * The server's clock, ticking: the moment it answered plus the time that has passed here since (every row counts from the server's own
+ * start time, so a skewed browser clock cannot show the wrong time). Only the small components below use it: the section and its rows
+ * do not re-render every second, just the two numbers that change.
+ */
+function useServerNow(serverMs: number, fetchedAt: number): number {
+  return serverMs + (useNow(true) - fetchedAt);
 }
 
-const Row: React.FC<{ item: ActiveTimer; nowMs: number; serverMs: number; today: string }> = ({ item, nowMs, serverMs, today }) => {
+const TotalClock: React.FC<{ base: number; serverMs: number; fetchedAt: number }> = ({ base, serverMs, fetchedAt }) => (
+  <>{clock(base + (useServerNow(serverMs, fetchedAt) - serverMs) / 1000)}</>
+);
+
+const SessionClock: React.FC<{ startedAt: string; serverMs: number; fetchedAt: number }> = ({ startedAt, serverMs, fetchedAt }) => (
+  <>{hm((useServerNow(serverMs, fetchedAt) - Date.parse(startedAt)) / 1000)}</>
+);
+
+const Row: React.FC<{ item: ActiveTimer; serverMs: number; fetchedAt: number; today: string }> = React.memo(({ item, serverMs, fetchedAt, today }) => {
   const { user, task } = item;
   const navigate = useNavigate();
   const overdue = !!task.due_date && task.due_date < today;
+  // Someone on a half day is only in for one half: say which, with its times (Settings > Workspace).
+  const status = useDailyStatusStore((s) => s.overview.find((r) => r.user_id === user.id));
+  const { times } = useHalfLabels();
+  const half = status?.status === 'half_day' ? status.half : null;
   return (
     <li className="grid items-center gap-x-4 gap-y-2 rounded-[var(--tm-radius-md)] px-2 py-3 hover:bg-[var(--tm-bg-sunken)] md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.8fr)_auto_auto] xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.9fr)_minmax(0,1fr)_190px_64px_172px_84px]">
       <div className="flex min-w-0 items-center gap-3">
         <Avatar name={user.name} src={user.avatar_url ?? undefined} size="sm" />
-        <span className="truncate text-[13.5px] font-bold text-[var(--tm-ink)]">{user.name}</span>
+        <span className="min-w-0">
+          <span className="block truncate text-[13.5px] font-bold text-[var(--tm-ink)]">{user.name}</span>
+          {half && (
+            <span className="block truncate text-[11px] font-semibold text-[var(--tm-warning)]">
+              {half === 'first' ? 'First half' : 'Second half'} only · {times(half)}
+            </span>
+          )}
+        </span>
       </div>
 
       <div className="min-w-0">
@@ -70,10 +87,10 @@ const Row: React.FC<{ item: ActiveTimer; nowMs: number; serverMs: number; today:
           className="font-mono text-[15px] font-bold tabular-nums text-[var(--tm-ink)]"
           title="Total time spent on this task, the same number the task page shows"
         >
-          {clock(task.total_seconds + (nowMs - serverMs) / 1000)}
+          <TotalClock base={task.total_seconds} serverMs={serverMs} fetchedAt={fetchedAt} />
         </span>
         <span>
-          this session {hm((nowMs - Date.parse(item.started_at)) / 1000)} · since {timeOf(item.started_at)}
+          this session <SessionClock startedAt={item.started_at} serverMs={serverMs} fetchedAt={fetchedAt} /> · since {timeOf(item.started_at)}
         </span>
       </div>
 
@@ -97,18 +114,21 @@ const Row: React.FC<{ item: ActiveTimer; nowMs: number; serverMs: number; today:
       </Button>
     </li>
   );
-};
+});
+Row.displayName = 'WorkingNowRow';
 
 /** "Working now" on the admin home: everyone with a task timer running, grouped by company, counting live. */
 export const WorkingNowSection: React.FC = () => {
   const [data, setData] = useState<ActiveTimers | null>(null);
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fetchedAt = useRef(Date.now()); // when the answer arrived here
 
   const load = useCallback(() => {
     timerApi
       .active()
       .then((d) => {
+        fetchedAt.current = Date.now();
         setData(d);
         setError(null);
       })
@@ -125,16 +145,17 @@ export const WorkingNowSection: React.FC = () => {
     load();
     const off = socket.on('presence', soon);
     const offLive = socket.on('timer', soon);
-    const safety = setInterval(load, 60_000); // in case an event was missed while the socket was reconnecting
+    const offTask = socket.on('task_timer', soon);
+    const offBack = socket.on('socket:reconnected', soon); // whatever happened while the socket was down
     return () => {
       off();
       offLive();
-      clearInterval(safety);
+      offTask();
+      offBack();
       if (timer.current) clearTimeout(timer.current);
     };
   }, [load, soon]);
 
-  const nowMs = useNowMs(data?.server_now);
   const today = getTodayDateString();
 
   const groups = useMemo(() => {
@@ -164,7 +185,7 @@ export const WorkingNowSection: React.FC = () => {
                 ) : (
                   <ul className="divide-y divide-[var(--tm-border)]">
                     {g.items.map((i) => (
-                      <Row key={`${i.user.id}-${i.task.id}`} item={i} nowMs={nowMs} serverMs={Date.parse(data.server_now)} today={today} />
+                      <Row key={`${i.user.id}-${i.task.id}`} item={i} serverMs={Date.parse(data.server_now)} fetchedAt={fetchedAt.current} today={today} />
                     ))}
                   </ul>
                 )}

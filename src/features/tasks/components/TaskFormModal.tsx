@@ -4,6 +4,7 @@ import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { RichEditor, type RichEditorHandle } from '../../../components/editor/RichEditor';
 import { Select } from '../../../components/ui/Select';
+import { Avatar } from '../../../components/ui/Avatar';
 import { useConfirm } from '../../../hooks/useConfirm';
 import { useFieldErrors } from '../../../hooks/useFieldErrors';
 import { FieldGroup } from '../../../components/ui/FieldError';
@@ -79,7 +80,7 @@ export const TaskFormModal: React.FC<Props> = ({ isOpen, onClose, task, defaultP
   const [title, setTitle] = useState('');
   const descEditor = useRef<RichEditorHandle>(null);
   const [descEmpty, setDescEmpty] = useState(true);
-  const [assigneeId, setAssigneeId] = useState('');
+  const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
   const [startDate, setStartDate] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [priority, setPriority] = useState<ApiPriority>('medium');
@@ -98,7 +99,7 @@ export const TaskFormModal: React.FC<Props> = ({ isOpen, onClose, task, defaultP
     f.reset();
     setTitle(task?.title ?? prefill?.title ?? '');
     setDescEmpty(!task && !prefill?.description);
-    setAssigneeId(task?.assignee?.id ?? me?.id ?? '');
+    setAssigneeIds(task?.assignees?.length ? task.assignees.map((a) => a.user.id) : task?.assignee ? [task.assignee.id] : me?.id ? [me.id] : []);
     setStartDate(task?.start_date ?? '');
     setDueDate(task?.due_date ?? '');
     setPriority(task?.priority ?? 'medium');
@@ -141,10 +142,15 @@ export const TaskFormModal: React.FC<Props> = ({ isOpen, onClose, task, defaultP
 
   // Keep the selection valid when the subfolder (and so the allowed assignees) changes.
   useEffect(() => {
-    if (assignees.length > 0 && !assignees.some((a) => a.id === assigneeId)) {
-      setAssigneeId(assignees.find((a) => a.id === me?.id)?.id ?? assignees[0].id);
-    }
-  }, [assignees, assigneeId, me?.id]);
+    if (assignees.length === 0) return;
+    const allowed = assigneeIds.filter((id) => assignees.some((a) => a.id === id));
+    if (allowed.length === 0) setAssigneeIds([assignees.find((a) => a.id === me?.id)?.id ?? assignees[0].id]);
+    else if (allowed.length !== assigneeIds.length) setAssigneeIds(allowed);
+  }, [assignees, assigneeIds, me?.id]);
+  const toggleAssignee = (id: string) => {
+    setAssigneeIds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+    f.clear('assignee');
+  };
 
   useEffect(() => {
     if (!task && subfolders.length > 0 && !subfolders.some((s) => s.id === subfolderId)) {
@@ -172,7 +178,7 @@ export const TaskFormModal: React.FC<Props> = ({ isOpen, onClose, task, defaultP
     if (!title.trim()) problems.title = 'Enter a task name';
     if (!editor || editor.isEmpty()) problems.description = 'Add a description so the assignee knows what to do';
     if (!subfolderId) problems.subfolder = 'Pick a project and a subfolder';
-    if (!assigneeId) problems.assignee = 'Pick who this task is for';
+    if (assigneeIds.length === 0) problems.assignee = 'Pick who this task is for';
     if (!editor || Object.keys(problems).length > 0) return f.fail(problems);
     f.reset();
     setError(null);
@@ -181,7 +187,7 @@ export const TaskFormModal: React.FC<Props> = ({ isOpen, onClose, task, defaultP
       title: title.trim(),
       description: editor.html(),
       html: true,
-      assignee_id: assigneeId,
+      assignee_ids: assigneeIds,
       start_date: startDate || (task ? '' : null),
       due_date: dueDate || null,
       priority,
@@ -190,7 +196,7 @@ export const TaskFormModal: React.FC<Props> = ({ isOpen, onClose, task, defaultP
     let result: ApiTask | undefined;
     const ok = await confirm({
       title: task ? `Save changes to “${task.title}”?` : `Create task “${base.title}”?`,
-      message: task ? 'The assignee is notified of the changes.' : 'The assignee is notified.',
+      message: task ? 'The assignees are notified of the changes.' : assigneeIds.length > 1 ? 'Each assignee gets their own copy of the work to start, submit and have reviewed. They are all notified.' : 'The assignee is notified.',
       confirmLabel: task ? 'Save' : 'Create task',
       action: async () => {
         result = task
@@ -282,17 +288,34 @@ export const TaskFormModal: React.FC<Props> = ({ isOpen, onClose, task, defaultP
         </FieldGroup>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Select
-            label="Assignee"
-            value={assigneeId}
-            data-field="assignee"
-            error={f.errors.assignee}
-            onChange={(e) => {
-              setAssigneeId(e.target.value);
-              f.clear('assignee');
-            }}
-            options={assignees.length ? assignees.map((a) => ({ value: a.id, label: a.id === me?.id ? `${a.name} (me)` : a.name })) : [{ value: '', label: 'Pick a subfolder first' }]}
-          />
+          <fieldset className="space-y-1.5 sm:col-span-2" data-field="assignee">
+            <legend className="block pl-1 text-[12px] font-semibold text-[var(--tm-ink-soft)]">
+              {assignees.length > 1 ? 'Assignees (pick one or more)' : 'Assignee'}
+            </legend>
+            {assignees.length === 0 ? (
+              <p className="text-[13px] text-[var(--tm-ink-muted)]">Pick a subfolder first</p>
+            ) : (
+              <ul className="grid max-h-48 gap-1 overflow-y-auto rounded-[var(--tm-radius-md)] bg-[var(--tm-card-muted)] p-2 sm:grid-cols-2">
+                {assignees.map((a) => (
+                  <li key={a.id}>
+                    <label className="flex cursor-pointer items-center gap-2.5 rounded-[var(--tm-radius-sm)] px-2 py-1.5 hover:bg-[var(--tm-bg-sunken)]">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 accent-[var(--tm-primary)]"
+                        checked={assigneeIds.includes(a.id)}
+                        disabled={assignees.length === 1}
+                        onChange={() => toggleAssignee(a.id)}
+                      />
+                      <Avatar name={a.name} src={a.avatar_url ?? undefined} size="xs" />
+                      <span className="min-w-0 truncate text-[13.5px] font-semibold text-[var(--tm-ink)]">{a.id === me?.id ? `${a.name} (me)` : a.name}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {assigneeIds.length > 1 && <p className="pl-1 text-[12px] text-[var(--tm-ink-muted)]">Each person has their own status, timer and submission. The task is done when everyone is approved.</p>}
+            {f.errors.assignee && <p className="pl-1 text-[12px] font-semibold text-[var(--tm-danger)]">{f.errors.assignee}</p>}
+          </fieldset>
           <Input label="Start date" type="date" value={startDate} max={dueDate || undefined} onChange={(e) => setStartDate(e.target.value)} />
           <Input label="Due date" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
           <Select

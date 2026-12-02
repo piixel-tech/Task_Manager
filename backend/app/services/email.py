@@ -21,7 +21,8 @@ from app.core.config import settings
 from app.integrations import crypto
 from app.integrations.google import client as gclient
 from app.integrations.google.credentials import GoogleCredentials, _env, env_prefix
-from app.models import EmailLog, EmailSender, IntegrationConnection
+from app.models import EmailLog, EmailSender, IntegrationConnection, User
+from app.services.ws_manager import manager
 from app.services.email_template import render
 
 log = logging.getLogger(__name__)
@@ -97,6 +98,18 @@ async def _attempt(entry: EmailLog, html: str, plain: str) -> None:
     raise RuntimeError(f"Gmail answered {resp.status_code}")
 
 
+EVENT = "email:log"
+
+
+async def _announce(entry: EmailLog) -> None:
+    """Tell admins' open Settings > Email screens that a row was added or changed, so the log updates without a refresh."""
+    try:
+        admins = await User.find({"role": "admin", "is_active": True}).to_list()
+        await manager.send_to_users([a.id for a in admins], EVENT, {"id": str(entry.id), "status": entry.status})
+    except Exception:  # noqa: BLE001 - a missed live update must never break sending
+        log.exception("Could not announce the email log change")
+
+
 async def _deliver(entry_id: PydanticObjectId, html: str, plain: str) -> None:
     entry = await EmailLog.get(entry_id)
     if entry is None:
@@ -117,8 +130,10 @@ async def _deliver(entry_id: PydanticObjectId, html: str, plain: str) -> None:
                 entry.status = "failed"
                 break
             await entry.save()
+            await _announce(entry)
             await asyncio.sleep(delays.pop(0))
     await entry.save()
+    await _announce(entry)
     if entry.status == "failed":
         log.warning("email to %s (%s) failed: %s", entry.to, entry.type, entry.error)
 
@@ -133,6 +148,7 @@ async def send_rendered(to: str, type: str, subject: str, html: str, plain: str)
     """Queue a message whose HTML and plain text were already built (the daily summary has its own layout)."""
     entry = EmailLog(to=to, type=type, subject=subject)
     await entry.insert()
+    await _announce(entry)
     task = asyncio.create_task(_deliver(entry.id, html, plain))
     _running.add(task)
     task.add_done_callback(_running.discard)

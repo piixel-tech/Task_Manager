@@ -1,5 +1,5 @@
 import type React from 'react';
-import { Bell, Building2, Gift, HelpCircle, Mail, Keyboard, KeyRound, Palette, PartyPopper, Plug, Settings2, Goal, ShieldCheck, Trash2, User, Users } from 'lucide-react';
+import { Ban, Bell, Building2, Gift, HelpCircle, Mail, Keyboard, KeyRound, Palette, PartyPopper, Plug, Settings2, Goal, ShieldCheck, Trash2, User, Users } from 'lucide-react';
 import type { UserRole } from '../../types';
 
 export interface SettingsItem {
@@ -17,9 +17,11 @@ const TEAM: UserRole[] = ['admin', 'employee'];
 export const ME_ITEMS: SettingsItem[] = [
   { id: 'profile', label: 'My profile', icon: User, roles: EVERYONE },
   { id: 'password', label: 'Change password', icon: KeyRound, roles: EVERYONE },
+  { id: 'security', label: 'Security', icon: ShieldCheck, roles: EVERYONE },
   { id: 'notifications', label: 'Notifications and sound', icon: Bell, roles: EVERYONE },
   { id: 'focus', label: 'Focus mode', icon: Goal, roles: TEAM },
   { id: 'appearance', label: 'Appearance', icon: Palette, roles: EVERYONE },
+  { id: 'blocked', label: 'Blocked', icon: Ban, roles: EVERYONE },
   { id: 'connected-apps', label: 'Connected apps', icon: Plug, roles: TEAM },
   { id: 'shortcuts', label: 'Keyboard shortcuts', icon: Keyboard, roles: TEAM },
   { id: 'help', label: 'Help', icon: HelpCircle, roles: EVERYONE }
@@ -32,8 +34,7 @@ export const ADMIN_ITEMS: SettingsItem[] = [
   { id: 'festival', label: 'Festival theme', icon: PartyPopper, roles: ['admin'] },
   { id: 'festival-greetings', label: 'Festival greetings', icon: Gift, roles: ['admin'] },
   { id: 'email', label: 'Email', icon: Mail, roles: ['admin'] },
-  { id: 'trash', label: 'Trash', icon: Trash2, roles: ['admin'] },
-  { id: 'security', label: 'Security', icon: ShieldCheck, roles: ['admin'] }
+  { id: 'trash', label: 'Trash', icon: Trash2, roles: ['admin'] }
 ];
 
 /** URL prefix of each role's part of the app. */

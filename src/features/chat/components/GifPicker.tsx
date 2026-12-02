@@ -132,7 +132,7 @@ export const GifGrid: React.FC<Props> = ({ kind, onPick, disabled }) => {
                 onClick={() => onPick(g, kind)}
                 className="block aspect-square w-full overflow-hidden rounded-[var(--tm-radius-sm)] bg-[var(--tm-card-muted)] outline-none transition hover:ring-2 hover:ring-[var(--tm-primary)] focus-visible:ring-2 focus-visible:ring-[var(--tm-primary)] disabled:opacity-50"
               >
-                <img src={g.preview_url} alt={g.title || label} loading="lazy" className="h-full w-full object-cover" />
+                <img src={g.preview_url} alt={g.title || label} loading="lazy" decoding="async" className="h-full w-full object-cover" />
               </button>
               <StarButton entry={{ ...g, kind }} label={label} />
             </li>

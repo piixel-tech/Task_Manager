@@ -51,7 +51,7 @@ export const MessageInfoModal: React.FC<{ message: ChatMessage | null; group: Ch
         )}
         <section>
           <h3 className="flex items-center gap-1.5 text-[12.5px] font-extrabold uppercase tracking-wide text-[var(--tm-ink-muted)]">
-            <Ticks status="seen" /> Seen by
+            <Ticks status="seen" /> Read by
           </h3>
           <ul className="divide-y divide-[var(--tm-border)]">
             {seen.length === 0 && <li className="py-2 text-[13px] text-[var(--tm-ink-muted)]">No one yet</li>}

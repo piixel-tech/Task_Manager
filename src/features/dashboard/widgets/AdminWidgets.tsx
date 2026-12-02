@@ -1,38 +1,36 @@
 import { InfoTip } from '../../../components/ui/InfoTip';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import { AlertTriangle, CalendarClock, ClipboardCheck, FolderKanban, ShieldQuestion } from 'lucide-react';
 import { StatCard } from '../../../components/ui/StatCard';
 import { ProgressBar } from '../../../components/ui/ProgressRing';
 import { StaggerItem } from '../../../components/ui/Stagger';
 import { socket } from '../../../services/socket';
+import { useApiQuery } from '../../../hooks/useApiQuery';
 import { dashboardApi, type AdminDashboard } from '../../../services/http/dashboardApi';
 import { formatTimeAgo } from '../../../utils/time';
 import { DashboardCard, RowLink, WidgetEmpty, WidgetSkeleton, timeOf } from './DashboardCard';
 
 /** Bento tiles for the admin home. Renders straight into the page's 12-column grid. */
 export const AdminWidgets: React.FC = () => {
-  const [data, setData] = useState<AdminDashboard | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(() => {
-    dashboardApi
-      .admin()
-      .then((d) => {
-        setData(d);
-        setError(null);
-      })
-      .catch((err) => setError(err instanceof Error ? err.message : 'Could not load the dashboard'));
-  }, []);
+  // The same cached answer the dashboard header uses (one request for both), refreshed when something it shows changes. A burst of events
+  // (every reaction, every notification) is one refresh, not one request each.
+  const q = useApiQuery(['dashboard', 'admin'], () => dashboardApi.admin());
+  const data: AdminDashboard | null = q.data ?? null;
+  const error = data ? null : q.error;
+  const reload = q.reload;
 
   useEffect(() => {
-    load();
-    const offs = ['chat:message_update', 'chat:group'].map((e) => socket.on(e, load));
-    const offNote = socket.on('notification', load);
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const load = () => {
+      if (t) clearTimeout(t);
+      t = setTimeout(() => void reload(), 800);
+    };
+    const offs = ['chat:message_update', 'chat:group', 'notification'].map((e) => socket.on(e, load));
     return () => {
       offs.forEach((off) => off());
-      offNote();
+      if (t) clearTimeout(t);
     };
-  }, [load]);
+  }, [reload]);
 
   const t = data?.tasks;
   const loading = !data;

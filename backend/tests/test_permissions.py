@@ -156,7 +156,8 @@ def test_clients_never_assign():
 @pytest.mark.parametrize(
     "who,approver,expected",
     [
-        (admin, None, True),
+        (admin, None, False),  # an admin who was not picked has no say
+        (admin, admin.id, True),  # ... an admin who was picked does
         (head_a, head_a.id, True),  # picked as approver
         (head_a, head_b.id, False),  # head, but not the one picked
         (head_b, head_b.id, False),  # picked, but head of a different subfolder

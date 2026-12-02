@@ -8,6 +8,7 @@ import { assetApi, type Asset } from '../../../services/http/taskApi';
 import type { Review } from '../../../services/http/reviewApi';
 import { formatDate } from '../../../utils/time';
 import { ReviewActions } from './ReviewActions';
+import { ReworkActions } from './ReworkActions';
 import { DecisionPill } from './ReviewRounds';
 import { plainText } from '../reviewData';
 
@@ -80,7 +81,7 @@ export const ReviewCard: React.FC<{
       </span>
       <span className="text-[12px] text-[var(--tm-ink-muted)]">{ago(r.created_at)}</span>
       <RoundBadge round={r.round} />
-      {r.decision !== 'pending' && <span className="ml-auto"><DecisionPill decision={r.decision} /></span>}
+      {r.decision !== 'pending' && <span className="ml-auto"><DecisionPill decision={r.decision} rework={r.rework} /></span>}
     </header>
 
     <h3 className="mt-3 text-[16px] font-semibold leading-snug text-[var(--tm-ink)]">
@@ -101,7 +102,7 @@ export const ReviewCard: React.FC<{
 
     {r.decision !== 'pending' && (
       <p className="mt-3 text-[12.5px] text-[var(--tm-ink-muted)]">
-        <strong className="text-[var(--tm-ink)]">{r.decided_by?.name ?? 'Someone'}</strong> {r.decision === 'approved' ? 'approved' : 'sent it back'}
+        <strong className="text-[var(--tm-ink)]">{r.decided_by?.name ?? 'Someone'}</strong> {r.decision === 'approved' ? 'approved' : r.rework ? 'sent it back for re-work' : 'sent it back'}
         {r.decided_at && ` · ${formatDate(r.decided_at, 'MMM d, h:mm a')}`}
         {r.comments && <span className="mt-1 block whitespace-pre-wrap text-[var(--tm-ink-soft)]">{plainText(r.comments, r.comments_html)}</span>}
       </p>
@@ -116,9 +117,12 @@ export const ReviewCard: React.FC<{
       {r.can_decide ? (
         <ReviewActions review={r} onDone={onDone} size="sm" variant="card" onOpen={onOpen} />
       ) : (
-        <button type="button" onClick={onOpen} className="h-9 rounded-full px-4 text-[13px] font-semibold text-[var(--tm-ink)] hover:bg-[var(--tm-bg-sunken)]">
-          Open
-        </button>
+        <>
+          <ReworkActions review={r} onDone={onDone} />
+          <button type="button" onClick={onOpen} className="h-9 rounded-full px-4 text-[13px] font-semibold text-[var(--tm-ink)] hover:bg-[var(--tm-bg-sunken)]">
+            Open
+          </button>
+        </>
       )}
     </div>
   </article>

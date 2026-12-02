@@ -1,8 +1,14 @@
 import { differenceInCalendarDays, eachDayOfInterval, format, parseISO } from 'date-fns';
 import type { LeaveDuration, LeaveRequest, LeaveStatus, LeaveType } from '../../services/http/leaveApi';
+import { useWorkspaceStore } from '../../store/useWorkspaceStore';
+import { halfLabel } from '../workspace/halfDay';
 
 export const TYPE_LABEL: Record<LeaveType, string> = { leave: 'Leave', wfh: 'Work from home' };
 export const DURATION_LABEL: Record<LeaveDuration, string> = { full: 'Full day', first_half: 'First half', second_half: 'Second half' };
+
+/** "First half (10:00 AM – 1:30 PM)": the half with its times from Settings > Workspace. */
+export const durationText = (d: LeaveDuration): string =>
+  d === 'full' ? DURATION_LABEL.full : halfLabel(d === 'first_half' ? 'first' : 'second', useWorkspaceStore.getState().workspace);
 export const STATUS_LABEL: Record<LeaveStatus, string> = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected', cancelled: 'Cancelled' };
 
 export const iso = (d: Date): string => format(d, 'yyyy-MM-dd');
@@ -11,7 +17,7 @@ const nice = (day: string) => format(parseISO(day), 'd MMM');
 
 /** "20 Nov", "20 Nov · First half" or "20 Nov – 22 Nov". */
 export function datesText(r: Pick<LeaveRequest, 'start_date' | 'end_date' | 'duration'>): string {
-  if (r.start_date === r.end_date) return nice(r.start_date) + (r.duration === 'full' ? '' : ` · ${DURATION_LABEL[r.duration]}`);
+  if (r.start_date === r.end_date) return nice(r.start_date) + (r.duration === 'full' ? '' : ` · ${durationText(r.duration)}`);
   return `${nice(r.start_date)} – ${nice(r.end_date)}`;
 }
 

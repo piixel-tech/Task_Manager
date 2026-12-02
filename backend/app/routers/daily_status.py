@@ -14,6 +14,7 @@ from app.models.leave_request import LeaveRequest
 from app.models.project import Subfolder
 from app.schemas.calendar import AuditRow, MyToday, PresentSlot, Restriction, StatusEditBody, StatusEditOut, StatusOut, StatusSet, TodayRow, slot_minutes
 from app.services import attendance as att
+from app.services import halves
 from app.services.attendance_summary import MonthSummary, month_summary, render_month_pdf
 from app.services.notify import notify
 from app.services.storage import Storage, get_storage
@@ -42,8 +43,6 @@ async def _staff_ids() -> list[PydanticObjectId]:
     return [u.id for u in staff]
 
 
-# After this local hour, a half day set without saying which half is the second one (they joined after lunch).
-AFTER_LUNCH_HOUR = 13
 STATUS_WORD = {"present": "Present", "wfh": "Work from home", "half_day": "Half day", "leave": "On leave", "absent": "Absent"}
 
 
@@ -68,7 +67,7 @@ async def status_outs(records: list[DailyStatus], viewer: User) -> list[StatusOu
         out.append(
             StatusOut(
                 user_id=r.user_id, date=r.date, status=r.status, set_at=r.set_at, login_at=_login_of(r), half=r.half,
-                late_minutes=att.late_by(r.status, _login_of(r), start),
+                late_minutes=att.late_by(r.status, _login_of(r), start) if viewer.role == "admin" else None,  # admins only
                 present_from=r.present_from, present_to=r.present_to, present_minutes=r.present_minutes,
                 edited=last is not None, edited_by_name=name(last.by) if last else None, edited_at=last.at if last else None,
                 edit_note=last.note if last else None,
@@ -192,7 +191,7 @@ async def set_today(body: StatusSet, user: User = Depends(get_current_user)) -> 
             raise HTTPException(status.HTTP_409_CONFLICT, LOCKED_MESSAGE)
     half = None
     if body.status == "half_day":
-        half = body.half or ("second" if now.astimezone(tz()).hour >= AFTER_LUNCH_HOUR else "first")
+        half = body.half or halves.default_half(now, await Workspace.find_one())
         if half == "second" and record.status != "half_day":
             record.first_set_at = now  # they joined after lunch: this is their login
     if body.status not in ("wfh", "half_day"):
@@ -274,10 +273,11 @@ async def edit_day(user_id: PydanticObjectId, day: str, body: StatusEditBody, ad
     elif when == today_local().isoformat():  # a new day with no time given: now for today, the opening hour for an earlier day
         new_login = now
     else:
-        new_login = datetime.combine(date.fromisoformat(when), time(settings.WORK_START_HOUR), tzinfo=tz()).astimezone(timezone.utc)
+        opening = await att.work_start()  # Settings > Workspace, never a fixed hour
+        new_login = datetime.combine(date.fromisoformat(when), time(int(opening[:2]), int(opening[3:5])), tzinfo=tz()).astimezone(timezone.utc)
     half = None
     if body.status == "half_day":
-        half = body.half or (None if created else record.half) or ("second" if new_login.astimezone(tz()).hour >= AFTER_LUNCH_HOUR else "first")
+        half = body.half or (None if created else record.half) or halves.default_half(new_login, await Workspace.find_one())
 
     entry = StatusEdit(
         by=admin.id, at=now, from_status=None if created else record.status, to_status=body.status,
@@ -371,7 +371,7 @@ async def overview(
             status=by_user[u.id].status if u.id in by_user else None,
             set_at=by_user[u.id].set_at if u.id in by_user else None,
             login_at=_login_of(by_user[u.id]) if u.id in by_user else None,
-            late_minutes=att.late_by(by_user[u.id].status, _login_of(by_user[u.id]), start) if u.id in by_user else None,
+            late_minutes=att.late_by(by_user[u.id].status, _login_of(by_user[u.id]), start) if u.id in by_user and user.role == "admin" else None,  # admins only
             note=note(u),
             half=by_user[u.id].half if u.id in by_user else None,
             present_from=by_user[u.id].present_from if u.id in by_user else None,

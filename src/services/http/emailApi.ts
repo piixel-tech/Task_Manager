@@ -15,6 +15,21 @@ export interface EmailStatus {
   keys?: { name: string; role: string; state: 'ok' | 'missing' | 'invalid'; fingerprint: string | null }[];
 }
 
+export interface EmailLogQuery {
+  q?: string;
+  status?: '' | 'queued' | 'sent' | 'failed';
+  type?: string;
+  limit?: number;
+  skip?: number;
+}
+
+export interface EmailLogPage {
+  items: EmailLogRow[];
+  /** Matching the filters. */
+  total: number;
+  types: string[];
+}
+
 export interface EmailLogRow {
   id: string;
   to: string;
@@ -43,5 +58,5 @@ export const emailApi = {
     await call(() => api.delete('/email'), 'Could not disconnect the mailbox');
   },
   sendTest: () => call<EmailLogRow>(() => api.post('/email/test'), 'Could not send the test email'),
-  log: () => call<{ items: EmailLogRow[]; total: number }>(() => api.get('/email/log', { params: { limit: 50 } }), 'Could not load the email log')
+  log: (query: EmailLogQuery = {}) => call<EmailLogPage>(() => api.get('/email/log', { params: query }), 'Could not load the email log')
 };
