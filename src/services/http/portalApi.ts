@@ -3,6 +3,7 @@ import type { UserBrief } from './projectApi';
 import type { ApprovalItem } from './chatApi';
 import type { Deliverables } from './deliverableApi';
 import type { Requirement } from './requirementApi';
+import type { ActivityEntry, ActivityInput, ActivityList } from './activityApi';
 
 export interface Ref {
   id: string;
@@ -35,6 +36,22 @@ export interface PortalDeliverables {
   deliverables: Deliverables;
 }
 
+/** One dated thing on the client's calendar. */
+export interface CalendarEvent {
+  kind: 'task' | 'deliverable' | 'approval' | 'meeting';
+  id: string;
+  title: string;
+  /** YYYY-MM-DD */
+  date: string;
+  start: string | null;
+  end: string | null;
+  subfolder: Ref | null;
+  done: boolean;
+  meet_url: string;
+  /** Deliverables: the tracker month they are in. */
+  month: string | null;
+}
+
 export interface Slot {
   start: string;
   end: string;
@@ -59,9 +76,20 @@ async function call<T>(fn: () => Promise<{ data: T }>, fallback: string): Promis
 
 export const portalApi = {
   projects: () => call<PortalProject[]>(() => api.get('/portal/projects'), 'Could not load your projects'),
+  /** The client's own mid-way changes for a subfolder (with the team's replies). */
+  changes: (subfolderId: string) => call<ActivityList>(() => api.get(`/portal/subfolders/${subfolderId}/changes`), 'Could not load the mid-way changes'),
+  postChange: (subfolderId: string, input: ActivityInput) =>
+    call<ActivityEntry>(() => api.post(`/portal/subfolders/${subfolderId}/changes`, input), 'Could not post that'),
   summary: () => call<PortalSummary>(() => api.get('/portal/summary'), 'Could not load your summary'),
-  deliverables: (month: string) =>
-    call<PortalDeliverables[]>(() => api.get('/portal/deliverables', { params: { month } }), 'Could not load the deliverables'),
+  deliverables: (month: string, since?: string) =>
+    call<PortalDeliverables[]>(() => api.get('/portal/deliverables', { params: { month, since } }), 'Could not load the deliverables'),
+  /** Records this visit and says when the one before was (null: never). */
+  deliverablesSeen: () => call<{ previous: string | null }>(() => api.post('/portal/deliverables/seen'), 'Could not load the deliverables'),
+  calendar: (projectId: string, from: string, to: string, subfolderId?: string) =>
+    call<CalendarEvent[]>(
+      () => api.get(`/portal/projects/${projectId}/calendar`, { params: { from, to, subfolder_id: subfolderId } }),
+      'Could not load the calendar'
+    ),
   availability: (hostUserId: string, date: string, minutes: number) =>
     call<Availability>(
       () => api.get('/bookings/availability', { params: { host_user_id: hostUserId, date, minutes } }),

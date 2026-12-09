@@ -8,6 +8,7 @@ import { PillTabs } from '../../../components/ui/PillTabs';
 import { Stagger, StaggerItem } from '../../../components/ui/Stagger';
 import { useAuthStore } from '../../../store/authStore';
 import { activityApi, type ActivityInput } from '../../../services/http/activityApi';
+import { portalApi } from '../../../services/http/portalApi';
 import { threads, useActivity, useProjectPeople } from '../useActivity';
 import { Entry } from './Entry';
 import { InfoTip } from '../../../components/ui/InfoTip';
@@ -18,16 +19,19 @@ interface Props {
   projectId: string;
   /** Tell the page how many are still open (for the tab badge). */
   onCount?: (open: number) => void;
+  /** A client's view: their own requests only, through the portal; they post but cannot reply or react. */
+  client?: boolean;
 }
 
 /** Mid-way changes for a whole subfolder, for things that are not tied to one task. */
-export const ChangesBox: React.FC<Props> = ({ subfolderId, projectId, onCount }) => {
+export const ChangesBox: React.FC<Props> = ({ subfolderId, projectId, onCount, client }) => {
   const me = useAuthStore((s) => s.user)!;
   const [params] = useSearchParams();
   const wanted = params.get('entry');
-  const load = useCallback(() => activityApi.subfolder(subfolderId), [subfolderId]);
+  const load = useCallback(() => (client ? portalApi.changes(subfolderId) : activityApi.subfolder(subfolderId)), [subfolderId, client]);
   const { list, error, reload, update } = useActivity(load, `/subfolders/${subfolderId}`);
-  const people = useProjectPeople(projectId).filter((p) => p.id !== me.id);
+  const teamPeople = useProjectPeople(client ? undefined : projectId).filter((p) => p.id !== me.id);
+  const people = client ? [] : teamPeople;
   const [showResolved, setShowResolved] = useState(true);
 
   useEffect(() => {
@@ -41,7 +45,7 @@ export const ChangesBox: React.FC<Props> = ({ subfolderId, projectId, onCount })
   }, [wanted, list]);
 
   const post = async (input: ActivityInput) => {
-    await activityApi.postSubfolder(subfolderId, input);
+    await (client ? portalApi.postChange(subfolderId, input) : activityApi.postSubfolder(subfolderId, input));
     reload();
   };
 
@@ -108,6 +112,7 @@ export const ChangesBox: React.FC<Props> = ({ subfolderId, projectId, onCount })
                 onReply={post}
                 icon={<MessageSquareDiff className="h-[18px] w-[18px]" />}
                 personTo="calendar"
+                limited={client}
               />
             </StaggerItem>
           ))}

@@ -27,6 +27,8 @@ interface Props {
   onReply: (input: ActivityInput) => Promise<void>;
   /** Show a round icon tile on the left (used where entries are listed as cards). */
   icon?: React.ReactNode;
+  /** A client only reads and posts: no reactions and no replies. */
+  limited?: boolean;
   /** Where a person's name and avatar lead: their profile (default) or their calendar (the subfolder's Changes). */
   personTo?: 'profile' | 'calendar';
 }
@@ -34,7 +36,7 @@ interface Props {
 const noun = (e: ActivityEntry) => (e.kind === 'change_request' ? 'mid-way change' : 'comment');
 
 /** One mid-way change or comment: text, files, reactions, replies, and the Resolved tick. */
-export const Entry: React.FC<Props> = ({ entry: e, replies, meId, people, highlight, onUpdated, onReload, onReply, icon, personTo }) => {
+export const Entry: React.FC<Props> = ({ entry: e, replies, meId, people, highlight, onUpdated, onReload, onReply, icon, personTo, limited }) => {
   const confirm = useConfirm();
   const [replying, setReplying] = useState(false);
   const [picker, setPicker] = useState(false);
@@ -124,7 +126,7 @@ export const Entry: React.FC<Props> = ({ entry: e, replies, meId, people, highli
             {r.user_ids.length > 1 && <span className="tabular-nums">{r.user_ids.length}</span>}
           </button>
         ))}
-        <span className="relative">
+        {!limited && <span className="relative">
           <IconButton label="Add a reaction" onClick={() => setPicker((p) => !p)}>
             <SmilePlus className="h-4 w-4" />
           </IconButton>
@@ -140,10 +142,12 @@ export const Entry: React.FC<Props> = ({ entry: e, replies, meId, people, highli
               </div>
             </>
           )}
-        </span>
-        <IconButton label="Reply" onClick={() => setReplying((r) => !r)}>
-          <MessageSquareReply className="h-4 w-4" />
-        </IconButton>
+        </span>}
+        {!limited && (
+          <IconButton label="Reply" onClick={() => setReplying((r) => !r)}>
+            <MessageSquareReply className="h-4 w-4" />
+          </IconButton>
+        )}
         {e.can_delete && (
           <IconButton label="Delete" onClick={remove}>
             <Trash2 className="h-4 w-4 text-[var(--tm-danger)]" />

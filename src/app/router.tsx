@@ -1,11 +1,12 @@
 import React from 'react';
-import { createBrowserRouter, Navigate } from 'react-router-dom';
+import { createBrowserRouter, Navigate, type RouteObject } from 'react-router-dom';
 import { AuthGuard } from './AuthGuard';
 import { AdminGuard } from './AdminGuard';
 import { AdminLayout } from '../components/layout/AdminLayout';
 import { EmployeeLayout } from '../components/layout/EmployeeLayout';
 import { ClientLayout } from '../components/layout/ClientLayout';
 
+import { RouteError } from '../components/ui/RouteError';
 import { LoginPage } from '../features/auth/pages/LoginPage';
 
 
@@ -16,6 +17,7 @@ import { useAuthStore } from '../store/authStore';
 import { PageSkeleton } from '../components/ui/Skeleton';
 import { lazyPage, pages, type PageName } from './pages';
 import { homeForRole } from './roleHome';
+import { DeliverablesRedirect, RequirementsRedirect } from '../features/client/ClientRedirects';
 
 /** A standalone page (no layout around it) loaded on demand. */
 const lazyElement = (name: PageName) => {
@@ -38,7 +40,10 @@ const RootRedirect: React.FC = () => {
   return <Navigate to={homeForRole(user.role)} replace />;
 };
 
-export const router = createBrowserRouter([
+/** A broken page keeps its layout around it: the error card takes only the page's place. */
+const guarded = (children: RouteObject[]): RouteObject[] => [{ errorElement: <RouteError />, children }];
+
+const routes: RouteObject[] = [
   {
     path: '/',
     element: <RootRedirect />
@@ -62,6 +67,10 @@ export const router = createBrowserRouter([
   {
     path: '/join/:code',
     element: lazyElement('ClientJoinPage')
+  },
+  {
+    path: '/client-invite/:token',
+    element: lazyElement('ClientInvitePage')
   },
   {
     path: '/change-password',
@@ -89,12 +98,13 @@ export const router = createBrowserRouter([
         </AdminGuard>
       </AuthGuard>
     ),
-    children: [
+    children: guarded([
       { path: 'dashboard', lazy: lazyPage('AdminDashboardPage') },
       { path: 'liveboard', element: <Navigate to="/admin/dashboard" replace /> },
       { path: 'attendance', element: <Navigate to="/admin/dashboard" replace /> },
       { path: 'workload', element: <Navigate to="/admin/dashboard" replace /> },
       { path: 'users', lazy: lazyPage('AdminUsersPage') },
+      { path: 'clients', lazy: lazyPage('AdminClientsPage') },
       { path: 'reports', lazy: lazyPage('MonthlyReportPage') },
       { path: 'projects', lazy: lazyPage('ProjectsPage') },
       { path: 'projects/:id', lazy: lazyPage('ProjectDetailPage') },
@@ -116,7 +126,7 @@ export const router = createBrowserRouter([
       { path: 'people/:userId', lazy: lazyPage('PersonProfilePage') },
       { path: 'gamification', element: <Navigate to="/admin/dashboard" replace /> },
       { path: '*', element: <Navigate to="/admin/dashboard" replace /> }
-    ]
+    ])
   },
   {
     path: '/app',
@@ -126,7 +136,7 @@ export const router = createBrowserRouter([
         <EmployeeLayout />
       </AuthGuard>
     ),
-    children: [
+    children: guarded([
       { path: 'dashboard', lazy: lazyPage('DashboardPage') },
       { path: 'attendance', element: <Navigate to="/app/dashboard" replace /> },
       { path: 'reports', lazy: lazyPage('MonthlyReportPage') },
@@ -150,7 +160,7 @@ export const router = createBrowserRouter([
       { path: 'people/:userId', lazy: lazyPage('PersonProfilePage') },
       { path: 'gamification', element: <Navigate to="/app/dashboard" replace /> },
       { path: '*', element: <Navigate to="/app/dashboard" replace /> }
-    ]
+    ])
   },
   {
     path: '/client',
@@ -160,23 +170,37 @@ export const router = createBrowserRouter([
         <ClientLayout />
       </AuthGuard>
     ),
-    children: [
+    children: guarded([
       { path: 'portal', lazy: lazyPage('PortalEntry') },
       { path: 'home', lazy: lazyPage('ClientHomePage') },
       { path: 'chats', lazy: lazyPage('ClientChatsPage') },
       { path: 'approvals', lazy: lazyPage('ClientApprovalsPage') },
-      { path: 'deliverables', lazy: lazyPage('ClientDeliverablesPage') },
-      { path: 'requirements', lazy: lazyPage('ClientRequirementsPage') },
+      { path: 'deliverables', element: <DeliverablesRedirect /> },
+      { path: 'requirements', element: <RequirementsRedirect /> },
       { path: 'meetings', lazy: lazyPage('ClientMeetingsPage') },
+      { path: 'work', lazy: lazyPage('ClientWorkPage') },
+      { path: 'work/:id', lazy: lazyPage('ClientTaskPage') },
+      { path: 'calendar', lazy: lazyPage('ClientCalendarPage') },
+      { path: 'projects', lazy: lazyPage('ClientProjectsPage') },
+      { path: 'projects/:projectId', lazy: lazyPage('ClientSubfoldersPage') },
+      { path: 'projects/:projectId/subfolders/:id', lazy: lazyPage('ClientSubfolderPage') },
+      // Older links (notifications, bookmarks) still open the same pages.
+      { path: 'subfolders', lazy: lazyPage('ClientSubfoldersPage') },
+      { path: 'subfolders/:id', lazy: lazyPage('ClientSubfolderPage') },
       { path: 'settings', lazy: lazyPage('SettingsPage') },
+      { path: 'activity', lazy: lazyPage('ActivityPage') },
+      { path: 'inbox', element: <Navigate to="../activity" replace /> },
       { path: 'settings/:section', lazy: lazyPage('SettingsPage') },
       { path: 'people/:userId', lazy: lazyPage('PersonProfilePage') },
       { path: '*', element: <Navigate to="/client/home" replace /> }
-    ]
+    ])
   },
   {
     path: '*',
     element: <Navigate to="/" replace />
   }
-]);
+];
+
+// The last line of defence: a failure anywhere (a layout, an overlay, a guard) shows the app's own error card.
+export const router = createBrowserRouter([{ errorElement: <RouteError fullScreen />, children: routes }]);
 

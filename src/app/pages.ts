@@ -11,6 +11,7 @@ export const pages = {
   LeavePage: () => import('../features/auth/pages/LeavePage'),
   AdminDashboardPage: () => import('../features/admin/pages/AdminDashboardPage'),
   AdminUsersPage: () => import('../features/admin/pages/AdminUsersPage'),
+  AdminClientsPage: () => import('../features/admin/pages/AdminClientsPage'),
   MonthlyReportPage: () => import('../features/reports/pages/MonthlyReportPage'),
   SettingsPage: () => import('../features/settings/SettingsPage'),
   PersonProfilePage: () => import('../features/people/PersonProfilePage'),
@@ -34,9 +35,14 @@ export const pages = {
   ClientChatsPage: () => import('../features/client/pages/ClientChatsPage'),
   PortalEntry: () => import('../features/client/pages/ClientChatsPage'),
   ClientApprovalsPage: () => import('../features/client/pages/ClientApprovalsPage'),
-  ClientDeliverablesPage: () => import('../features/client/pages/ClientDeliverablesPage'),
-  ClientRequirementsPage: () => import('../features/client/pages/ClientRequirementsPage'),
-  ClientMeetingsPage: () => import('../features/client/pages/ClientMeetingsPage')
+  ClientMeetingsPage: () => import('../features/client/pages/ClientMeetingsPage'),
+  ClientInvitePage: () => import('../features/client/pages/ClientInvitePage'),
+  ClientWorkPage: () => import('../features/client/pages/ClientWorkPage'),
+  ClientTaskPage: () => import('../features/client/pages/ClientTaskPage'),
+  ClientCalendarPage: () => import('../features/client/pages/ClientCalendarPage'),
+  ClientProjectsPage: () => import('../features/client/pages/ClientProjectsPage'),
+  ClientSubfoldersPage: () => import('../features/client/pages/ClientSubfoldersPage'),
+  ClientSubfolderPage: () => import('../features/client/pages/ClientSubfolderPage')
 } as const;
 
 export type PageName = keyof typeof pages;
@@ -65,7 +71,8 @@ export const pageForSegment: Record<string, PageName> = {
   home: 'ClientHomePage',
   chats: 'ClientChatsPage',
   approvals: 'ClientApprovalsPage',
-  deliverables: 'ClientDeliverablesPage',
-  requirements: 'ClientRequirementsPage',
-  meetings: 'ClientMeetingsPage'
+  meetings: 'ClientMeetingsPage',
+  clients: 'AdminClientsPage',
+  work: 'ClientWorkPage',
+  subfolders: 'ClientSubfoldersPage'
 };

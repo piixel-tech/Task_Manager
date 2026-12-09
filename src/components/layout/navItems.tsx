@@ -6,14 +6,14 @@ import {
   PlaneTakeoff,
   CheckSquare,
   ClipboardCheck,
-  ClipboardList,
   FileText,
+  FolderTree,
+  Handshake,
   Home,
   Activity,
-  Layers,
   LayoutDashboard,
   Megaphone,
-  MessagesSquare,
+  MessageCircleMore,
   Settings,
   ShieldQuestion,
   TableProperties,
@@ -36,6 +36,8 @@ export interface NavItem {
 export interface NavModel {
   main: NavItem[];
   more: NavItem[];
+  /** The rail keeps `main` in exactly this order and always holds `more` under "More" (the client's rail). */
+  ordered?: boolean;
 }
 
 type Render = (nav: NavModel) => React.ReactNode;
@@ -43,18 +45,25 @@ type Render = (nav: NavModel) => React.ReactNode;
 /** The client's places. Its own component so approvals only load for clients. */
 const ClientSource: React.FC<{ children: Render }> = ({ children }) => {
   const counts = useNavCounts();
+  const unreadNotifications = useNotificationStore((s) => s.unreadCount);
   const { items: pending } = usePendingApprovals();
   return (
     <>
       {children({
         main: [
-          { label: 'Home', icon: Home, path: '/client/home' },
-          { label: 'Chats', icon: MessagesSquare, path: '/client/chats', count: counts.unreadChats },
+          { label: 'Overview', icon: Home, path: '/client/home' },
           { label: 'Approvals', icon: ShieldQuestion, path: '/client/approvals', count: pending.length },
-          { label: 'Deliverables', icon: Layers, path: '/client/deliverables' },
-          { label: 'Requirements', icon: ClipboardList, path: '/client/requirements' }
+          { label: 'Chats', icon: MessageCircleMore, path: '/client/chats', count: counts.unreadChats },
+          { label: 'Work', icon: CheckSquare, path: '/client/work' },
+          { label: 'Calendar', icon: Calendar, path: '/client/calendar' },
+          { label: 'Subfolders', icon: FolderTree, path: '/client/projects' },
+          { label: 'Settings', icon: Settings, path: '/client/settings/profile' }
         ],
-        more: [{ label: 'Book a meeting', icon: CalendarClock, path: '/client/meetings' }]
+        more: [
+          { label: 'Inbox', icon: Activity, path: '/client/activity', count: unreadNotifications },
+          { label: 'Book a meeting', icon: CalendarClock, path: '/client/meetings' }
+        ],
+        ordered: true
       })}
     </>
   );
@@ -73,7 +82,7 @@ const TeamSource: React.FC<{ children: Render }> = ({ children }) => {
     { label: 'Home', icon: LayoutDashboard, path: `${prefix}/dashboard` },
     { label: 'Projects', icon: Briefcase, path: `${prefix}/projects` },
     { label: isAdmin ? 'Task Hub' : 'My Tasks', icon: CheckSquare, path: `${prefix}/tasks`, count: counts.tasksUnseen },
-    { label: 'Chats', icon: MessagesSquare, path: `${prefix}/chat`, count: counts.unreadChats },
+    { label: 'Chats', icon: MessageCircleMore, path: `${prefix}/chat`, count: counts.unreadChats },
     { label: 'Office board', icon: Megaphone, path: `${prefix}/office`, count: counts.officeUnseen }
   ];
 
@@ -89,6 +98,7 @@ const TeamSource: React.FC<{ children: Render }> = ({ children }) => {
     ...(isAdmin
       ? [
           { label: 'Team Members', icon: Users, path: `${prefix}/users` },
+          { label: 'Clients', icon: Handshake, path: `${prefix}/clients` },
           { label: 'Settings', icon: Settings, path: `${prefix}/settings` }
         ]
       : [
