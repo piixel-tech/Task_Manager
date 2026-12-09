@@ -35,7 +35,6 @@ export const pages = {
   ClientChatsPage: () => import('../features/client/pages/ClientChatsPage'),
   PortalEntry: () => import('../features/client/pages/ClientChatsPage'),
   ClientApprovalsPage: () => import('../features/client/pages/ClientApprovalsPage'),
-  ClientMeetingsPage: () => import('../features/client/pages/ClientMeetingsPage'),
   ClientInvitePage: () => import('../features/client/pages/ClientInvitePage'),
   ClientWorkPage: () => import('../features/client/pages/ClientWorkPage'),
   ClientTaskPage: () => import('../features/client/pages/ClientTaskPage'),
@@ -71,7 +70,6 @@ export const pageForSegment: Record<string, PageName> = {
   home: 'ClientHomePage',
   chats: 'ClientChatsPage',
   approvals: 'ClientApprovalsPage',
-  meetings: 'ClientMeetingsPage',
   clients: 'AdminClientsPage',
   work: 'ClientWorkPage',
   subfolders: 'ClientSubfoldersPage'

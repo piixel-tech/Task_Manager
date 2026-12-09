@@ -28,12 +28,15 @@ export interface CommandPaletteProps {
 
 /** Clients search only the portal pages they can open. */
 const CLIENT_PAGES: Result[] = [
-  { id: 'home', label: 'Home', path: '/client/home' },
-  { id: 'chats', label: 'Chats', path: '/client/chats' },
+  { id: 'home', label: 'Overview', path: '/client/home' },
   { id: 'approvals', label: 'Approvals', path: '/client/approvals' },
-  { id: 'deliverables', label: 'Deliverables', path: '/client/deliverables' },
+  { id: 'chats', label: 'Chats', path: '/client/chats' },
   { id: 'requirements', label: 'Requirements', path: '/client/requirements' },
-  { id: 'meetings', label: 'Book a meeting', path: '/client/meetings' },
+  { id: 'deliverables', label: 'Deliverables', path: '/client/deliverables' },
+  { id: 'work', label: 'Work', path: '/client/work' },
+  { id: 'calendar', label: 'Calendar', path: '/client/calendar' },
+  { id: 'subfolders', label: 'Subfolders', path: '/client/subfolders' },
+  { id: 'meetings', label: 'Book a meeting', path: '/client/calendar' },
   { id: 'settings', label: 'Settings', path: '/client/settings' }
 ].map(({ id, label, path }) => ({ id, kind: 'page' as const, title: label, path, haystack: '' }));
 
@@ -61,6 +64,7 @@ const teamPages = (prefix: string, isAdmin: boolean): Result[] =>
     { id: 'reviews', label: 'Reviews', path: `${prefix}/reviews`, words: 'review approve approval submissions to review' },
     { id: 'reports', label: 'Monthly Report', path: `${prefix}/reports`, words: 'report attendance login pdf month' },
     ...(isAdmin ? [{ id: 'users', label: 'Team Members', path: `${prefix}/users`, words: 'people employees users team staff' }] : []),
+    ...(isAdmin ? [{ id: 'clients', label: 'Clients', path: `${prefix}/clients`, words: 'client customers invite access' }] : []),
     { id: 'settings', label: 'Settings', path: isAdmin ? `${prefix}/settings` : `${prefix}/settings/profile`, words: 'profile account appearance theme notifications password preferences' }
   ].map<Result>(({ id, label, path, words }) => ({ id, kind: 'page', title: label, path, haystack: words }));
 

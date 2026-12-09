@@ -53,7 +53,7 @@ describe('a person\'s profile view', () => {
     expect(screen.getByRole('link', { name: /open calendar/i }).getAttribute('href')).toBe('/app/calendar/u7#book');
     cleanup();
     await viewAs('client');
-    expect(screen.getByRole('link', { name: /book a meeting/i }).getAttribute('href')).toBe('/client/meetings');
+    expect(screen.getByRole('link', { name: /book a meeting/i }).getAttribute('href')).toBe('/client/calendar?people=u7');
   });
 
   it('a client profile has no status or calendar', async () => {

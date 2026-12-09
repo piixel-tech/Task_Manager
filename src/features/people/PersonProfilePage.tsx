@@ -63,7 +63,7 @@ export const PersonProfilePage: React.FC = () => {
   const status = statusMeta(person.status);
   const isTeam = person.role !== 'client';
   // Staff open the person's calendar; a client's only calendar is booking time with their team.
-  const calendarTo = me?.role === 'client' ? '/client/meetings' : `${base}/calendar/${person.id}`;
+  const calendarTo = me?.role === 'client' ? `/client/calendar?people=${person.id}` : `${base}/calendar/${person.id}`;
 
   return (
     <FadeIn>

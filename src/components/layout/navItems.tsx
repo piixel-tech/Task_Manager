@@ -2,7 +2,6 @@ import React from 'react';
 import {
   Briefcase,
   Calendar,
-  CalendarClock,
   PlaneTakeoff,
   CheckSquare,
   ClipboardCheck,
@@ -59,10 +58,7 @@ const ClientSource: React.FC<{ children: Render }> = ({ children }) => {
           { label: 'Subfolders', icon: FolderTree, path: '/client/projects' },
           { label: 'Settings', icon: Settings, path: '/client/settings/profile' }
         ],
-        more: [
-          { label: 'Inbox', icon: Activity, path: '/client/activity', count: unreadNotifications },
-          { label: 'Book a meeting', icon: CalendarClock, path: '/client/meetings' }
-        ],
+        more: [{ label: 'Inbox', icon: Activity, path: '/client/activity', count: unreadNotifications }],
         ordered: true
       })}
     </>

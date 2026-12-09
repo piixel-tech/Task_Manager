@@ -45,7 +45,7 @@ const rail = () => {
 };
 
 describe('the client rail', () => {
-  it('lists the places in order, with Book a meeting under More', () => {
+  it('lists the places in order, with Inbox under More', () => {
     rail();
     expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(
       ['home', 'approvals', 'chats', 'work', 'calendar', 'projects', 'settings/profile'].map((p) => `/client/${p}`)

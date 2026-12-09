@@ -165,7 +165,7 @@ export const ARTICLES: HelpArticle[] = [
     for: TEAM,
     q: 'How do I ask for changes while work is in progress?',
     steps: [
-      'Open the task and use the Mid-way changes tab in its Activity panel.',
+      'For one task, write it in the Comments on the task. For a whole subfolder, open its Mid-way changes tab.',
       'Write what should change and post it. The assignee and the heads are told.',
       'Whoever acts on it ticks it as resolved.'
     ],
@@ -363,9 +363,9 @@ export const ARTICLES: HelpArticle[] = [
     category: 'start',
     for: ['client'],
     q: 'How do I book a meeting with the team?',
-    steps: ['Open Book a meeting under More.', 'Pick a team member on your project, a day and a free slot.', 'Confirm. The booking is on both calendars, with a Meet link when the host has Google connected.'],
-    note: 'Clients cannot invite extra guests.',
-    goTo: at('/meetings', 'Open Book a meeting'),
+    steps: ['Open Calendar, or press Book a meeting next to a team member.', 'Pick one or more people from your project, a day and a free slot.', 'Confirm. The booking is on both calendars, with a Meet link when the host has Google connected.'],
+    note: 'You can add team members of your project. Each is told and can accept, decline or suggest another time.',
+    goTo: at('/calendar', 'Open the Calendar'),
     related: ['cl-chat']
   }
 ];

@@ -1,221 +1,300 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, CalendarClock, ClipboardList, Layers, LayoutDashboard, MessageSquare, PartyPopper, ShieldQuestion } from 'lucide-react';
-import { Card, CardContent } from '../../../components/ui/Card';
-import { Stagger } from '../../../components/ui/Stagger';
-import { DashboardCard, RowLink, WidgetEmpty, WidgetSkeleton, dayOf, timeOf } from '../../dashboard/widgets/DashboardCard';
-import { dashboardApi } from '../../../services/http/dashboardApi';
-import type { Booking } from '../../../services/http/calendarApi';
+import {
+  Activity,
+  CalendarClock,
+  CheckCircle2,
+  ClipboardList,
+  FileCheck2,
+  Hourglass,
+  LayoutDashboard,
+  Loader,
+  MessageSquare,
+  PartyPopper,
+  PieChart,
+  ShieldQuestion,
+  Users,
+  Video
+} from 'lucide-react';
+import { Avatar } from '../../../components/ui/Avatar';
 import { Button } from '../../../components/ui/Button';
 import { PageHeader } from '../../../components/ui/PageHeader';
-import { ProgressBar, ProgressRing } from '../../../components/ui/ProgressRing';
-import { StatCard } from '../../../components/ui/StatCard';
-import { HeroCard, HeroStat } from '../../../components/ui/HeroCard';
-import { dailyCounts } from '../../../utils/trend';
-import { CountUp } from '../../../components/ui/CountUp';
+import { ProgressBar } from '../../../components/ui/ProgressRing';
 import { SkeletonGrid } from '../../../components/ui/Skeleton';
+import { Stagger } from '../../../components/ui/Stagger';
+import { StatCard } from '../../../components/ui/StatCard';
+import { clientWorkApi, type ClientEvent, type ClientOverview, type ComingUp } from '../../../services/http/clientWorkApi';
+import type { PortalProject } from '../../../services/http/portalApi';
 import { useAuthStore } from '../../../store/authStore';
+import { useSelectedClientProject } from '../../../store/useClientProjectStore';
 import { useChatStore } from '../../../store/useChatStore';
-import { socket } from '../../../services/socket';
+import { DashboardCard, RowLink, WidgetEmpty, dayOf, timeOf } from '../../dashboard/widgets/DashboardCard';
+import { BookWith } from '../components/BookWith';
+import { GreetingTitle } from '../../dashboard/greeting/DashboardGreeting';
 import { UpcomingHolidays } from '../../workspace/UpcomingHolidays';
-import { portalApi, type PortalSummary } from '../../../services/http/portalApi';
+import { DeliveredList } from '../components/DeliveredList';
+import { ProjectGate } from '../components/ProjectGate';
+import { SubfolderChips } from '../components/SubfolderChips';
+import { shortDate, shortDay } from '../format';
+import { useClientData } from '../useClientData';
 
-const monthName = (ym: string) => new Date(`${ym}-01T00:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const EVENT_TEXT: Record<ClientEvent['kind'], string> = {
+  task_added: 'New task',
+  task_completed: 'Completed',
+  requirement_added: 'Requirement added',
+  deliverable_done: 'Delivered'
+};
 
-/** The portal home: what needs the client's answer, how this month's work is going, and what they asked for lately. */
+const comingTo = (c: ComingUp) => {
+  if (c.kind === 'task') return `/client/work/${c.id}`;
+  if (c.kind === 'approval') return `/client/approvals?item=${c.id}`;
+  return c.kind === 'meeting' ? '/client/calendar' : '/client/projects';
+};
+const COMING_TEXT: Record<ComingUp['kind'], string> = { task: 'Due', meeting: 'Meeting', deliverable: 'Delivery', approval: 'Approve by' };
+
+const row = 'text-[13.5px] font-semibold text-[var(--tm-ink)]';
+const small = 'text-[12px] text-[var(--tm-ink-muted)]';
+
+const Messages: React.FC<{ projectId: string }> = ({ projectId }) => {
+  const groups = useChatStore((s) => s.groups);
+  // Chats linked to another project belong on that project's overview.
+  const unread = groups.filter((g) => g.unread_count > 0 && (!g.subfolder || g.subfolder.project_id === projectId));
+  return (
+    <DashboardCard icon={<MessageSquare className="h-5 w-5" />} title="Latest messages" badge={unread.reduce((n, g) => n + g.unread_count, 0)} to="/client/chats" cta="Open chats" className="lg:col-span-5">
+      {unread.length === 0 ? (
+        <WidgetEmpty title="You're all caught up">New messages from the team show up here.</WidgetEmpty>
+      ) : (
+        <ul>
+          {unread.slice(0, 4).map((g) => (
+            <li key={g.id}>
+              <RowLink to={`/client/chats?group=${g.id}`}>
+                <span className="min-w-0">
+                  <span className={`block truncate ${row}`}>{g.name}</span>
+                  <span className={`block truncate ${small}`}>{g.last_message?.preview}</span>
+                </span>
+                <span className="shrink-0 rounded-full bg-[var(--tm-primary-soft)] px-2 py-0.5 text-[11px] font-bold tabular-nums text-[var(--tm-primary-dark)]">{g.unread_count}</span>
+              </RowLink>
+            </li>
+          ))}
+        </ul>
+      )}
+    </DashboardCard>
+  );
+};
+
+const Bento: React.FC<{ data: ClientOverview }> = ({ data }) => {
+  const { counts, requirements } = data;
+  const companyId = useSelectedClientProject()?.company_id;
+  const asked = requirements.new + requirements.acknowledged + requirements.in_progress + requirements.done + requirements.not_doing;
+  return (
+    <Stagger className="grid gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-2 gap-4 lg:col-span-12 lg:grid-cols-4 max-sm:gap-2.5">
+        <StatCard to="/client/approvals" label="Waiting for your approval" value={data.waiting_approvals} icon={<ShieldQuestion className="h-5 w-5" />} tone="primary" hint="Needs your answer" />
+        <StatCard to="/client/work" label="In progress" value={counts.in_progress} icon={<Loader className="h-5 w-5" />} tone="warn" hint="Being worked on" />
+        <StatCard to="/client/work" label="Completed" value={data.completed_this_month} icon={<CheckCircle2 className="h-5 w-5" />} tone="ok" hint={`This month · ${counts.completed} in total`} />
+        <StatCard to="/client/work" label="Pending" value={counts.pending} icon={<Hourglass className="h-5 w-5" />} tone="neutral" hint="Not started yet" />
+      </div>
+
+      <DashboardCard icon={<PieChart className="h-5 w-5" />} title="Project progress" to="/client/subfolders" cta="Open subfolders" className="lg:col-span-7">
+        <div className="flex items-baseline justify-between gap-3">
+          <p className="text-[14px] font-bold text-[var(--tm-ink)]">
+            {counts.completed} of {counts.completed + counts.in_progress + counts.pending} tasks completed
+          </p>
+          <span className="text-[40px] font-extrabold leading-none tracking-[-0.04em] tabular-nums text-[var(--tm-ink)]">{counts.progress}%</span>
+        </div>
+        <ProgressBar value={counts.progress} height={12} />
+        <ul className="space-y-2">
+          {data.subfolders.map((s) => (
+            <li key={s.id}>
+              <Link to={`/client/subfolders/${s.id}`} className="flex items-center gap-3 text-[12px] font-semibold text-[var(--tm-ink-soft)] hover:text-[var(--tm-ink)]">
+                <span className="w-28 shrink-0 truncate">{s.name}</span>
+                <ProgressBar value={s.counts.progress} height={6} />
+                <span className="w-9 shrink-0 text-right tabular-nums">{s.counts.progress}%</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </DashboardCard>
+
+      <DashboardCard icon={<ShieldQuestion className="h-5 w-5" />} title="Needs your action" badge={data.waiting_approvals} to="/client/approvals" cta="Respond" highlight={data.waiting_approvals > 0} className="lg:col-span-5">
+        {data.needs_action.length === 0 ? (
+          <p className="flex items-center gap-2 rounded-[var(--tm-radius-sm)] bg-[var(--tm-card-muted)] p-4 text-[13.5px] font-semibold text-[var(--tm-ink-soft)]">
+            <PartyPopper className="h-4 w-4 text-[var(--tm-primary-dark)]" />
+            Nothing is waiting for you.
+          </p>
+        ) : (
+          <ul className="divide-y divide-[var(--tm-border)]">
+            {data.needs_action.map((i) => (
+              <li key={i.id} className="py-2.5">
+                <Link to={`/client/approvals?item=${i.id}`} className="block hover:underline">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--tm-ink-muted)]">
+                    {i.subfolder?.name ?? i.group_name} · asked {shortDate(i.asked_at)}
+                    {i.approve_by ? ` · approve by ${shortDay(i.approve_by)}` : ''}
+                  </p>
+                  <p className={`line-clamp-2 ${row}`}>{i.title}</p>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </DashboardCard>
+
+      <DashboardCard icon={<FileCheck2 className="h-5 w-5" />} title="Recent deliverables" description="The latest finished files." to="/client/deliverables" cta="Open deliverables" className="lg:col-span-7">
+        {data.recent_deliverables.length === 0 ? (
+          <WidgetEmpty title="Nothing delivered yet">Files from completed work show up here.</WidgetEmpty>
+        ) : (
+          <DeliveredList items={data.recent_deliverables} showTask />
+        )}
+      </DashboardCard>
+
+      <DashboardCard icon={<CalendarClock className="h-5 w-5" />} title="Coming up" to="/client/calendar" cta="Open calendar" className="lg:col-span-5">
+        {data.coming_up.length === 0 ? (
+          <WidgetEmpty title="Nothing coming up">Due dates and your meetings show up here.</WidgetEmpty>
+        ) : (
+          <ul>
+            {data.coming_up.map((c) => (
+              <li key={`${c.kind}-${c.id}`}>
+                <RowLink to={comingTo(c)}>
+                  <span className="min-w-0">
+                    <span className={`block truncate ${row}`}>{c.title}</span>
+                    <span className={`flex items-center gap-1.5 ${small}`}>
+                      {c.kind === 'meeting' && <Video aria-hidden className="h-3 w-3" />}
+                      {COMING_TEXT[c.kind]}
+                      {c.subfolder && ` · ${c.subfolder.name}`}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-right text-[11.5px] font-bold text-[var(--tm-ink-soft)]">
+                    {c.start ? `${dayOf(c.start)}, ${timeOf(c.start)}` : shortDay(c.date ?? '')}
+                  </span>
+                </RowLink>
+              </li>
+            ))}
+          </ul>
+        )}
+      </DashboardCard>
+
+      <Messages projectId={data.project.id} />
+
+      <DashboardCard icon={<ClipboardList className="h-5 w-5" />} title="Your requirements" to="/client/subfolders?tab=requirements" cta="See requirements" className="lg:col-span-7">
+        {asked === 0 ? (
+          <WidgetEmpty title="No requirements yet" actionLabel="Add a requirement" to="/client/subfolders?tab=requirements">Tell the team what you need and they see it straight away.</WidgetEmpty>
+        ) : (
+          <dl className="grid grid-cols-2 gap-3 text-center sm:grid-cols-5">
+            {(
+              [
+                ['New', requirements.new],
+                ['Acknowledged', requirements.acknowledged],
+                ['In progress', requirements.in_progress],
+                ['Done', requirements.done],
+                ['Not doing', requirements.not_doing]
+              ] as const
+            ).map(([label, n]) => (
+              <div key={label} className="rounded-[var(--tm-radius-md)] bg-[var(--tm-card-muted)] p-4">
+                <dd className="text-[28px] font-bold leading-none tabular-nums text-[var(--tm-ink)]">{n}</dd>
+                <dt className={`mt-1.5 ${small}`}>{label}</dt>
+              </div>
+            ))}
+          </dl>
+        )}
+      </DashboardCard>
+
+      <TeamCard team={data.team} />
+
+      <DashboardCard icon={<Activity className="h-5 w-5" />} title="Recent activity" to="/client/work" cta="Open work" className="lg:col-span-7">
+        {data.activity.length === 0 ? (
+          <WidgetEmpty title="Nothing yet">What happens in the project shows up here.</WidgetEmpty>
+        ) : (
+          <ul className="divide-y divide-[var(--tm-border)]">
+            {data.activity.map((e) => (
+              <li key={`${e.kind}-${e.at}-${e.title}`} className="flex items-center justify-between gap-3 py-2.5">
+                <span className="min-w-0">
+                  <span className={`block truncate ${row}`}>
+                    {e.task_id ? (
+                      <Link to={`/client/work/${e.task_id}`} className="hover:underline">
+                        {e.title}
+                      </Link>
+                    ) : (
+                      e.title
+                    )}
+                  </span>
+                  <span className={`block truncate ${small}`}>
+                    {EVENT_TEXT[e.kind]}
+                    {e.subfolder ? ` · ${e.subfolder.name}` : ''}
+                  </span>
+                </span>
+                <span className={`shrink-0 ${small}`}>{shortDate(e.at)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </DashboardCard>
+
+      <UpcomingHolidays className="lg:col-span-5" companyId={companyId} />
+    </Stagger>
+  );
+};
+
+/** The project team. Pick one or more and Book a meeting opens the Calendar with them chosen. */
+const TeamCard: React.FC<{ team: { id: string; name: string; avatar_url: string | null }[] }> = ({ team }) => {
+  const [chosen, setChosen] = useState<string[]>([]);
+  return (
+    <DashboardCard icon={<Users className="h-5 w-5" />} title="Project team" description="Who to contact. Pick people to meet." to="/client/calendar" cta="Open calendar" className="lg:col-span-5">
+      <ul className="grid grid-cols-2 gap-2">
+        {team.map((p) => {
+          const on = chosen.includes(p.id);
+          return (
+            <li key={p.id} className="min-w-0">
+              <button
+                type="button"
+                aria-pressed={on}
+                onClick={() => setChosen((c) => (on ? c.filter((x) => x !== p.id) : [...c, p.id]))}
+                className={`flex w-full min-w-0 items-center gap-2.5 rounded-[var(--tm-radius-md)] border px-2 py-1.5 text-left transition-colors ${on ? 'border-[var(--tm-primary)] bg-[var(--tm-primary-soft)]' : 'border-transparent hover:bg-[var(--tm-bg-sunken)]'}`}
+              >
+                <Avatar name={p.name} src={p.avatar_url ?? undefined} size="sm" />
+                <span className={`truncate ${row}`}>{p.name}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="mt-3">
+        <BookWith ids={chosen} label={chosen.length ? `Book a meeting (${chosen.length})` : 'Book a meeting'} />
+      </div>
+    </DashboardCard>
+  );
+};
+
+const ProjectOverview: React.FC<{ project: PortalProject }> = ({ project }) => {
+  const [picked, setPicked] = useState('');
+  const value = project.subfolders.some((s) => s.id === picked) ? picked : '';
+  const { data, error } = useClientData(`${project.id}:${value}`, () => clientWorkApi.overview(project.id, value));
+  return (
+    <div className="space-y-6">
+      <SubfolderChips subfolders={project.subfolders} value={value} onChange={setPicked} />
+      {error && <div className="tm-error px-4 py-3 text-xs font-semibold">{error}</div>}
+      {data ? <Bento data={data} /> : error ? null : <SkeletonGrid count={4} />}
+    </div>
+  );
+};
+
+/** The portal home: where the selected project stands and what needs the client's answer. */
 export const ClientHomePage: React.FC = () => {
   const navigate = useNavigate();
-  const name = useAuthStore((s) => s.user?.name.split(' ')[0]);
-  const unread = useChatStore((s) => s.groups.reduce((n, g) => n + g.unread_count, 0));
-  const [data, setData] = useState<PortalSummary | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [meetings, setMeetings] = useState<Booking[] | null>(null);
-
-  const load = useCallback(() => {
-    portalApi
-      .summary()
-      .then((s) => {
-        setData(s);
-        setError(null);
-      })
-      .catch((err) => setError(err instanceof Error ? err.message : 'Could not load your summary'));
-  }, []);
-
-  useEffect(() => {
-    load();
-    dashboardApi.myMeetings().then(setMeetings).catch(() => setMeetings([]));
-    const offs = ['chat:message_update', 'chat:group'].map((e) => socket.on(e, load));
-    const offNote = socket.on('notification', (n: { type?: string }) => {
-      if (n?.type?.startsWith('requirement_') || n?.type?.startsWith('approval_') || n?.type === 'client_approval') load();
-    });
-    return () => {
-      offs.forEach((off) => off());
-      offNote();
-    };
-  }, [load]);
-
-  const donePct = data && data.deliverables.total ? Math.round((100 * data.deliverables.done) / data.deliverables.total) : 0;
-
+  const user = useAuthStore((s) => s.user);
+  const name = user?.nickname || user?.name.split(' ')[0] || '';
+  const project = useSelectedClientProject();
   return (
     <>
-      <PageHeader title={`Welcome${name ? `, ${name}` : ''}`} description="Here is where your projects stand." />
-      {error && <div className="tm-error px-4 py-3 text-xs font-semibold">{error}</div>}
-      {!data ? (
-        error ? null : <SkeletonGrid count={3} />
-      ) : (
-        <Stagger className="grid gap-6 lg:grid-cols-12">
-          <HeroCard
-            animate={false}
-            className="lg:col-span-8"
-            eyebrow={
-              <>
-                <LayoutDashboard className="h-3.5 w-3.5" />
-                Client Portal
-              </>
-            }
-            title={`${data.pending_approvals} waiting for your answer & ${data.deliverables.remaining} deliverables to go`}
-            description="Where your projects stand this month."
-            aside={<ProgressRing value={donePct} size={148} thickness={13} label="Done" onDark />}
-            actions={
-              <>
-                <Button size="sm" variant="onDark" onClick={() => navigate('/client/approvals')} rightIcon={<ArrowRight className="h-4 w-4" />}>
-                  Respond
-                </Button>
-                <Button size="sm" variant="ghostDark" onClick={() => navigate('/client/deliverables')}>
-                  Deliverables
-                </Button>
-              </>
-            }
-          >
-            <div className="flex flex-wrap gap-8">
-              <HeroStat label="Approvals" value={data.pending_approvals} />
-              <HeroStat label="Done" value={data.deliverables.done} />
-              <HeroStat label="Meetings" value={meetings?.length ?? 0} />
-            </div>
-          </HeroCard>
-
-          <Card lift className="lg:col-span-4">
-            <CardContent className="flex h-full flex-col justify-center gap-3 pt-7">
-              <Link to="/client/chats">
-                <Button variant="outline" className="w-full justify-between" rightIcon={<ArrowRight className="h-4 w-4" />} leftIcon={<MessageSquare className="h-4 w-4" />}>
-                  Chats{unread > 0 ? ` · ${unread} unread` : ''}
-                </Button>
-              </Link>
-              <Link to="/client/meetings">
-                <Button variant="outline" className="w-full justify-between" rightIcon={<ArrowRight className="h-4 w-4" />} leftIcon={<CalendarClock className="h-4 w-4" />}>
-                  Book a meeting with the team
-                </Button>
-              </Link>
-            </CardContent>
-          </Card>
-
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:col-span-12 max-sm:gap-2.5">
-            <StatCard to="/client/approvals" label="Approvals" value={data.pending_approvals} icon={<ShieldQuestion className="h-5 w-5" />} tone="primary" hint="Waiting for your answer" trend={dailyCounts(data.approvals, (i) => i.approval.created_at, 7)} />
-            <StatCard to="/client/deliverables" label="Deliverables done" value={data.deliverables.done} icon={<Layers className="h-5 w-5" />} tone="ok" hint={`${data.deliverables.remaining} remaining this month`} progress={data.deliverables.done + data.deliverables.remaining ? Math.round((100 * data.deliverables.done) / (data.deliverables.done + data.deliverables.remaining)) : 0} />
-            <StatCard to="/client/chats" label="Unread chats" value={unread} icon={<MessageSquare className="h-5 w-5" />} tone="neutral" hint="Messages from the team" />
-          </div>
-
-          <DashboardCard icon={<ShieldQuestion className="h-5 w-5" />} title="Waiting for your answer" description="Questions the team needs you to answer." badge={data.pending_approvals} to="/client/approvals" cta="Respond" highlight={data.pending_approvals > 0} className="lg:col-span-12">
-            {data.approvals.length === 0 ? (
-              <p className="flex items-center gap-2 rounded-[var(--tm-radius-sm)] bg-[var(--tm-card-muted)] p-4 text-[13.5px] font-semibold text-[var(--tm-ink-soft)]">
-                <PartyPopper className="h-4 w-4 text-[var(--tm-primary-dark)]" />
-                Nothing is waiting for you.
-              </p>
-            ) : (
-              <ul className="divide-y divide-[var(--tm-border)]">
-                {data.approvals.map((i) => (
-                  <li key={i.approval.id} className="py-2.5">
-                    <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--tm-ink-muted)]">{i.group_name}</p>
-                    <p className="line-clamp-2 text-[14px] font-semibold text-[var(--tm-ink)]">{i.approval.question}</p>
-                  </li>
-                ))}
-                {data.pending_approvals > data.approvals.length && (
-                  <li className="pt-2.5 text-[12.5px] text-[var(--tm-ink-muted)]">and {data.pending_approvals - data.approvals.length} more</li>
-                )}
-              </ul>
-            )}
-          </DashboardCard>
-
-          <DashboardCard icon={<Layers className="h-5 w-5" />} title={`Deliverables · ${monthName(data.month)}`} description="What the team is producing this month." to="/client/deliverables" cta="Open tracker" className="lg:col-span-5">
-            {data.deliverables.total === 0 ? (
-              <WidgetEmpty title="Nothing planned yet">The team adds this month’s deliverables here.</WidgetEmpty>
-            ) : (
-              <div className="space-y-3">
-                <div className="flex items-baseline justify-between">
-                  <p className="text-[14px] font-bold text-[var(--tm-ink)]">
-                    {data.deliverables.done} done / {data.deliverables.remaining} remaining
-                  </p>
-                  <span className="text-[56px] font-extrabold leading-none tracking-[-0.04em] tabular-nums text-[var(--tm-ink)]"><CountUp value={donePct} suffix="%" /></span>
-                </div>
-                <ProgressBar value={donePct} tone={data.deliverables.remaining === 0 ? 'ok' : 'primary'} height={12} />
-                <p className="text-[12px] text-[var(--tm-ink-muted)]">An item is done once it is posted. Work in progress moves the overall bar to {data.deliverables.progress}%.</p>
-                <ul className="flex flex-wrap gap-2 pt-1">
-                  {Object.entries(data.stages ?? {}).map(([stage, n]) => (
-                    <li key={stage} className="rounded-full bg-[var(--tm-card-muted)] px-3 py-1.5 text-[11.5px] font-bold text-[var(--tm-ink-soft)]">
-                      {stage.replace(/_/g, ' ')} <span className="tabular-nums text-[var(--tm-ink)]">{n}</span>
-                    </li>
-                  ))}
-                </ul>
-                {(data.projects ?? []).length > 1 && (
-                  <ul className="space-y-2 pt-1">
-                    {data.projects.map((p) => (
-                      <li key={p.id} className="flex items-center gap-3 text-[12px] font-semibold text-[var(--tm-ink-soft)]">
-                        <span className="w-28 shrink-0 truncate">{p.name}</span>
-                        <ProgressBar value={p.progress} height={6} />
-                        <span className="tabular-nums">{p.progress}%</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-          </DashboardCard>
-
-          <DashboardCard icon={<CalendarClock className="h-5 w-5" />} title="Upcoming meetings" description="Your next bookings with the team." badge={meetings?.length} to="/client/meetings" cta="Open meetings" className="lg:col-span-5">
-            {meetings === null ? (
-              <WidgetSkeleton rows={2} />
-            ) : meetings.length === 0 ? (
-              <WidgetEmpty title="No meetings booked" actionLabel="Book a meeting" to="/client/meetings">Book a time with your project team.</WidgetEmpty>
-            ) : (
-              <ul>
-                {meetings.slice(0, 4).map((m) => (
-                  <li key={m.id}>
-                    <RowLink to="/client/meetings">
-                      <span className="line-clamp-1 text-[13.5px] font-semibold text-[var(--tm-ink)]">{m.title}</span>
-                      <span className="shrink-0 text-right text-[11.5px] font-bold text-[var(--tm-ink-soft)]">
-                        {dayOf(m.start)}
-                        <br />
-                        {timeOf(m.start)}
-                      </span>
-                    </RowLink>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </DashboardCard>
-
-          <DashboardCard icon={<ClipboardList className="h-5 w-5" />} title="Latest requirements" to="/client/requirements" cta="See all" className="lg:col-span-7">
-            {data.latest_requirements.length === 0 ? (
-              <WidgetEmpty title="No requirements yet" actionLabel="Add a requirement" to="/client/requirements">Tell the team what you need and they see it straight away.</WidgetEmpty>
-            ) : (
-              <ul className="divide-y divide-[var(--tm-border)]">
-                {data.latest_requirements.map((r) => (
-                  <li key={r.id} className="py-2.5">
-                    <p className="line-clamp-1 text-[14px] font-semibold text-[var(--tm-ink)]">{r.title}</p>
-                    <p className="text-[12px] text-[var(--tm-ink-muted)]">
-                      {r.author?.name ?? 'Someone'} · {day(r.created_at)}
-                      {r.subfolder ? ` · ${r.subfolder.name}` : ''}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </DashboardCard>
-
-          <UpcomingHolidays className="lg:col-span-4" />
-        </Stagger>
-      )}
+      <PageHeader
+        title={<GreetingTitle defaultName={name} />}
+        description={project?.name ?? 'Your projects'}
+        actions={
+          <Button leftIcon={<CalendarClock className="h-4 w-4" />} onClick={() => navigate('/client/calendar')}>
+            Book a meeting
+          </Button>
+        }
+      />
+      <ProjectGate icon={<LayoutDashboard className="h-6 w-6" />}>{(p) => <ProjectOverview key={p.id} project={p} />}</ProjectGate>
     </>
   );
 };

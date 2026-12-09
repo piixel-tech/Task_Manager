@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Ban, Camera, Link2, LogOut, ShieldCheck, ShieldOff, Trash2, UserMinus, UserPlus } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Ban, CalendarClock, Camera, Link2, LogOut, ShieldCheck, ShieldOff, Trash2, UserMinus, UserPlus } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
 import { Avatar } from '../../../components/ui/Avatar';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
@@ -340,6 +340,13 @@ export const GroupInfoModal: React.FC<Props> = ({ group, onClose }) => {
                 )}
                 {u.role === 'client' && (
                   <span className="rounded-full bg-[var(--tm-info-bg)] px-2 py-0.5 text-[10.5px] font-bold text-[var(--tm-info)]">Client</span>
+                )}
+                {isClient && u.id !== me.id && u.role !== 'client' && (
+                  <Link to={`/client/calendar?people=${u.id}`} className="ml-auto inline-flex" onClick={onClose}>
+                    <Button type="button" variant="ghost" size="sm" aria-label={`Book a meeting with ${u.name}`} title="Book a meeting" leftIcon={<CalendarClock className="h-4 w-4" />}>
+                      Book a meeting
+                    </Button>
+                  </Link>
                 )}
                 {group.can_manage && u.id !== me.id && (
                   <span className="ml-auto flex items-center">

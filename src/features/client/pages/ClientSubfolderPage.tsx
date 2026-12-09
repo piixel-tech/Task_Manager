@@ -14,6 +14,7 @@ import { portalApi } from '../../../services/http/portalApi';
 import { ChangesBox } from '../../activity/components/ChangesBox';
 import { ApprovalSummaries } from '../components/ApprovalSummaries';
 import { DeliverablesView } from '../components/DeliverablesView';
+import { BookWith } from '../components/BookWith';
 import { People } from '../components/People';
 import { WorkView } from '../components/WorkView';
 import { shortDay } from '../format';
@@ -107,9 +108,12 @@ export const ClientSubfolderPage: React.FC = () => {
         description={`${sub.project.name} · ${counts.progress}% completed${sub.next_deadline ? ` · Next deadline ${shortDay(sub.next_deadline)}` : ''}`}
         actions={
           sub.heads.length > 0 ? (
-            <span className="flex items-center gap-2 text-[12px] font-bold text-[var(--tm-ink-muted)]">
-              Head
-              <People people={sub.heads} />
+            <span className="flex flex-wrap items-center gap-3">
+              <span className="flex items-center gap-2 text-[12px] font-bold text-[var(--tm-ink-muted)]">
+                Head
+                <People people={sub.heads} />
+              </span>
+              <BookWith ids={sub.heads.map((h) => h.id)} />
             </span>
           ) : undefined
         }

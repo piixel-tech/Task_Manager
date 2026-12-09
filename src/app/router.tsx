@@ -177,7 +177,7 @@ const routes: RouteObject[] = [
       { path: 'approvals', lazy: lazyPage('ClientApprovalsPage') },
       { path: 'deliverables', element: <DeliverablesRedirect /> },
       { path: 'requirements', element: <RequirementsRedirect /> },
-      { path: 'meetings', lazy: lazyPage('ClientMeetingsPage') },
+      { path: 'meetings', element: <Navigate to="/client/calendar" replace /> }, // the old Book a meeting page: booking is on the Calendar now
       { path: 'work', lazy: lazyPage('ClientWorkPage') },
       { path: 'work/:id', lazy: lazyPage('ClientTaskPage') },
       { path: 'calendar', lazy: lazyPage('ClientCalendarPage') },
