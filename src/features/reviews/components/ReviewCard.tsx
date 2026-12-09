@@ -9,6 +9,7 @@ import type { Review } from '../../../services/http/reviewApi';
 import { formatDate } from '../../../utils/time';
 import { ReviewActions } from './ReviewActions';
 import { ReworkActions } from './ReworkActions';
+import { WaitingBadges } from './ApprovalBadges';
 import { DecisionPill } from './ReviewRounds';
 import { plainText } from '../reviewData';
 
@@ -57,8 +58,10 @@ export const ReviewCard: React.FC<{
   onDone: () => void;
   /** Take it off my list (the task and its history stay). */
   onRemove?: () => void;
-}> = ({ review: r, selectable, checked, onCheck, onOpen, onDone, onRemove }) => (
-  <article className={`rounded-2xl border bg-[var(--tm-card)] p-4 shadow-soft-xs ${checked ? 'border-[var(--tm-ink)]' : 'border-[var(--tm-border)]/60'}`}>
+  /** Replaces the Approve / Reject buttons of a card that can be decided (a client answers through a different route). */
+  actions?: (review: Review) => React.ReactNode;
+}> = ({ review: r, selectable, checked, onCheck, onOpen, onDone, onRemove, actions }) => (
+  <article id={`review-${r.id}`} className={`rounded-2xl border bg-[var(--tm-card)] p-4 shadow-soft-xs ${checked ? 'border-[var(--tm-ink)]' : 'border-[var(--tm-border)]/60'}`}>
     <header className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
       {selectable && (
         <input
@@ -81,6 +84,7 @@ export const ReviewCard: React.FC<{
       </span>
       <span className="text-[12px] text-[var(--tm-ink-muted)]">{ago(r.created_at)}</span>
       <RoundBadge round={r.round} />
+      <WaitingBadges waiting={r.approvers?.length ? r.waiting_for : undefined} />
       {r.decision !== 'pending' && <span className="ml-auto"><DecisionPill decision={r.decision} rework={r.rework} /></span>}
     </header>
 
@@ -114,7 +118,14 @@ export const ReviewCard: React.FC<{
           <Trash2 className="h-4 w-4" /> Remove
         </button>
       )}
-      {r.can_decide ? (
+      {r.can_decide && actions ? (
+        <>
+          {actions(r)}
+          <button type="button" onClick={onOpen} className="h-9 rounded-full px-4 text-[13px] font-semibold text-[var(--tm-ink)] hover:bg-[var(--tm-bg-sunken)]">
+            Open
+          </button>
+        </>
+      ) : r.can_decide ? (
         <ReviewActions review={r} onDone={onDone} size="sm" variant="card" onOpen={onOpen} />
       ) : (
         <>
