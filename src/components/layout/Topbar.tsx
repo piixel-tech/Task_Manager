@@ -15,6 +15,7 @@ import { UserAvatar } from '../ui/UserAvatar';
 import { useNotificationSync } from '../../features/notifications/useNotificationSync';
 import { useChatRealtime } from '../../features/chat/useChatRealtime';
 import { AccountMenu } from './AccountMenu';
+import { ClientHeaderItems } from './ClientHeaderItems';
 import { CommandPalette } from './CommandPalette';
 import { FocusMenu } from '../../features/focus/FocusMenu';
 import { PhoneTimerChip } from '../../features/tasks/components/PhoneTimerChip';
@@ -166,6 +167,7 @@ export const Topbar: React.FC = () => {
                 </span>
               </button>
             )}
+            {user && isClient && <ClientHeaderItems onSearch={() => setPaletteOpen(true)} />}
             <div className="flex shrink-0 items-center justify-end gap-2">
             {user && !isClient && (
               <span className="contents max-md:hidden">
@@ -178,11 +180,9 @@ export const Topbar: React.FC = () => {
               </span>
             )}
 
-            {!isClient && (
-              <Link to={`${prefix}/calendar`} aria-label="Calendar" title="Calendar" className={`${ICON_BTN} hidden sm:grid`}>
-                <Calendar className="h-4 w-4" />
-              </Link>
-            )}
+            <Link to={`${prefix}/calendar`} aria-label="Calendar" title="Calendar" className={`${ICON_BTN} hidden sm:grid`}>
+              <Calendar className="h-4 w-4" />
+            </Link>
 
             {/* Notifications bell */}
             <div className="relative flex items-center" ref={bellRef}>
