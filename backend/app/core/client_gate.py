@@ -42,6 +42,7 @@ _ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/bookings/mine"),
         ("GET", "/bookings/availability"),
         ("POST", "/bookings"),
+        ("GET", "/bookings/{booking_id}/responses"),
         ("DELETE", "/bookings/{booking_id}"),
         ("GET", "/users/{user_id}/profile"),
         ("GET", "/subfolders/{subfolder_id}/deliverables"),

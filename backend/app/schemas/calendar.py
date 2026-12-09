@@ -17,6 +17,49 @@ class StatusSet(BaseModel):
 HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
 
 
+class TimeRange(BaseModel):
+    start: str = Field(pattern=HHMM)
+    end: str = Field(pattern=HHMM)
+
+    @model_validator(mode="after")
+    def _order(self) -> "TimeRange":
+        if self.end <= self.start:
+            raise ValueError("A time range must end after it starts")
+        return self
+
+
+class DayHours(BaseModel):
+    start: str = Field(pattern=HHMM)
+    end: str = Field(pattern=HHMM)
+    off: bool = False
+    # Only for a day worked in several stretches; `start` and `end` are then the first start and the last end.
+    slots: list[TimeRange] = Field(default_factory=list, max_length=6)
+
+    @model_validator(mode="after")
+    def _order(self) -> "DayHours":
+        if self.off:
+            self.slots = []
+        if self.slots:
+            self.slots.sort(key=lambda s: s.start)
+            if any(b.start < a.end for a, b in zip(self.slots, self.slots[1:])):
+                raise ValueError("Time ranges on a day can't overlap")
+            self.start, self.end = self.slots[0].start, self.slots[-1].end
+            if len(self.slots) == 1:
+                self.slots = []
+        if not self.off and self.end <= self.start:
+            raise ValueError("A working day must end after it starts")
+        return self
+
+
+class WorkingHours(BaseModel):
+    days: list[DayHours]  # Monday first
+    custom: bool  # False: these are the workspace's
+
+
+class WorkingHoursSet(BaseModel):
+    days: list[DayHours] | None = Field(default=None, min_length=7, max_length=7)  # None: back to the workspace hours
+
+
 class PresentSlot(BaseModel):
     """Present for the remaining hours of a WFH / half day: the time slot actually worked."""
 
@@ -103,7 +146,9 @@ class StatusOut(BaseModel):
     present_minutes: int = 0
     edits: list[StatusEditOut] = Field(default_factory=list)  # the full log, admins only
     locked: bool = True  # a submitted day can only be changed by an admin
-    approved_leave: bool = False  # not a stored status: the day is covered by approved leave (shown as an approved holiday)
+    approved_leave: bool = False  # leave set by an approved request (shown as an approved holiday)
+    work_start: str | None = None  # that person's hours that day: where a half day splits
+    work_end: str | None = None
 
     @field_validator("set_at", "login_at", "edited_at")
     @classmethod
@@ -121,6 +166,9 @@ class MyToday(BaseModel):
     present_minutes: int = 0
     restriction: Restriction | None = None  # set when the day is already WFH / leave / half day
     locked: bool = False  # submitted: only an admin can change it now
+    from_request: bool = False  # set by an approved leave / WFH request, so nobody is asked
+    work_start: str | None = None  # my hours today
+    work_end: str | None = None
 
 
 class TodayRow(BaseModel):
@@ -142,6 +190,8 @@ class TodayRow(BaseModel):
     late_minutes: int | None = None
     note: str | None = None  # why there is no status: "Weekly off", "Holiday" or "Approved leave"
     edited: bool = False
+    work_start: str | None = None  # their hours that day
+    work_end: str | None = None
     # Head of at least one subfolder (head is per subfolder, never an account role).
     is_head: bool = False
 
@@ -197,7 +247,7 @@ class BookingCreate(BaseModel):
 class BookingOut(BaseModel):
     id: PydanticObjectId
     host_user_id: PydanticObjectId
-    booked_by: PydanticObjectId
+    booked_by: PydanticObjectId | None  # None for people who are not in the meeting
     start: datetime
     end: datetime
     title: str
@@ -212,6 +262,32 @@ class BookingOut(BaseModel):
         return as_utc(v)
 
 
+class BookingRespond(BaseModel):
+    response: Literal["accepted", "declined", "suggested"]
+    note: str = Field(default="", max_length=300)
+    suggested_start: datetime | None = None
+    suggested_end: datetime | None = None
+
+    @model_validator(mode="after")
+    def _suggestion(self) -> "BookingRespond":
+        if self.response == "suggested":
+            if not (self.suggested_start and self.suggested_end) or self.suggested_end <= self.suggested_start:
+                raise ValueError("Suggest a start and an end")
+        else:
+            self.suggested_start = self.suggested_end = None
+        return self
+
+
+class BookingResponseOut(BaseModel):
+    user_id: PydanticObjectId
+    name: str
+    response: Literal["accepted", "declined", "suggested"]
+    note: str = ""
+    suggested_start: datetime | None = None
+    suggested_end: datetime | None = None
+    created_at: datetime
+
+
 class Slot(BaseModel):
     start: datetime
     end: datetime
@@ -223,6 +299,8 @@ class Availability(BaseModel):
     minutes: int
     slots: list[Slot]
     note: str | None  # why there are no slots, when that is the case
+    work_start: str | None = None  # the host's hours that day; None on a day they don't work
+    work_end: str | None = None
 
 
 class DateRange(BaseModel):

@@ -10,11 +10,12 @@ from app.core.permissions import require
 from app.core.timeutil import as_utc, to_local_date, today_local, tz
 from app.integrations.runner import schedule_push
 from app.models import ExternalEvent, IntegrationConnection, LeaveRequest, User, Workspace
-from app.models.booking import Attendee, Booking, involving
+from app.models.booking import Attendee, Booking, BookingResponse, involving
 from app.models.daily_status import DailyStatus
-from app.schemas.calendar import Availability, BookingCreate, BookingOut, Slot
+from app.schemas.calendar import Availability, BookingCreate, BookingOut, BookingRespond, BookingResponseOut, Slot
 from app.services import attendance as att
 from app.services import halves
+from app.services import hours
 from app.services.projects import client_team_ids
 from app.services.notify import notify
 
@@ -32,7 +33,9 @@ def _view(booking: Booking, viewer: User) -> BookingOut:
     """Everyone sees that a slot is busy; only the people in the meeting (host, organizer, guests) and admins see the details and the Join link."""
     out = BookingOut.model_validate(booking, from_attributes=True)
     if viewer.role != "admin" and not booking.involves(viewer.id):
-        out.title, out.note, out.meet_url, out.attendees = "Busy", "", "", []
+        out.title, out.note, out.meet_url, out.attendees, out.booked_by = "Busy", "", "", [], None
+    if viewer.role == "client":
+        out.attendees = []  # guest lists carry team email addresses
     return out
 
 
@@ -60,6 +63,8 @@ async def list_bookings(
     # Their own calendar also lists the meetings they organized or were invited to on other people's calendars.
     who = involving(user.id) if host_user_id == user.id else {"host_user_id": host_user_id}
     rows = await Booking.find({"$and": [who, {"start": {"$lt": hi}, "end": {"$gt": lo}}]}).sort("+start").to_list()
+    if user.role == "client":  # the team's own meetings are not shown to clients at all
+        rows = [b for b in rows if b.involves(user.id)]
     return [_view(b, user) for b in rows]
 
 
@@ -72,20 +77,35 @@ async def my_upcoming_bookings(user: User = Depends(get_current_user)) -> list[B
 
 
 SLOT_STEP = timedelta(minutes=30)
+NO_TIME = "No free time that day"
 
 
-async def bookable_spans(host: User, day: date) -> tuple[list[tuple[datetime, datetime]], str | None]:
-    """When the host can be booked on a local day: the workspace working hours (Settings > Workspace), on a working day, minus
-    the half they are off (a half day, or approved half-day leave). Read fresh every time, so a settings change applies at once.
-    Returns the allowed UTC spans and, when there are none, why."""
-    ws = await Workspace.find_one()
-    why = att.OffDays(ws).why(day, host.company_id)
+async def bookable_spans(host: User, day: date, *, ws: Workspace | None = None, fresh: bool = True) -> tuple[list[tuple[datetime, datetime]], str | None]:
+    """When the host can be booked on a local day: their working hours that weekday (their own, or the workspace's), not a holiday,
+    minus the half they are off (a half day, or approved half-day leave). Read fresh every time, so a change applies at once.
+    Returns the allowed UTC spans and, when there are none, why. A caller that has already applied the requests for a whole range and
+    loaded the workspace passes `fresh=False` and `ws`, so a range of days is not that many round trips."""
+    if fresh:
+        await att.apply_requests(day, day, [host.id])
+    if ws is None:
+        ws = await Workspace.find_one()
+    why = hours.why_off(host, day, ws)
+    if why == "Day off":
+        return [], f"{host.name} doesn't work that day"
     if why:
         return [], f"{why}: nobody is bookable that day"
     iso = day.isoformat()
-    start, end = halves.hours_of(ws)
-    opens, closes = halves.off_window_utc("first", day, ws)[0], halves.off_window_utc("second", day, ws)[1]
+    start, end = hours.of(host, day, ws)
+    opens, closes = halves.off_window_utc("first", day, (start, end))[0], halves.off_window_utc("second", day, (start, end))[1]
     spans = [(opens, closes)]
+
+    def without(spans: list, a: datetime, z: datetime) -> list:
+        return [piece for s, e in spans for piece in ((s, min(e, a)), (max(s, z), e)) if piece[0] < piece[1]]
+
+    at = lambda hhmm: datetime.combine(day, time.fromisoformat(hhmm), tzinfo=tz()).astimezone(timezone.utc)  # noqa: E731
+    breaks = hours.breaks_of(host, day)
+    for a, z in breaks:
+        spans = without(spans, at(a), at(z))
     off: list[str] = []
     record = await DailyStatus.find_one(DailyStatus.user_id == host.id, DailyStatus.date == iso)
     if record is not None and record.status == "half_day" and record.half:
@@ -95,11 +115,11 @@ async def bookable_spans(host: User, day: date) -> tuple[list[tuple[datetime, da
     ).to_list()
     off += [r.duration.removesuffix("_half") for r in leave]
     for half in dict.fromkeys(off):
-        a, z = halves.off_window_utc(half, day, ws)
-        spans = [piece for s, e in spans for piece in ((s, min(e, a)), (max(s, z), e)) if piece[0] < piece[1]]
+        spans = without(spans, *halves.off_window_utc(half, day, (start, end)))
     if not spans:
         return [], f"{host.name} is off that day"
-    note = f"Bookable {halves.clock12(start)} - {halves.clock12(end)}" + (f", except {' and '.join(halves.name(h, start, end).lower() for h in dict.fromkeys(off))} (off)" if off else "")
+    stretches = zip([start] + [z for _, z in breaks], [a for a, _ in breaks] + [end])
+    note = "Bookable " + ", ".join(f"{halves.clock12(a)} - {halves.clock12(z)}" for a, z in stretches) + (f", except {' and '.join(halves.name(h, start, end).lower() for h in dict.fromkeys(off))} (off)" if off else "")
     return spans, note
 
 
@@ -125,8 +145,16 @@ async def availability(
     if host is None or not host.is_active or host.role == "client":
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Host not found")
 
+    await att.apply_requests(day, day, [host.id])
+    worked = hours.on(host, day, await Workspace.find_one())
+
     def result(slots: list[Slot], note: str | None = None) -> Availability:
-        return Availability(host_user_id=host.id, date=day.isoformat(), minutes=minutes, slots=slots, note=note)
+        if user.role == "client" and note and day >= today_local():  # never why: leave, half days and holidays are internal
+            note = None if slots else NO_TIME
+        return Availability(
+            host_user_id=host.id, date=day.isoformat(), minutes=minutes, slots=slots, note=note,
+            work_start=worked[0] if worked else None, work_end=worked[1] if worked else None,
+        )
 
     if day < today_local():
         return result([], "That day is in the past")
@@ -158,8 +186,10 @@ async def _attendees(body: BookingCreate, host: User, user: User) -> list[Attend
     """Resolve the guests: teammates by id, everyone else by email. The host and the booker already have the booking."""
     if not body.attendees:
         return []
-    if user.role == "client":  # an invite goes out from the team's Google calendar: clients can't send them to anyone
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Clients can't add guests")
+    if user.role == "client":  # a client may invite only people of their own project team, by id: never an email address, never anyone else
+        allowed = await client_team_ids(user)
+        if any(a.user_id is None or a.user_id not in allowed for a in body.attendees):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "You can only invite people from your project team")
     ids = [a.user_id for a in body.attendees if a.user_id]
     team = {u.id: u for u in await User.find({"_id": {"$in": ids}}).to_list()}
     emails = [a.email for a in body.attendees if a.email]
@@ -189,18 +219,8 @@ async def _attendees(body: BookingCreate, host: User, user: User) -> list[Attend
     return guests
 
 
-@router.post("", response_model=BookingOut, status_code=status.HTTP_201_CREATED)
-async def create_booking(body: BookingCreate, user: User = Depends(get_current_user)) -> BookingOut:
-    require(user, "booking.create", target_id=body.host_user_id, team_ids=await client_team_ids(user))
-
-    host = await User.get(body.host_user_id)
-    if host is None or not host.is_active or host.role == "client":
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Host not found")
-    if host.id == user.id:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "You can't book a slot on your own calendar")
-
-    guests = await _attendees(body, host, user)
-    start, end = body.start, body.end
+async def reserve(host: User, booker: User, start: datetime, end: datetime, title: str, note: str, guests: list[Attendee]) -> Booking:
+    """Check the host really is free then, and save the meeting. Used by a direct booking and by an accepted meeting request."""
     minutes = (end - start).total_seconds() / 60
     if minutes < MIN_MINUTES or minutes > MAX_HOURS * 60:
         raise HTTPException(
@@ -237,14 +257,30 @@ async def create_booking(body: BookingCreate, user: User = Depends(get_current_u
             )
         booking = Booking(
             host_user_id=host.id,
-            booked_by=user.id,
+            booked_by=booker.id,
             start=start,
             end=end,
-            title=body.title.strip(),
-            note=body.note.strip(),
+            title=title,
+            note=note,
             attendees=guests,
         )
         await booking.insert()
+    return booking
+
+
+@router.post("", response_model=BookingOut, status_code=status.HTTP_201_CREATED)
+async def create_booking(body: BookingCreate, user: User = Depends(get_current_user)) -> BookingOut:
+    require(user, "booking.create", target_id=body.host_user_id, team_ids=await client_team_ids(user))
+
+    host = await User.get(body.host_user_id)
+    if host is None or not host.is_active or host.role == "client":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Host not found")
+    if host.id == user.id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "You can't book a slot on your own calendar")
+
+    guests = await _attendees(body, host, user)
+    booking = await reserve(host, user, body.start, body.end, body.title.strip(), body.note.strip(), guests)
+    start, end = booking.start, booking.end
 
     schedule_push([user.id, host.id])  # the booker's calendar first: that event owns the Meet link and invites the guests
     broken = await IntegrationConnection.find_one(
@@ -280,6 +316,49 @@ async def create_booking(body: BookingCreate, user: User = Depends(get_current_u
         actor_id=user.id,
     )
     return _view(booking, user)
+
+
+async def _in_meeting(booking_id: PydanticObjectId, user: User) -> Booking:
+    booking = await Booking.get(booking_id)
+    if booking is None or (user.role != "admin" and not booking.involves(user.id)):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Booking not found")
+    return booking
+
+
+@router.get("/{booking_id}/responses", response_model=list[BookingResponseOut])
+async def booking_responses(booking_id: PydanticObjectId, user: User = Depends(get_current_user)) -> list[BookingResponseOut]:
+    """Who accepted, declined or suggested another time. Only the people in the meeting read it."""
+    booking = await _in_meeting(booking_id, user)
+    rows = await BookingResponse.find({"booking_id": booking.id}).sort("+created_at").to_list()
+    people = {u.id: u for u in await User.find({"_id": {"$in": [r.user_id for r in rows]}}).to_list()}
+    return [
+        BookingResponseOut(user_id=r.user_id, name=people[r.user_id].name if r.user_id in people else "Someone", response=r.response, note=r.note,
+                           suggested_start=r.suggested_start, suggested_end=r.suggested_end, created_at=r.created_at)
+        for r in rows
+    ]
+
+
+@router.post("/{booking_id}/respond", response_model=BookingResponseOut)
+async def respond_to_booking(booking_id: PydanticObjectId, body: BookingRespond, user: User = Depends(get_current_user)) -> BookingResponseOut:
+    """A team member put in a booking (as its host or a guest) accepts, declines or suggests another time. The person who booked is told."""
+    booking = await _in_meeting(booking_id, user)
+    if user.id == booking.booked_by or user.role == "client":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the people who were invited can answer")
+    row = await BookingResponse.find_one({"booking_id": booking.id, "user_id": user.id})
+    fields = dict(response=body.response, note=body.note.strip(), suggested_start=body.suggested_start, suggested_end=body.suggested_end)
+    if row is None:
+        row = await BookingResponse(booking_id=booking.id, user_id=user.id, **fields).insert()
+    else:
+        await row.set(fields)
+    booker = await User.get(booking.booked_by)
+    if booker is not None and booker.is_active:
+        what = {"accepted": "accepted", "declined": "declined", "suggested": "suggested another time for"}[body.response]
+        extra = f" {_fmt(body.suggested_start)} - {_fmt(body.suggested_end)}." if body.response == "suggested" else ""
+        link = "/client/calendar" if booker.role == "client" else _calendar_link(booker)
+        await notify([booker.id], type="booking_response", title=f"{user.name} {what} {booking.title}",
+                     body=(f"{extra} {row.note}").strip()[:140], link=link, actor_id=user.id)
+    return BookingResponseOut(user_id=user.id, name=user.name, response=row.response, note=row.note, suggested_start=row.suggested_start,
+                              suggested_end=row.suggested_end, created_at=row.created_at)
 
 
 @router.delete("/{booking_id}", status_code=status.HTTP_204_NO_CONTENT)

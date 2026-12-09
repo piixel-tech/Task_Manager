@@ -1,14 +1,16 @@
+import logging
+
 from beanie import init_beanie
 from motor.motor_asyncio import AsyncIOMotorClient
 
 from app.core.config import settings
-from app.models import Asset, AssetUpload, Booking, ChatGroup, ChatMessage, ChecklistItem, ClientApproval, ClientChange, Company, DailyStatus, DeliverablePlan, EmailLog, EmailSender, ExternalEvent, File, FrameioEvent, GifPrefs, IntegrationConnection, IntegrationLink, Invite, LeaveRequest, MonthlyReport, Notification, OfficePost, PasswordReset, Project, PushSubscription, Requirement, ResetAttempt, ScheduledMessage, Subfolder, StatusReminderSent, Task, TaskActivity, TaskReview, TeamInvite, TimeLog, TrashItem, User, Workspace
-from app.models import Session
+from app.models import Asset, AssetUpload, Booking, BookingResponse, ChatGroup, ChatMessage, ChecklistItem, ClientApproval, ClientChange, Company, DailyStatus, DeliverablePlan, EmailLog, EmailSender, ExternalEvent, File, FrameioEvent, GifPrefs, IntegrationConnection, IntegrationLink, Invite, LeaveRequest, MonthlyReport, Notification, OfficePost, PasswordReset, Project, PushSubscription, Requirement, ResetAttempt, ScheduledMessage, Subfolder, StatusReminderSent, Task, TaskActivity, TaskReview, TeamInvite, TimeLog, TrashItem, User, Workspace
+from app.models import ClientInvite, McpLog, McpToken, OAuthClient, OAuthCode, OAuthGrant, MeetingRequest, ProjectClient, Session
 
 client: AsyncIOMotorClient | None = None
 
 # Register Beanie document classes here as models are added.
-DOCUMENT_MODELS: list = [Asset, AssetUpload, Booking, ChatGroup, ChatMessage, ChecklistItem, ClientApproval, ClientChange, Company, DailyStatus, DeliverablePlan, EmailLog, EmailSender, ExternalEvent, File, FrameioEvent, GifPrefs, IntegrationConnection, IntegrationLink, Invite, LeaveRequest, MonthlyReport, Notification, OfficePost, PasswordReset, Project, PushSubscription, Requirement, ResetAttempt, ScheduledMessage, Subfolder, StatusReminderSent, Task, TaskActivity, TaskReview, TeamInvite, TimeLog, TrashItem, User, Workspace, Session]
+DOCUMENT_MODELS: list = [Asset, AssetUpload, Booking, BookingResponse, ChatGroup, ChatMessage, ChecklistItem, ClientApproval, ClientChange, Company, DailyStatus, DeliverablePlan, EmailLog, EmailSender, ExternalEvent, File, FrameioEvent, GifPrefs, IntegrationConnection, IntegrationLink, Invite, LeaveRequest, MonthlyReport, Notification, OfficePost, PasswordReset, Project, PushSubscription, Requirement, ResetAttempt, ScheduledMessage, Subfolder, StatusReminderSent, Task, TaskActivity, TaskReview, TeamInvite, TimeLog, TrashItem, User, Workspace, Session, ProjectClient, ClientInvite, MeetingRequest, McpToken, McpLog, OAuthClient, OAuthCode, OAuthGrant]
 
 
 async def init_db() -> None:
@@ -23,6 +25,8 @@ async def init_db() -> None:
     await migrate_checklist_to_essentials()
     await migrate_booking_guests()
     await migrate_task_assignees()
+    await migrate_project_clients()
+    await migrate_client_companies()
 
 
 async def migrate_subfolders() -> None:
@@ -156,3 +160,31 @@ async def migrate_task_assignees() -> int:
         {"assignee_ids": {"$exists": False}}, [{"$set": {"assignee_ids": ["$assignee_id"], "assignments": []}}]
     )
     return result.modified_count
+
+
+async def migrate_client_companies() -> int:
+    """Clients belong to none of our companies (their own business is `client_company`). Clear the company older client accounts
+    were given; their projects, chats and meetings are untouched. What was cleared is logged. Safe to repeat."""
+    users = User.get_motor_collection()
+    held = await users.find({"role": "client", "company_id": {"$ne": None}}, {"company_id": 1}).to_list(None)
+    for row in held:
+        logging.getLogger(__name__).warning("clearing company %s from client account %s", row["company_id"], row["_id"])
+    if held:
+        await users.update_many({"_id": {"$in": [r["_id"] for r in held]}, "role": "client"}, {"$set": {"company_id": None}})
+    return len(held)
+
+
+async def migrate_project_clients() -> int:
+    """Clients used to be only a list on the project. Give each of them a `project_clients` record (active), so the Clients tab and
+    Admin > Clients can show who they are and when they joined. Safe to repeat: existing records are left as they are."""
+    from app.models.client import ProjectClient
+    from app.models.project import Project
+
+    have = {(r.project_id, r.user_id) for r in await ProjectClient.find({}).to_list()}
+    made = 0
+    async for project in Project.find({"client_ids.0": {"$exists": True}}):
+        for user_id in dict.fromkeys(project.client_ids):
+            if (project.id, user_id) not in have:
+                await ProjectClient(project_id=project.id, user_id=user_id, invited_by=project.created_by, joined_at=project.created_at).insert()
+                made += 1
+    return made

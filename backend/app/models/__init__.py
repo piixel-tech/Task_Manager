@@ -1,7 +1,10 @@
+from app.models.meeting import MeetingRequest
+from app.models.mcp import McpLog, McpToken, OAuthClient, OAuthCode, OAuthGrant
 from app.models.activity import TaskActivity
 from app.models.asset import Asset, AssetUpload
-from app.models.booking import Booking
+from app.models.booking import Booking, BookingResponse
 from app.models.chat import ChatGroup, ChatMessage, ScheduledMessage
+from app.models.client import ClientInvite, ProjectClient
 from app.models.checklist import ChecklistItem
 from app.models.company import Company
 from app.models.deliverable import DeliverablePlan
@@ -30,12 +33,15 @@ from app.models.trash import TrashItem
 from app.models.user import User
 from app.models.workspace import Workspace
 
-__all__ = [
+__all__ = ["MeetingRequest", "McpLog", "McpToken", "OAuthClient", "OAuthCode", "OAuthGrant", 
     "Asset",
     "AssetUpload",
     "Booking",
+    "BookingResponse",
     "ChatGroup",
     "ChatMessage",
+    "ClientInvite",
+    "ProjectClient",
     "ChecklistItem",
     "ClientApproval",
     "ClientChange",

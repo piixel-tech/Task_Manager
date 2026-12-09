@@ -22,6 +22,11 @@ export interface DayRestriction {
 }
 
 export interface MyToday extends PresentSlot {
+  /** That person's hours that day: where a half day splits. */
+  work_start?: string | null;
+  work_end?: string | null;
+  /** Set by an approved leave / WFH request, so nobody is asked. */
+  from_request?: boolean;
   /** The day has been submitted: only an admin can change it now. */
   locked?: boolean;
   date: string;
@@ -31,6 +36,9 @@ export interface MyToday extends PresentSlot {
 }
 
 export interface TodayRow extends PresentSlot {
+  /** That person's hours that day: where a half day splits. */
+  work_start?: string | null;
+  work_end?: string | null;
   user_id: string;
   name: string;
   avatar_url: string | null;
@@ -65,6 +73,9 @@ export interface StatusEditLog {
 }
 
 export interface StatusEntry extends PresentSlot {
+  /** That person's hours that day: where a half day splits. */
+  work_start?: string | null;
+  work_end?: string | null;
   user_id: string;
   date: string;
   status: DayStatus;
@@ -112,7 +123,8 @@ export interface StatusEditInput {
 export interface Booking {
   id: string;
   host_user_id: string;
-  booked_by: string;
+  /** null when I am not in the meeting. */
+  booked_by: string | null;
   start: string;
   end: string;
   title: string;
@@ -121,6 +133,23 @@ export interface Booking {
   meet_url?: string;
   /** Guests invited through Google besides the host and the booker (only for people in the meeting). */
   attendees?: { email: string; name: string; user_id: string | null }[];
+}
+
+export interface BookingRespondInput {
+  response: 'accepted' | 'declined' | 'suggested';
+  note?: string;
+  suggested_start?: string;
+  suggested_end?: string;
+}
+
+export interface BookingResponse {
+  user_id: string;
+  name: string;
+  response: 'accepted' | 'declined' | 'suggested';
+  note: string;
+  suggested_start: string | null;
+  suggested_end: string | null;
+  created_at: string;
 }
 
 export interface BookingInput {
@@ -168,6 +197,9 @@ export const statusApi = {
 };
 
 export interface Availability {
+  /** That person's hours that day: where a half day splits. */
+  work_start?: string | null;
+  work_end?: string | null;
   host_user_id: string;
   date: string;
   minutes: number;
@@ -186,5 +218,8 @@ export const bookingApi = {
       'Could not load bookings'
     ),
   create: (input: BookingInput) => call<Booking>(() => api.post('/bookings', input), 'Could not book the slot'),
-  cancel: (id: string) => call<void>(() => api.delete(`/bookings/${id}`), 'Could not cancel the booking')
+  cancel: (id: string) => call<void>(() => api.delete(`/bookings/${id}`), 'Could not cancel the booking'),
+  /** A person who was put in a booking accepts, declines or suggests another time. */
+  respond: (id: string, input: BookingRespondInput) => call<BookingResponse>(() => api.post(`/bookings/${id}/respond`, input), 'Could not send your answer'),
+  responses: (id: string) => call<BookingResponse[]>(() => api.get(`/bookings/${id}/responses`), 'Could not load the answers')
 };

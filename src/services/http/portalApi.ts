@@ -74,7 +74,31 @@ async function call<T>(fn: () => Promise<{ data: T }>, fallback: string): Promis
   }
 }
 
+export interface AvailabilityBlock {
+  start: string;
+  end: string;
+  /** "busy": a meeting or busy event (no title, no guests). "unavailable": leave, a half day, a break or a day off (no reason). */
+  kind: 'busy' | 'unavailable';
+}
+export interface AvailabilityDay {
+  date: string;
+  /** "HH:MM", office time. */
+  work_start: string | null;
+  work_end: string | null;
+  off: boolean;
+  blocks: AvailabilityBlock[];
+}
+export interface PersonAvailability {
+  id: string;
+  name: string;
+  avatar_url: string | null;
+  days: AvailabilityDay[];
+}
+
 export const portalApi = {
+  /** When the project team (the people of the subfolders this client can see) is free or busy: never why, never with whom. At most 14 days. */
+  teamAvailability: (from: string, to: string) =>
+    call<PersonAvailability[]>(() => api.get('/portal/team-availability', { params: { from, to } }), 'Could not load the team calendar'),
   projects: () => call<PortalProject[]>(() => api.get('/portal/projects'), 'Could not load your projects'),
   /** The client's own mid-way changes for a subfolder (with the team's replies). */
   changes: (subfolderId: string) => call<ActivityList>(() => api.get(`/portal/subfolders/${subfolderId}/changes`), 'Could not load the mid-way changes'),

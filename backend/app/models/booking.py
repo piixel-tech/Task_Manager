@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from typing import Literal
 
 from beanie import Document, PydanticObjectId
 from pydantic import BaseModel, Field
@@ -33,6 +34,22 @@ class Booking(Document):
     class Settings:
         name = "bookings"
         indexes = [IndexModel([("host_user_id", 1), ("start", 1)]), IndexModel([("booked_by", 1), ("start", 1)]), IndexModel([("attendees.user_id", 1), ("start", 1)])]
+
+
+class BookingResponse(Document):
+    """How one team member answered a booking they were put in: accepted, declined, or suggested another time. One per person."""
+
+    booking_id: PydanticObjectId
+    user_id: PydanticObjectId
+    response: Literal["accepted", "declined", "suggested"]
+    note: str = ""
+    suggested_start: datetime | None = None
+    suggested_end: datetime | None = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+    class Settings:
+        name = "booking_responses"
+        indexes = [IndexModel([("booking_id", 1), ("user_id", 1)], unique=True)]
 
 
 def involving(user_id: PydanticObjectId) -> dict:

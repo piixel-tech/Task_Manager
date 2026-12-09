@@ -28,7 +28,9 @@ import { PageHeader } from '../../../components/ui/PageHeader';
 import { useAuthStore } from '../../../store/authStore';
 import { useDailyStatusStore } from '../../../store/useDailyStatusStore';
 import { useWorkspaceStore } from '../../../store/useWorkspaceStore';
-import { dayOffOn } from '../../workspace/dayOff';
+import { dayOffOn, type DayOff } from '../../workspace/dayOff';
+import { clock12, halfTimes, hoursOr } from '../../workspace/halfDay';
+import { dayHoursOn, rangesOf, useWorkingHours } from '../../workspace/workingHours';
 import { UpcomingHolidays } from '../../workspace/UpcomingHolidays';
 import { useConfirm } from '../../../hooks/useConfirm';
 import { socket } from '../../../services/socket';
@@ -37,10 +39,15 @@ import { externalEventApi, type ExternalEvent } from '../../../services/http/int
 import { statusMeta } from '../../status/statusMeta';
 import { EditDayModal, EditedTag, statusLabel } from '../../status/components/EditDayModal';
 import { MonthStatusBoard } from '../components/MonthStatusBoard';
+import { MiniMonth, type MiniDay } from '../components/MiniMonth';
+import { DayTimeline } from '../components/DayTimeline';
+import type { AgendaItem } from '../agenda';
 import { MeetLink } from '../../google/MeetButtons';
 import { Modal } from '../../../components/ui/Modal';
 import { BookingConfirmedModal } from '../components/BookingConfirmedModal';
+import { BookingAnswer, BookingResponses } from '../components/BookingAnswer';
 import { EmailInvite, guestPayload, MemberSelect, type GuestPerson } from '../components/GuestFields';
+import { MeetingRequests } from '../components/MeetingRequests';
 import { directoryApi } from '../../../services/http/directoryApi';
 import { KIND_META, type DayKind } from '../dayStatusMeta';
 
@@ -55,7 +62,6 @@ const SLOT_KINDS: Record<SlotKind, { label: string; className: string }> = {
   available: { label: 'Available', className: 'border-[var(--tm-border)] bg-[var(--tm-card)] text-[var(--tm-ink)] hover:border-[var(--tm-solid)]' }
 };
 const DURATIONS = [30, 60, 90, 120];
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 /** Soft tints for booking rows, from the status/accent tokens so dark mode follows. */
 const PASTELS = [
@@ -113,11 +119,8 @@ export const CalendarPage: React.FC = () => {
   const [teamError, setTeamError] = useState<string | null>(null);
   const [scrolled, setScrolled] = useState(false);
   const [monthOpen, setMonthOpen] = useState(false); // phones: the month grid is hidden until asked for
-  /** Mini month: the date being hovered (or just tapped) shows a tooltip and the summary line. */
-  const [hoverDay, setHoverDay] = useState<Date | null>(null);
   /** Mini month: a legend chip filters the grid to just those days. */
   const [legendFilter, setLegendFilter] = useState<DayKind | null>(null);
-  const tapTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   /** Someone else's calendar: the "Book a slot" section flashes briefly after "Book meeting" or a day click scrolls to it. */
   const [flash, setFlash] = useState(false);
   const flashTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -200,6 +203,7 @@ export const CalendarPage: React.FC = () => {
   const selectedStatus = statusByDate.get(ymd(selected));
   const selectedEntry = statuses.find((s) => s.date === ymd(selected));
   const [editingDay, setEditingDay] = useState(false);
+  const [zoomed, setZoomed] = useState(false); // the selected day, opened as a timeline
   const isPastDay = isBefore(selected, startOfDay(new Date()));
   const onLeave = selectedStatus === 'leave';
   // Holidays and weekly offs (workspace settings) are shown as a band on the day; booking stays open.
@@ -208,9 +212,18 @@ export const CalendarPage: React.FC = () => {
     if (!workspace) void useWorkspaceStore.getState().load();
   }, [workspace]);
   const hostCompany = people.get(hostId)?.company_id ?? (isOwn ? me?.companyId : null) ?? null;
+  // Their own working hours (Settings > Calendar hours) decide their days off and the times offered.
+  const { week } = useWorkingHours(hostId || null);
+  /** The hours they work on a day: their own, else the workspace's. */
+  const hoursOn = (day: Date) => {
+    const own = dayHoursOn(week, day);
+    return hoursOr(own && !own.off ? { work_start: own.start, work_end: own.end } : null, workspace);
+  };
   // A weekly off the person marked Present or WFH is a normal working day; holidays stay off.
   const dayOff = (day: Date) => {
-    const off = dayOffOn(workspace, ymd(day), hostCompany);
+    let off: DayOff | null = dayOffOn(workspace, ymd(day), hostCompany);
+    const own = dayHoursOn(week, day);
+    if (own && off?.kind !== 'holiday') off = own.off ? { kind: 'weekoff', name: 'Week off' } : null;
     const st = statusByDate.get(ymd(day));
     return off?.kind === 'weekoff' && (st === 'present' || st === 'wfh') ? null : off;
   };
@@ -235,7 +248,21 @@ export const CalendarPage: React.FC = () => {
     if (st) monthCounts.set(st, (monthCounts.get(st) ?? 0) + 1);
     if (dayOff(d)?.kind === 'holiday') monthCounts.set('holiday', (monthCounts.get('holiday') ?? 0) + 1);
   }
-  const summaryDay = hoverDay ?? selected;
+  const describeDay = (day: Date, inMonth: boolean): MiniDay => {
+    const status = inMonth ? statusByDate.get(ymd(day)) : undefined;
+    const off = inMonth ? dayOff(day) : null;
+    const holiday = off?.kind === 'holiday';
+    const weekend = off?.kind === 'weekoff';
+    return {
+      label: `${format(day, 'EEEE d MMMM')}${holiday ? `, ${off.name}` : weekend ? ', weekly off' : ''}${status ? `, ${approvedLeaveOn(day) ? 'approved holiday' : KIND_META[status].long}` : ''}`,
+      detail: dayDetail(day),
+      circle: status ? statusTint(status) : undefined,
+      colored: !!status,
+      weekend,
+      holiday,
+      matches: !legendFilter || (legendFilter === 'holiday' ? holiday : status === legendFilter)
+    };
+  };
 
   // Which start times can be booked comes from the server: working hours and days and the host's off half are the backend's rules
   // (Settings > Workspace). It is asked again whenever the settings, the bookings or the statuses change.
@@ -259,28 +286,74 @@ export const CalendarPage: React.FC = () => {
     return () => {
       live = false;
     };
-  }, [canBook, hostId, selected, duration, bookings, statuses, workspace]);
+  }, [canBook, hostId, selected, duration, bookings, statuses, workspace, week]);
 
-  /** Every start time inside the workspace hours, each one of: past, booked by someone else, one of my meetings, or available. Times the
+  /** Every start time inside their working hours, each one of: past, booked by someone else, one of my meetings, or available. Times the
    *  host is simply off (their other half, hours that don't fit) are left out. */
   const slots = useMemo(() => {
     const result: { start: Date; kind: SlotKind }[] = [];
-    if (!workspace) return result;
+    const own = dayHoursOn(week, selected);
+    const hours = hoursOr(own && !own.off ? { work_start: own.start, work_end: own.end } : null, workspace);
+    if (!hours || own?.off) return result; // their day off: nothing to offer
     const mins = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
-    const first = addMinutes(startOfDay(selected), mins(workspace.work_start));
-    const last = addMinutes(startOfDay(selected), mins(workspace.work_end));
+    const first = addMinutes(startOfDay(selected), mins(hours.work_start));
+    const last = addMinutes(startOfDay(selected), mins(hours.work_end));
     const mine = (b: Booking) => b.booked_by === me?.id || b.host_user_id === me?.id || !!b.attendees?.some((a) => a.user_id === me?.id);
     for (let t = first; isBefore(t, last); t = addMinutes(t, STEP_MINUTES)) {
       const end = addMinutes(t, duration);
       const overlapping = bookings.filter((b) => parseISO(b.start) < end && parseISO(b.end) > t);
       const busyElsewhere = external.some((e) => e.busy && !e.all_day && parseISO(e.start) < end && parseISO(e.end) > t);
+      const minute = (t.getTime() - startOfDay(selected).getTime()) / 60000;
+      const inBreak = !!own?.slots?.length && !own.slots.some((s) => minute >= mins(s.start) && minute < mins(s.end));
+      if (inBreak && isBefore(t, new Date())) continue;
       if (isBefore(t, new Date())) result.push({ start: t, kind: 'past' });
       else if (freeStarts?.has(t.getTime())) result.push({ start: t, kind: 'available' });
       else if (overlapping.some(mine)) result.push({ start: t, kind: 'mine' });
       else if (overlapping.length > 0 || busyElsewhere) result.push({ start: t, kind: 'booked' });
     }
     return result;
-  }, [selected, duration, bookings, external, workspace, freeStarts, me?.id]);
+  }, [selected, duration, bookings, external, workspace, week, freeStarts, me?.id]);
+
+  /** "Working 10:00 AM – 6:00 PM" for the picked day, following their hours and any leave. */
+  const workingText = (): string | null => {
+    const off = dayOff(selected);
+    if (off) return off.kind === 'holiday' ? null : 'Day off';
+    if (onLeave) return 'On leave';
+    const hours = hoursOn(selected);
+    if (!hours) return null;
+    if (selectedStatus === 'half_day' && selectedEntry?.half) return `Working ${halfTimes(selectedEntry.half, hours)}`;
+    const own = dayHoursOn(week, selected);
+    const ranges = own && !own.off ? rangesOf(own) : [{ start: hours.work_start, end: hours.work_end }];
+    return `Working ${ranges.map((r) => `${clock12(r.start)} – ${clock12(r.end)}`).join(', ')}`;
+  };
+
+  /** A day's meetings as I may see them: in full when I'm part of one (or an admin), otherwise only that the time is booked. The
+   *  server hides the details too; this decides what to write instead. */
+  const agendaOn = (day: Date): AgendaItem[] => {
+    const nameOf = (id: string) => (id === me?.id ? 'you' : (people.get(id)?.name ?? 'a teammate'));
+    const meetings: AgendaItem[] = bookings
+      .filter((b) => isSameDay(parseISO(b.start), day))
+      .map((b) => {
+        const involved = b.host_user_id === me?.id || b.booked_by === me?.id || !!b.attendees?.some((a) => a.user_id === me?.id);
+        const base = { id: b.id, start: parseISO(b.start), end: parseISO(b.end) };
+        if (!involved && me?.role !== 'admin') return { ...base, title: 'Booked', private: true };
+        return {
+          ...base,
+          title: b.title,
+          private: false,
+          who: `Booked by ${nameOf(b.booked_by ?? '')} · with ${nameOf(b.host_user_id)}`,
+          guests: b.attendees?.map((a) => a.name || a.email),
+          note: b.note,
+          meetUrl: b.meet_url,
+          canCancel: me?.role === 'admin' || b.host_user_id === me?.id || b.booked_by === me?.id
+        };
+      });
+    const elsewhere: AgendaItem[] = externalOn(day)
+      .filter((e) => e.busy || !e.private)
+      .map((e) => ({ id: e.id, start: parseISO(e.start), end: parseISO(e.end), title: e.private ? 'Booked' : e.title, private: e.private, external: true, allDay: e.all_day }));
+    return [...meetings, ...elsewhere].sort((a, b) => a.start.getTime() - b.start.getTime());
+  };
+  const meetingsByDay = new Map(gridDays.map((d) => [ymd(d), agendaOn(d).filter((i) => !i.allDay)]));
 
   const changeMonth = (delta: number) => {
     const next = addMonths(month, delta);
@@ -398,10 +471,16 @@ export const CalendarPage: React.FC = () => {
     flashTimer.current = setTimeout(() => setFlash(false), 1600);
     requestAnimationFrame(() => slotsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
   };
-  /** A click on a day in a month view: always selects it; on someone else's calendar a future day also scrolls to "Book a slot". */
+  /** A click on a day in a month view: selects it and opens its timeline (where a free time can be booked straight away). */
   const pickDay = (day: Date) => {
-    if (canOpenPicker && !isBefore(day, startOfDay(new Date()))) goToBook(startOfDay(day));
-    else setSelected(day);
+    pickDate(startOfDay(day));
+    setZoomed(true);
+  };
+  const workingRanges = (day: Date) => {
+    const hours = hoursOn(day);
+    if (!hours || dayOff(day) || statusByDate.get(ymd(day)) === 'leave') return [];
+    const own = dayHoursOn(week, day);
+    return own && !own.off ? rangesOf(own) : [{ start: hours.work_start, end: hours.work_end }];
   };
   const firstName = (host?.name ?? '').trim().split(/\s+/)[0] || 'them';
 
@@ -461,108 +540,26 @@ export const CalendarPage: React.FC = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[300px_minmax(0,1fr)]">
+      {isOwn && <MeetingRequests openOnly />}
+
+      {/* break-words: a long link in a booking, note or Google event must wrap, never push the page sideways. */}
+      <div className="grid grid-cols-1 gap-6 break-words xl:grid-cols-[300px_minmax(0,1fr)]">
         {/* Left rail: mini month + people */}
-        <div className="space-y-6 max-md:contents">
-          <Card className={`!p-0 max-md:order-1 ${monthOpen ? '' : 'max-md:hidden'}`}>
-            <CardContent className="pt-6">
-              <div className="mb-4 flex items-center justify-between">
-                <h3 className="text-[16px] font-extrabold text-[var(--tm-ink)]">{format(month, 'MMMM yyyy')}</h3>
-                <div className="flex items-center gap-1.5">
-                  <Button variant="solid" size="sm" onClick={() => changeMonth(-1)} aria-label="Previous month">
-                    <ChevronLeft className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setMonth(startOfMonth(new Date()));
-                      setSelected(startOfDay(new Date()));
-                    }}
-                  >
-                    Today
-                  </Button>
-                  <Button variant="solid" size="sm" onClick={() => changeMonth(1)} aria-label="Next month">
-                    <ChevronRight className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-              <div className="grid grid-cols-7 text-center text-[10.5px] font-bold uppercase tracking-wider text-[var(--tm-ink-muted)]">
-                {WEEKDAYS.map((d) => (
-                  <div key={d} className="py-1">
-                    {d.slice(0, 2)}
-                  </div>
-                ))}
-              </div>
-              <div className={`mt-1 grid grid-cols-7 gap-y-1 ${loading ? 'opacity-60' : ''}`} onMouseLeave={() => setHoverDay(null)}>
-                {gridDays.map((day, idx) => {
-                  const key = ymd(day);
-                  const inMonth = isSameMonth(day, month);
-                  const status = inMonth ? statusByDate.get(key) : undefined;
-                  const off = inMonth ? dayOff(day) : null;
-                  const holiday = off?.kind === 'holiday';
-                  const weekend = off?.kind === 'weekoff';
-                  const isSelected = isSameDay(day, selected);
-                  const isToday = isSameDay(day, new Date());
-                  const label = `${format(day, 'EEEE d MMMM')}${holiday ? `, ${off.name}` : weekend ? ', weekly off' : ''}${status ? `, ${approvedLeaveOn(day) ? 'approved holiday' : KIND_META[status].long}` : ''}`;
-                  const matches = !legendFilter || (legendFilter === 'holiday' ? holiday : status === legendFilter);
-                  const tipOpen = !!hoverDay && isSameDay(hoverDay, day);
-                  const col = idx % 7;
-                  // One ring at most: today = solid charcoal ring, holiday = dashed purple ring, selected = a thin ring only when neither applies.
-                  // A status is the tinted circle (full amber for a half day); the number takes the dark shade of its colour.
-                  const ring = isToday ? '2px solid var(--tm-ink)' : holiday ? '1.5px dashed var(--st-holiday)' : undefined;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => {
-                        pickDay(day);
-                        setHoverDay(day);
-                        clearTimeout(tapTimer.current);
-                        tapTimer.current = setTimeout(() => setHoverDay(null), 2500);
-                      }}
-                      onMouseEnter={() => inMonth && setHoverDay(day)}
-                      onFocus={() => inMonth && setHoverDay(day)}
-                      onBlur={() => setHoverDay(null)}
-                      aria-label={label}
-                      aria-pressed={isSelected}
-                      className={`relative mx-auto flex h-11 w-9 flex-col items-center gap-0.5 transition-opacity ${inMonth ? '' : 'opacity-30'} ${matches ? '' : 'opacity-20'}`}
-                    >
-                      <span
-                        style={{
-                          ...(status ? statusTint(status) : {}),
-                          ...(holiday ? { color: 'var(--st-holiday)' } : {}),
-                          ...(ring ? { outline: ring, outlineOffset: -1 } : {})
-                        }}
-                        className={`grid h-8 w-8 place-items-center rounded-full text-[12.5px] ${isToday ? 'font-extrabold' : 'font-bold'} transition-shadow ${
-                          status || holiday ? '' : weekend ? 'text-[var(--tm-ink-muted)]' : 'text-[var(--tm-ink)]'
-                        } ${
-                          isSelected && !ring
-                            ? 'ring-[1.5px] ring-[var(--tm-border-strong)]'
-                            : !ring
-                              ? 'hover:ring-1 hover:ring-[var(--tm-border-strong)]'
-                              : ''
-                        }`}
-                      >
-                        {format(day, 'd')}
-                      </span>
-                      {tipOpen && (
-                        <span
-                          role="tooltip"
-                          className={`pointer-events-none absolute bottom-full z-30 mb-1 whitespace-nowrap rounded-md bg-[var(--tm-ink)] px-2 py-1 text-[11px] font-semibold text-[var(--tm-card)] shadow-soft-sm ${
-                            col === 0 ? 'left-0' : col === 6 ? 'right-0' : 'left-1/2 -translate-x-1/2'
-                          }`}
-                        >
-                          {format(day, 'EEE, d MMM')} · {dayDetail(day)}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-              <p aria-live="polite" className="mt-3 text-center text-[12px] font-semibold text-[var(--tm-ink)]">
-                {isSameDay(summaryDay, new Date()) ? 'Today' : format(summaryDay, 'EEE, d MMM')} · {dayDetail(summaryDay)}
-              </p>
+        <div className="min-w-0 space-y-6 max-md:contents md:max-xl:order-last md:max-xl:grid md:max-xl:grid-cols-2 md:max-xl:items-start md:max-xl:gap-6 md:max-xl:space-y-0">
+          <MiniMonth
+            className={`max-md:order-1 ${monthOpen ? '' : 'max-md:hidden'}`}
+            month={month}
+            days={gridDays}
+            selected={selected}
+            loading={loading}
+            onPick={pickDay}
+            onMonth={changeMonth}
+            onToday={() => {
+              setMonth(startOfMonth(new Date()));
+              setSelected(startOfDay(new Date()));
+            }}
+            describe={describeDay}
+            legend={
               <div className="mt-3 flex flex-wrap justify-center gap-1.5 text-[11.5px] text-[var(--tm-ink-muted)]">
                 {MINI_LEGEND.map((k) => {
                   const active = legendFilter === k;
@@ -587,8 +584,8 @@ export const CalendarPage: React.FC = () => {
                   );
                 })}
               </div>
-            </CardContent>
-          </Card>
+            }
+          />
 
           <div className="space-y-6 max-md:order-3">
           <UpcomingHolidays />
@@ -656,6 +653,7 @@ export const CalendarPage: React.FC = () => {
             people={people}
             dayOff={dayOff}
             loading={loading}
+            meetings={meetingsByDay}
           />
           </div>
           <div className="relative grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -671,7 +669,7 @@ export const CalendarPage: React.FC = () => {
                     {selectedStatus ? (
                       <span className="flex flex-wrap items-center gap-2">
                         <StatusChip tone={statusMeta(selectedStatus)?.tone} size="sm" dot>
-                          {statusLabel(selectedStatus, selectedEntry?.half)}
+                          {statusLabel(selectedStatus, selectedEntry?.half, selectedEntry)}
                         </StatusChip>
                         {selectedEntry?.login_at && selectedStatus !== 'leave' && (
                           <span className="text-[12px] tabular-nums text-[var(--tm-ink-muted)]">Login {format(parseISO(selectedEntry.login_at), 'h:mm a')}</span>
@@ -682,6 +680,12 @@ export const CalendarPage: React.FC = () => {
                       <StatusChip tone="neutral" size="sm" dot>
                         No status set
                       </StatusChip>
+                    )}
+                    {workingText() && (
+                      <p className="mt-2 flex items-center gap-1.5 text-[12px] font-semibold tabular-nums text-[var(--tm-ink-soft)]">
+                        <Clock className="h-3.5 w-3.5 shrink-0" />
+                        {workingText()}
+                      </p>
                     )}
                     {me?.role === 'admin' && !isBefore(startOfDay(new Date()), selected) && host && (
                       <Button size="sm" variant="outline" className="ml-2" onClick={() => setEditingDay(true)} leftIcon={<Pencil className="h-3.5 w-3.5" />}>
@@ -713,15 +717,19 @@ export const CalendarPage: React.FC = () => {
                                 <Clock className="h-3.5 w-3.5" />
                                 {format(parseISO(b.start), 'HH:mm')} - {format(parseISO(b.end), 'HH:mm')}
                               </div>
-                              <div className="mt-0.5 truncate text-[13px] font-bold text-[var(--tm-ink)]">{b.title}</div>
-                              {b.note && <p className="mt-0.5 text-[12px] leading-snug text-[var(--tm-ink-soft)]">{b.note}</p>}
+                              <div className="mt-0.5 truncate text-[13px] font-bold text-[var(--tm-ink)]">{b.title === 'Busy' ? 'Booked' : b.title}</div>
+                              {b.note && <p className="mt-0.5 whitespace-pre-wrap break-words text-[12px] leading-snug text-[var(--tm-ink-soft)]">{b.note}</p>}
                               {b.title !== 'Busy' && (
                                 <p className="mt-1 text-[11.5px] text-[var(--tm-ink-soft)]">
-                                  Booked by {b.booked_by === me?.id ? 'you' : (people.get(b.booked_by)?.name ?? 'a teammate')}
+                                  Booked by {b.booked_by === me?.id ? 'you' : (people.get(b.booked_by ?? '')?.name ?? 'a teammate')}
                                   {b.host_user_id !== hostId && ` · with ${people.get(b.host_user_id)?.name ?? 'a teammate'}`}
                                 </p>
                               )}
                               <MeetLink url={b.meet_url} className="mt-2 inline-block" />
+                              {b.title !== 'Busy' && <BookingResponses bookingId={b.id} />}
+                              {b.title !== 'Busy' && me?.role !== 'client' && b.booked_by !== me?.id && (b.host_user_id === me?.id || !!b.attendees?.some((a) => a.user_id === me?.id)) && (
+                                <BookingAnswer booking={b} onAnswered={load} />
+                              )}
                             </div>
                             {canCancel && (
                               <Button
@@ -900,6 +908,34 @@ export const CalendarPage: React.FC = () => {
           </motion.button>
         )}
       </AnimatePresence>
+
+        <DayTimeline
+          isOpen={zoomed}
+          onClose={() => setZoomed(false)}
+          day={selected}
+          onDay={(delta) => pickDate(addDays(selected, delta))}
+          title={isOwn ? 'Your day' : `${host?.name ?? 'Their'}${host ? '’s' : ''} day`}
+          items={agendaOn(selected)}
+          working={workingRanges(selected)}
+          badges={
+            <>
+              <StatusChip tone={statusMeta(selectedStatus)?.tone ?? 'neutral'} size="sm" dot>
+                {selectedStatus ? statusLabel(selectedStatus, selectedEntry?.half, selectedEntry) : 'No status set'}
+              </StatusChip>
+              {workingText() && <span className="text-[12px] font-semibold tabular-nums text-[var(--tm-ink-soft)]">{workingText()}</span>}
+              {dayOff(selected)?.kind === 'holiday' && <StatusChip tone="neutral" size="sm">{dayOff(selected)?.name}</StatusChip>}
+            </>
+          }
+          freeStarts={canBook ? slots.filter((s) => s.kind === 'available').map((s) => s.start) : undefined}
+          duration={duration}
+          durations={canBook ? DURATIONS : undefined}
+          onDuration={setDuration}
+          onBook={canBook ? setSlotStart : undefined}
+          onCancel={(id) => {
+            const booking = bookings.find((b) => b.id === id);
+            if (booking) void cancelBooking(booking);
+          }}
+        />
 
       {editingDay && host && (
         <EditDayModal isOpen onClose={() => setEditingDay(false)} person={{ id: hostId, name: host.name }} date={ymd(selected)} current={selectedEntry ?? null} onSaved={load} />
