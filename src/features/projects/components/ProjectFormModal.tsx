@@ -10,6 +10,7 @@ import { userService } from '../../../services';
 import { fetchCompanies, type ApiCompany } from '../../../services/http/mappers';
 import { projectApi, type ProjectDetail, type UserBrief } from '../../../services/http/projectApi';
 import { PeoplePicker } from './PeoplePicker';
+import { HideFromClientRow } from '../../clients/HideFromClientRow';
 
 interface Props {
   isOpen: boolean;
@@ -36,6 +37,7 @@ export const ProjectFormModal: React.FC<Props> = ({ isOpen, onClose, project, on
   const [subName, setSubName] = useState('');
   const [heads, setHeads] = useState<string[]>([]);
   const [members, setMembers] = useState<string[]>([]);
+  const [hidden, setHidden] = useState(true);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -47,6 +49,7 @@ export const ProjectFormModal: React.FC<Props> = ({ isOpen, onClose, project, on
     setSubName('');
     setHeads([]);
     setMembers([]);
+    setHidden(true);
     Promise.all([fetchCompanies(), projectApi.directory(), userService.getUsers()])
       .then(([cs, dir, users]) => {
         setCompanies(cs);
@@ -94,7 +97,7 @@ export const ProjectFormModal: React.FC<Props> = ({ isOpen, onClose, project, on
             start_date: startDate || null,
             description: description.trim(),
             client_ids: clientIds,
-            first_subfolder: { name: subName.trim(), head_ids: heads, member_ids: members }
+            first_subfolder: { name: subName.trim(), head_ids: heads, member_ids: members, client_visible: !hidden }
           });
       },
       successTitle: project ? 'Project updated' : 'Project created'
@@ -207,6 +210,7 @@ export const ProjectFormModal: React.FC<Props> = ({ isOpen, onClose, project, on
               />
             </FieldGroup>
             <PeoplePicker label="Members" people={team} value={members} onChange={setMembers} lockedIds={heads} />
+            <HideFromClientRow hidden={hidden} onChange={setHidden} text="The project’s clients see nothing of this subfolder." />
           </div>
         )}
 

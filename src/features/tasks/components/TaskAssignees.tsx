@@ -59,7 +59,6 @@ export const AssigneeStatusList: React.FC<{ task: ApiTask; statusLabel: (s: stri
           <span className="flex shrink-0 items-center gap-2 text-[12px] font-semibold text-[var(--tm-ink-soft)]">
             {a.timer_running && <span className="h-2 w-2 rounded-full bg-[var(--tm-success)]" title="Timer running" />}
             {statusLabel(a.status)}
-            <span className="tabular-nums text-[var(--tm-ink-muted)]">{a.progress}%</span>
           </span>
         </li>
       ))}

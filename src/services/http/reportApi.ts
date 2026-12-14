@@ -50,7 +50,7 @@ export interface MonthlyReport {
     /** Working days so far this month; 0 in snapshots made before it was tracked. */
     scheduled_days?: number;
     off_dates?: string[];
-    days: { date: string; status: DayStatus; login_time: string | null; late_minutes?: number | null; half?: 'first' | 'second' | null; edited?: boolean; edited_by?: string | null }[];
+    days: { date: string; status: DayStatus; login_time: string | null; late_minutes?: number | null; half?: 'first' | 'second' | null; work_start?: string | null; work_end?: string | null; edited?: boolean; edited_by?: string | null }[];
   };
   tasks: { assigned: number; completed: number; early: number; on_time: number; late: number; pending: number; overdue?: number };
   time: { total_seconds: number; avg_seconds_per_day: number; working_days: number };

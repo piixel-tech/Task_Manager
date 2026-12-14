@@ -149,7 +149,7 @@ export const BookingConfirmedModal: React.FC<BookingConfirmedModalProps> = ({ bo
               exit={reduced ? { opacity: 0, transition: { duration: 0 } } : { scale: 0.88, opacity: 0, transition: { duration: 0.24, ease: [0.4, 0, 0.2, 1] } }}
               transition={{ type: 'spring', stiffness: 170, damping: 19, delay: 0.05 }}
               style={{ transformOrigin: '50% 0%' }}
-              className="glass-strong overflow-hidden rounded-[var(--tm-radius-xl)]"
+              className="glass-strong max-h-[calc(100dvh-2rem)] overflow-y-auto overflow-x-hidden rounded-[var(--tm-radius-xl)]"
             >
               {/* Stub: the check and the date */}
               <div className="flex flex-col items-center px-7 pb-5 pt-7 text-center">

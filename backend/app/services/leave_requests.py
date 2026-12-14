@@ -5,11 +5,12 @@ from typing import Iterable
 from beanie import PydanticObjectId
 from fastapi import HTTPException, status
 
-from app.core.config import settings
 from app.core.timeutil import as_utc, today_local, tz
 from app.models import Company, LeaveRequest, User, Workspace
 from app.schemas.leave_request import LeaveRequestCreate, LeaveRequestOut
+from app.services import attendance as att
 from app.services import email as mail
+from app.services import hours
 from app.services.notify import notify
 from app.services.projects import brief, load_users
 from app.services.ws_manager import manager
@@ -38,10 +39,9 @@ async def when_label(r: LeaveRequest) -> str:
     if r.start_date != r.end_date or r.duration == "full":
         return text
     from app.services import halves
-    from app.models import Workspace
 
     half = r.duration.removesuffix("_half")
-    start, end = halves.hours_of(await Workspace.find_one())
+    start, end = hours.of(await User.get(r.user_id), date.fromisoformat(r.start_date), await Workspace.find_one())
     return f"{_nice(r.start_date)} ({half} half), {halves.times_text(half, start, end)}"
 
 
@@ -88,12 +88,21 @@ async def _email(user_id: PydanticObjectId | None, kind: str, subject: str, head
         await mail.send_quietly(person.email, kind, subject, heading=heading, text=text, button_label=button, path=path)
 
 
-async def _today_is_over() -> bool:
-    """Has today's working day (Settings > Workspace) already ended?"""
-    ws = await Workspace.find_one()
-    end = ws.work_end if ws else f"{settings.WORK_END_HOUR:02d}:00"
+async def _today_is_over(user: User) -> bool:
+    """Has this person's working day already ended?"""
+    end = hours.of(user, today_local(), await Workspace.find_one())[1]
     now = datetime.now(tz())
     return now.hour * 60 + now.minute >= int(end[:2]) * 60 + int(end[3:5])
+
+
+async def sync_days(r: LeaveRequest) -> None:
+    """The request's days take (or give back) their status at once, and open calendars and dashboards follow."""
+    await att.apply_requests(date.fromisoformat(r.start_date), date.fromisoformat(r.end_date), [r.user_id])
+    try:
+        staff = await User.find({"role": {"$in": ["admin", "employee"]}, "is_active": True}).to_list()
+        await manager.send_to_users([u.id for u in staff], "daily_status", {"user_id": str(r.user_id), "date": r.start_date})
+    except Exception:  # noqa: BLE001
+        pass
 
 
 async def create_request(user: User, body: LeaveRequestCreate) -> LeaveRequest:
@@ -101,7 +110,7 @@ async def create_request(user: User, body: LeaveRequestCreate) -> LeaveRequest:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Your account is not assigned to a company yet")
     if body.start_date < today_local().isoformat():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "That day is already completed, so you can't apply for leave on it")
-    if body.start_date == today_local().isoformat() and await _today_is_over():
+    if body.start_date == today_local().isoformat() and await _today_is_over(user):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Today's working day is already completed, so you can't apply for leave on it")
     if not set(body.admin_ids) <= {a.id for a in await admins_of(user.company_id)}:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Pick an admin to send it to")
@@ -157,6 +166,8 @@ async def decide(req: LeaveRequest, admin: User, *, approve: bool, reason: str |
     )
     if not result or result.modified_count != 1:
         raise HTTPException(status.HTTP_409_CONFLICT, "This request was already decided")
+    if approve:
+        await sync_days(req)
     word = TYPE_LABEL[req.type]
     if approve:
         title, text = f"Your {word} request was approved", f"{admin.name} approved {await when_label(req)}."
@@ -191,6 +202,7 @@ async def cancel_request(req: LeaveRequest, user: User) -> LeaveRequest:
         raise HTTPException(status.HTTP_409_CONFLICT, "This request was just decided or cancelled. Refresh and try again")
     req.status, req.cancelled_at, req.cancelled_from = "cancelled", now, was
     if was == "approved":
+        await sync_days(req)
         await notify(
             [req.decided_by or req.admin_id],
             type="leave_cancelled",
@@ -227,12 +239,16 @@ async def outs(requests: Iterable[LeaveRequest]) -> list[LeaveRequestOut]:
     requests = list(requests)
     people = await load_users([i for r in requests for i in (r.user_id, *recipients(r), r.decided_by) if i])
     companies = {c.id: c.name for c in await Company.find({"_id": {"$in": list({r.company_id for r in requests})}}).to_list()} if requests else {}
+    ws = await Workspace.find_one()
     out = []
     for r in requests:
         if r.user_id not in people or r.admin_id not in people:
             continue
+        work_start, work_end = hours.of(people[r.user_id], date.fromisoformat(r.start_date), ws)
         out.append(
             LeaveRequestOut(
+                work_start=work_start,
+                work_end=work_end,
                 id=r.id,
                 user=brief(people[r.user_id]),
                 company_id=r.company_id,

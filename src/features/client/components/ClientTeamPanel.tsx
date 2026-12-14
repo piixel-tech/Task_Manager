@@ -76,7 +76,7 @@ export const ClientTeamPanel: React.FC<Props> = ({ project, day, onDay, meetings
     const saved: { booking: Booking | null } = { booking: null };
     const ok = await confirm({
       title: `Book ${label}?`,
-      message: `${chosen.map((p) => p.name).join(', ')} will be told, and can decline or suggest another time.`,
+      message: `${chosen.map((p) => p.name).join(', ')} will be told.`,
       confirmLabel: 'Book slot',
       send: true,
       action: async () => {

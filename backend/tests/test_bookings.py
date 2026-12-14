@@ -147,6 +147,7 @@ async def test_busy_for_everyone_details_for_people_involved(client, alice, bob,
     seen_by_carol = (await client.get(url, headers=carol.headers)).json()
     assert len(seen_by_carol) == 1
     assert seen_by_carol[0]["title"] == "Busy" and seen_by_carol[0]["note"] == ""
+    assert seen_by_carol[0]["booked_by"] is None and seen_by_carol[0]["attendees"] == []
 
     for person in (alice, bob, admin):
         row = (await client.get(url, headers=person.headers)).json()[0]

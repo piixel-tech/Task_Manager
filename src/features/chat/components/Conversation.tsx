@@ -43,7 +43,7 @@ const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 /** The normal task form, filled in from a message: first line as the title, the text as the description. */
 function prefillFrom(m: ChatMessage, group: ChatGroup): TaskPrefill {
   const text = m.text.trim();
-  const description = m.html && m.body ? m.body : text ? text.split(/\n+/).map((l) => `<p>${escapeHtml(l)}</p>`).join('') : m.file ? '<p>See the attached file.</p>' : '';
+  const description = m.html && m.body ? m.body : text ? text.split('\n').map((l) => `<p>${escapeHtml(l)}</p>`).join('') : m.file ? '<p>See the attached file.</p>' : '';
   const title = (text.split('\n')[0] || m.file?.name || 'Task from chat').slice(0, 200);
   return { title, description, messageId: m.id, subfolderId: group.subfolder?.id, projectId: group.subfolder?.project_id, fileName: m.file?.name };
 }
@@ -68,7 +68,7 @@ export const Conversation: React.FC<{ group: ChatGroup; onBack: () => void; onIn
   const presence = useChatStore((s) => s.presence);
   const unreadFrom = useChatStore((s) => s.unreadFrom[group.id] ?? null);
   const jump = useChatStore((s) => (s.jump?.groupId === group.id ? s.jump : null));
-  const { loadOlder, loadNewer, showLatest, clearJump, upsertMessage, removeMessage } = useChatStore.getState();
+  const { loadOlder, loadNewer, showLatest, clearJump, updateMessage, removeMessage } = useChatStore.getState();
 
   // The message being replied to belongs to one chat; a chat with nothing chosen yet starts from its saved draft.
   const draftReply = useDraftStore((s) => s.drafts[group.id]?.reply ?? null);
@@ -136,8 +136,9 @@ export const Conversation: React.FC<{ group: ChatGroup; onBack: () => void; onIn
   }, [unreadFrom, thread?.loaded, group.id, items.length]);
 
   const refreshScheduled = useCallback(() => {
+    if (isClient) return; // clients can't schedule
     chatApi.scheduled(group.id).then((rows) => setScheduledCount(rows.length)).catch(() => {});
-  }, [group.id]);
+  }, [group.id, isClient]);
   useEffect(refreshScheduled, [refreshScheduled]);
   // One of mine arrived: a scheduled message may just have gone out.
   const lastMineId = last?.sender?.id === me.id ? last.id : null;
@@ -214,13 +215,7 @@ export const Conversation: React.FC<{ group: ChatGroup; onBack: () => void; onIn
     });
   };
 
-  const react = async (m: ChatMessage, emoji: string) => {
-    try {
-      upsertMessage(await chatApi.react(m.id, emoji));
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not react');
-    }
-  };
+  const react = (m: ChatMessage, emoji: string) => void useChatStore.getState().toggleReaction(m, emoji);
 
   const remove = (m: ChatMessage, scope: 'me' | 'everyone') =>
     confirm({
@@ -234,7 +229,7 @@ export const Conversation: React.FC<{ group: ChatGroup; onBack: () => void; onIn
       action: async () => {
         await chatApi.deleteMessage(m.id, scope);
         if (scope === 'me') removeMessage(group.id, m.id);
-        else upsertMessage({ ...m, deleted: true, body: '', file: null, duration: null, reply: null, reactions: [] });
+        else updateMessage({ ...m, deleted: true, body: '', file: null, duration: null, reply: null, reactions: [] });
       },
       successTitle: scope === 'everyone' ? 'Message deleted for everyone' : 'Message deleted'
     });
@@ -298,7 +293,7 @@ export const Conversation: React.FC<{ group: ChatGroup; onBack: () => void; onIn
         for (const m of list) {
           await chatApi.deleteMessage(m.id, scope);
           if (scope === 'me') removeMessage(group.id, m.id);
-          else upsertMessage({ ...m, deleted: true, body: '', file: null, duration: null, reply: null, reactions: [] });
+          else updateMessage({ ...m, deleted: true, body: '', file: null, duration: null, reply: null, reactions: [] });
         }
         stopSelecting();
       },
@@ -314,6 +309,7 @@ export const Conversation: React.FC<{ group: ChatGroup; onBack: () => void; onIn
   };
 
   const dm = group.members.length === 2 ? group.members.find((u) => u.id !== me.id) : undefined;
+  const direct = group.direct || group.members.length <= 2; // one to one: no need to say who is typing
   const dmStatus = dm ? presenceLabel(presence[dm.id] ?? group.presence?.[dm.id]) : '';
 
   const prefix = me.role === 'admin' ? '/admin' : '/app';
@@ -331,12 +327,15 @@ export const Conversation: React.FC<{ group: ChatGroup; onBack: () => void; onIn
             <GroupAvatar group={group} size="md" />
           )}
           <span className="min-w-0">
-            <span className="block truncate text-[15px] font-bold text-[var(--tm-ink)]">{group.name}</span>
+            <span className="block truncate text-[15px] font-bold text-[var(--tm-ink)]">
+              {group.name}
+              {dm && group.client_companies?.[dm.id] && <span className="font-medium text-[var(--tm-ink-muted)]"> · {group.client_companies[dm.id]}</span>}
+            </span>
             <span className="block truncate text-[12px] text-[var(--tm-ink-muted)]" aria-live="polite">
               {recorders.length > 0 ? (
                 <span className="font-semibold text-[var(--tm-success)]">{recorders.length === 1 ? `${recorders[0]} is recording audio…` : `${recorders.length} people are recording audio…`}</span>
               ) : typers.length > 0 ? (
-                <TypingNow typers={typers} direct={!!dm} />
+                <TypingNow typers={typers} direct={direct} />
               ) : group.description && !dm ? (
                 <span title={group.description}>{group.description}</span>
               ) : dm && dmStatus ? (
@@ -457,12 +456,18 @@ export const Conversation: React.FC<{ group: ChatGroup; onBack: () => void; onIn
           );
         })}
         {typers.length > 0 && (
-          <div className="flex items-end gap-2 pt-3" role="status" aria-label="Someone is typing">
+          <div className="flex items-end gap-2 pt-3">
             <div className="w-8 shrink-0" />
-            <div className="tm-msg-in flex items-center gap-1 rounded-[18px] rounded-bl-[6px] bg-[var(--tc-other-bg)] px-4 py-3">
-              {[0, 1, 2].map((i) => (
-                <span key={i} className="h-1.5 w-1.5 animate-bounce rounded-full bg-[var(--tm-ink-muted)]" style={{ animationDelay: `${i * 150}ms` }} />
-              ))}
+            <div className="tm-msg-in flex min-w-0 items-center rounded-[18px] rounded-bl-[6px] bg-[var(--tc-other-bg)] px-3.5 py-2.5">
+              {direct ? (
+                <span className="flex items-center gap-1 py-0.5" role="status" aria-label="Typing">
+                  {[0, 1, 2].map((i) => (
+                    <span key={i} className="h-1.5 w-1.5 animate-bounce rounded-full bg-[var(--tm-ink-muted)]" style={{ animationDelay: `${i * 150}ms` }} />
+                  ))}
+                </span>
+              ) : (
+                <TypingNow typers={typers} className="text-[12.5px]" />
+              )}
             </div>
           </div>
         )}
@@ -508,6 +513,7 @@ export const Conversation: React.FC<{ group: ChatGroup; onBack: () => void; onIn
         onCancelReply={() => setReplyTo(null)}
         onRequestApproval={isClient ? undefined : () => setRequesting(true)}
         onScheduled={refreshScheduled}
+        canSchedule={!isClient}
       />
       </div>
 

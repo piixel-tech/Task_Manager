@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from app.core.deps import require_role
 from app.core.timeutil import as_utc, today_local
 from app.models import DeliverablePlan, User
-from app.schemas.client_work import CalendarEvent, ClientAnswer, ClientApprovalRow, ClientOverview, ClientSubfolder, ClientSubfolderDetail, ClientTask, ClientTaskDetail
+from app.schemas.client_work import CalendarEvent, ClientAnswer, ClientApprovalRow, ClientOverview, ClientRework, ClientSubfolder, ClientSubfolderDetail, ClientTask, ClientTaskDetail
 from app.schemas.activity import ActivityCreate, ActivityList, ActivityOut
 from app.services import client_changes, client_work, signoff, team_availability
 from app.models.requirement import Requirement
@@ -123,6 +123,15 @@ async def answer_task_approval(review_id: PydanticObjectId, body: ClientAnswer, 
     await signoff.client_round(user, review_id)  # 404 first: nothing is checked for someone who wasn't asked
     await check_assets(body.file_ids, user)
     await signoff.client_answer(user, review_id, body.decision == "approved", body.comment, list(dict.fromkeys(body.file_ids)))
+    return next(row for _, row in await client_work.approval_rows(user) if row.id == review_id)
+
+
+@router.post("/approvals/{review_id}/rework", response_model=ClientApprovalRow)
+async def rework_task_approval(review_id: PydanticObjectId, body: ClientRework, user: User = Depends(only_clients)) -> ClientApprovalRow:
+    """Send work this client had approved back for changes."""
+    await signoff.client_round(user, review_id)
+    await check_assets(body.file_ids, user)
+    await signoff.client_rework(user, review_id, body.comment, list(dict.fromkeys(body.file_ids)))
     return next(row for _, row in await client_work.approval_rows(user) if row.id == review_id)
 
 

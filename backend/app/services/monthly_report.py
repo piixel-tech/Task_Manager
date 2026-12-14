@@ -10,8 +10,9 @@ from datetime import date, datetime, timedelta, timezone
 from beanie import PydanticObjectId
 from pymongo.errors import DuplicateKeyError
 
+from app.core.readonly import read_only
 from app.core.timeutil import as_utc, to_local_date, today_local, tz
-from app.models import Company, DailyStatus, File, LeaveRequest, MonthlyReport, Project, Subfolder, Task, TaskActivity, TaskReview, TimeLog, User, Workspace
+from app.models import Company, DailyStatus, File, LeaveRequest, MonthlyReport, Project, Subfolder, Task, TaskActivity, TaskReview, User, Workspace
 from app.schemas.report import (
     Attendance,
     AttendanceDay,
@@ -30,7 +31,9 @@ from app.schemas.report import (
 )
 from app.services import richtext
 from app.services import attendance as att
+from app.services import hours
 from app.services.projects import load_users
+from app.services.timer import logs_started_between
 
 MONTH = re.compile(r"^(20\d\d)-(0[1-9]|1[0-2])$")
 WORKING = ("present", "wfh", "half_day")
@@ -202,19 +205,22 @@ async def build_report(user: User, month: str, now: datetime | None = None, comp
     # --- Attendance: the day's status, and "login" = when it was first set that day ---
     await att.fill_absent(first, last, only=user.id)  # finished working days with nothing set are Absent
     start_at = await att.work_start()
+    ws = await Workspace.find_one()
     records = await DailyStatus.find({"user_id": user.id, "date": {"$gte": first.isoformat(), "$lte": last.isoformat()}}).sort("+date").to_list()
     days: list[AttendanceDay] = []
     minutes: list[float] = []
     people = await load_users([r.edits[-1].by for r in records if r.edits])
     for r in records:
-        moment = as_utc(r.first_set_at or r.set_at).astimezone(tz())  # older records only know their latest change
-        if r.status != "absent":  # an Absent day has no login
+        login = att.login_of(r)  # none for Absent, or for a day only an approved request has set
+        moment = login.astimezone(tz()) if login else None
+        if moment is not None:
             minutes.append(moment.hour * 60 + moment.minute)
+        worked_from, worked_to = hours.of(user, date.fromisoformat(r.date), ws)
         editor = people.get(r.edits[-1].by) if r.edits else None
         days.append(
             AttendanceDay(
-                date=r.date, status=r.status, login_time=None if r.status == "absent" else moment.strftime("%H:%M"), half=r.half if r.status == "half_day" else None,
-                late_minutes=att.late_by(r.status, None if r.status == "absent" else moment, start_at),
+                date=r.date, status=r.status, login_time=moment.strftime("%H:%M") if moment else None, work_start=worked_from, work_end=worked_to, half=r.half if r.status == "half_day" else None,
+                late_minutes=att.late_by(r.status, moment, start_at),
                 edited=bool(r.edits), edited_by=editor.name if editor else None,
                 present_from=r.present_from, present_to=r.present_to, present_minutes=r.present_minutes,
             )
@@ -230,7 +236,7 @@ async def build_report(user: User, month: str, now: datetime | None = None, comp
     attendance.scheduled_days, attendance.off_dates = await _schedule(user, first, last, today_local())
 
     # --- Time tracked this month (by this person) ---
-    logs = await TimeLog.find({"user_id": user.id, "started_at": {"$gte": start_utc, "$lt": end_utc}}).to_list()
+    logs = await logs_started_between(user.id, start_utc, end_utc)
     per_task: dict[PydanticObjectId, int] = {}
     logged_days: set[str] = set()
     per_day: dict[str, int] = {}
@@ -351,6 +357,8 @@ async def _get_report(user: User, month: str) -> ReportOut:
     saved = await MonthlyReport.find_one(MonthlyReport.user_id == user.id, MonthlyReport.month == month)
     if saved is None:
         report = await build_report(user, month)
+        if read_only():  # an AI app is only looking: the snapshot is made when the app itself opens the report
+            return report
         try:
             await MonthlyReport(user_id=user.id, month=month, data=report.model_dump(mode="json")).insert()
         except DuplicateKeyError:  # two requests made it at the same moment: use the one that won

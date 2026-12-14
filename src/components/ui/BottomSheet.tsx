@@ -5,7 +5,7 @@ import { useScrollLock } from '../../hooks/useScrollLock';
 
 /**
  * A panel that slides up from the bottom edge, for phones. Taps on the dimmed area or Esc close it, its content scrolls inside,
- * and it keeps clear of the home bar. Only phone-only screens use it, so desktop never renders it.
+ * and it keeps clear of the home bar. On a tablet it is a centred card 560px wide, a little above the bottom edge.
  */
 export const BottomSheet: React.FC<{ isOpen: boolean; onClose: () => void; title: string; children: React.ReactNode; dark?: boolean }> = ({ isOpen, onClose, title, children, dark = false }) => {
   useScrollLock(isOpen);
@@ -26,7 +26,7 @@ export const BottomSheet: React.FC<{ isOpen: boolean; onClose: () => void; title
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`${dark ? 'tm-sidebar' : 'glass-strong'} absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col rounded-t-[var(--tm-radius-xl)] pb-[env(safe-area-inset-bottom)]`}
+        className={`${dark ? 'tm-sidebar' : 'glass-strong'} absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col rounded-t-[var(--tm-radius-xl)] pb-[env(safe-area-inset-bottom)] md:mx-auto md:mb-4 md:max-w-[560px] md:rounded-b-[var(--tm-radius-xl)]`}
       >
         <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-[var(--tm-border-strong)]" aria-hidden />
         <div className="flex items-center justify-between px-5 pb-2 pt-3">

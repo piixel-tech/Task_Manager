@@ -155,7 +155,7 @@ export const OfficePostCard: React.FC<Props> = ({ post, index = 0, onViewed, onR
                 aria-pressed={!!r?.mine}
                 aria-expanded={open}
                 onClick={() => (noHover() && r?.users.length ? setPopover(open ? null : key) : onReact(post, emoji))}
-                className={`inline-flex h-6 items-center gap-1 rounded-full bg-[var(--tp-chip)] px-2 text-[11.5px] text-[var(--tp-chip-ink)] transition-transform hover:scale-105 ${
+                className={`inline-flex h-6 items-center justify-center gap-1 rounded-full bg-[var(--tp-chip)] px-2 max-lg:min-w-11 text-[11.5px] text-[var(--tp-chip-ink)] transition-transform hover:scale-105 ${
                   r?.mine ? 'font-bold ring-1 ring-[var(--tm-primary-light)]' : r ? 'font-semibold' : 'opacity-60 hover:opacity-100'
                 }`}
               >

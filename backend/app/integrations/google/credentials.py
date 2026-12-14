@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from dotenv import dotenv_values
 
 from app.core.config import settings
-from app.models import Company, IntegrationConnection, User
+from app.models import Company, IntegrationConnection, User, Project
 
 
 class NotConfigured(Exception):
@@ -62,7 +62,11 @@ def config_warnings(companies: list[str]) -> list[str]:
 
 
 async def company_name(user: User) -> str:
-    company = await Company.get(user.company_id) if user.company_id else None
+    company_id = user.company_id
+    if company_id is None and user.role == "client":  # a client belongs to no company of ours: use their project's
+        project = await Project.find_one({"client_ids": user.id})
+        company_id = project.company_id if project else None
+    company = await Company.get(company_id) if company_id else None
     if company is None:
         raise NotConfigured("Google not configured: your account isn't assigned to a company")
     return company.name

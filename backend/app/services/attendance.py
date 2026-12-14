@@ -2,6 +2,7 @@
 
 - The workspace start time (Settings > Workspace) is the reference for "X min late / early".
 - Admins have no daily status: only employees are listed, marked absent, summarised or reported.
+- An approved leave / WFH request becomes the day's status (`apply_requests`), so every screen and report reads the same record.
 - Every working day starts as Absent for every employee, until they set their own status (never a weekly off, a holiday, or a
   day with approved leave). `fill_absent` does it; the scheduler runs it just after midnight and every read of attendance runs it
   first, so a missed run (server down) is made up. Setting a status changes the day and records the login time. An admin can
@@ -13,6 +14,7 @@ from beanie import PydanticObjectId
 from pymongo.errors import DuplicateKeyError
 
 from app.core.config import settings
+from app.core.readonly import read_only
 from app.core.timeutil import as_utc, today_local, tz
 from app.models import DailyStatus, LeaveRequest, User, Workspace
 
@@ -90,9 +92,78 @@ async def employees() -> list[User]:
     return await User.find({"role": "employee", "is_active": True}).sort("+name").to_list()
 
 
+def login_of(record) -> datetime | None:
+    """When the person logged in that day: never for an Absent day, nor for one an approved request set and they have not touched."""
+    if record.status == "absent" or (record.source == "request" and record.first_set_at is None):
+        return None
+    return as_utc(record.first_set_at or record.set_at)
+
+
+def _day_from(requests: list) -> tuple[str, str | None, PydanticObjectId]:
+    """(status, half worked, request id) for one day covered by these approved requests. Leave outranks work from home."""
+    leave = [r for r in requests if r.type == "leave"]
+    full = [r for r in leave if r.duration == "full"]
+    if full or {"first_half", "second_half"} <= {r.duration for r in leave}:
+        return "leave", None, (full or leave)[0].id
+    if leave:  # `half` is the half they work: the other one is the leave
+        return "half_day", "second" if leave[0].duration == "first_half" else "first", leave[0].id
+    return "wfh", None, requests[0].id
+
+
+async def apply_requests(start: date, end: date, only: list[PydanticObjectId] | None = None) -> None:
+    """Make the days start..end agree with the approved requests: set them (past and future), and take back what a request that is
+    no longer approved had set. A day the person or an admin set is never touched. Safe to run again and again."""
+    span = {"$gte": start.isoformat(), "$lte": end.isoformat()}
+    who = {} if only is None else {"user_id": {"$in": only}}
+    requests = await LeaveRequest.find(
+        {**who, "status": "approved", "deleted_at": None, "start_date": {"$lte": span["$lte"]}, "end_date": {"$gte": span["$gte"]}}
+    ).to_list()
+    automatic = await DailyStatus.find({**who, "source": "request", "date": span}).to_list()
+    if not requests and not automatic:
+        return
+    off = OffDays(await Workspace.find_one())
+    people = {u.id: u for u in await User.find({"_id": {"$in": list({r.user_id for r in requests})}}).to_list()} if requests else {}
+    wanted: dict[tuple[PydanticObjectId, str], list] = {}
+    for r in requests:
+        person = people.get(r.user_id)
+        if person is None:
+            continue
+        holidays = off.holidays(person.company_id)
+        day, last = max(date.fromisoformat(r.start_date), start), min(date.fromisoformat(r.end_date), end)
+        while day <= last:
+            if day.weekday() not in off.weekly and day not in holidays:
+                wanted.setdefault((r.user_id, day.isoformat()), []).append(r)
+            day += timedelta(days=1)
+
+    have = {}
+    if wanted:
+        dates = [d for _, d in wanted]
+        rows = await DailyStatus.find({"user_id": {"$in": list({u for u, _ in wanted})}, "date": {"$gte": min(dates), "$lte": max(dates)}}).to_list()
+        have = {(r.user_id, r.date): r for r in rows}
+    now = datetime.now(timezone.utc)
+    for (user_id, iso), covering in wanted.items():
+        status, half, request_id = _day_from(covering)
+        record = have.get((user_id, iso))
+        if record is None:
+            try:
+                await DailyStatus(user_id=user_id, date=iso, status=status, half=half, set_at=now, source="request", request_id=request_id).insert()
+            except DuplicateKeyError:  # set by someone at the same moment
+                pass
+        elif record.source == "request" or is_default_absent(record):
+            if (record.status, record.half, record.source, record.request_id) != (status, half, "request", request_id):
+                record.status, record.half, record.source, record.request_id, record.set_at = status, half, "request", request_id, now
+                await record.save()
+    for record in automatic:
+        if (record.user_id, record.date) not in wanted:  # cancelled, or the day has since become a holiday
+            await record.delete()
+
+
 async def fill_absent(start: date, end: date, only: PydanticObjectId | None = None) -> int:
     """Mark every employee who set nothing on a working day in start..end as Absent (today included: a day starts Absent).
     Returns how many were made."""
+    if read_only():  # an AI app is only looking
+        return 0
+    await apply_requests(start, end, None if only is None else [only])  # approved days first (future ones too)
     end = min(end, today_local())  # a future day has not started
     if end < start:
         return 0
@@ -104,20 +175,16 @@ async def fill_absent(start: date, end: date, only: PydanticObjectId | None = No
         (r.user_id, r.date)
         for r in await DailyStatus.find({"user_id": {"$in": ids}, "date": {"$gte": start.isoformat(), "$lte": end.isoformat()}}).to_list()
     }
-    leave = await LeaveRequest.find(
-        {"user_id": {"$in": ids}, "type": "leave", "status": "approved", "deleted_at": None, "start_date": {"$lte": end.isoformat()}, "end_date": {"$gte": start.isoformat()}}
-    ).to_list()
     off = OffDays(await Workspace.find_one())
     holidays: dict = {}
     made, now = 0, datetime.now(timezone.utc)
     for u in people:
         joined = as_utc(u.created_at).astimezone(tz()).date()
-        mine = [r for r in leave if r.user_id == u.id]
         hols = holidays.setdefault(u.company_id, off.holidays(u.company_id))
         day = max(start, joined)
         while day <= end:
             iso = day.isoformat()
-            if (u.id, iso) not in have and day.weekday() not in off.weekly and day not in hols and not any(r.start_date <= iso <= r.end_date for r in mine):
+            if (u.id, iso) not in have and day.weekday() not in off.weekly and day not in hols:
                 try:
                     await DailyStatus(user_id=u.id, date=iso, status="absent", set_at=now).insert()
                     made += 1

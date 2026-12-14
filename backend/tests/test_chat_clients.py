@@ -5,6 +5,7 @@ from beanie import PydanticObjectId
 from app.models import ClientApproval, File, Invite, Notification, Project
 from app.models.chat import ChatGroup, ChatMessage
 from app.services.approvals import run_approval_reminders
+from tests.test_client_access import add as put_on_project
 from tests.test_chat import group, groups, live, msgs, sent, upload  # noqa: F401  (live is a fixture)
 from tests.test_tasks import team  # noqa: F401  (team is a fixture)
 
@@ -111,7 +112,7 @@ async def test_a_new_client_signs_up_and_lands_in_the_group_and_on_the_project(c
     headers = {"Authorization": f"Bearer {out['access_token']}"}
     me = (await client.get("/auth/me", headers=headers)).json()
     assert me["role"] == "client" and me["name"] == "Nina Client" and me["email"] == "nina@example.com" and "password_hash" not in me
-    assert me["company_id"] == str(team.project.company_id)  # same company as the project
+    assert me["company_id"] is None  # clients belong to no company of ours
     assert (await client.post("/auth/login", json={"email": "nina@example.com", "password": "s3cret-pass"})).status_code == 200
 
     stored = await ChatGroup.get(g["id"])
@@ -277,7 +278,7 @@ async def test_any_team_member_sends_an_approval_card_with_custom_buttons(client
     assert [x["name"] for x in a["files"]] == ["logo-v2.png"] and a["reason"] is None and a["answered_by"] is None and a["next_reminder_at"]
 
     default = (await ask(client, team.max, g, "Second one")).json()["approval"]
-    assert (default["approve_label"], default["reject_label"]) == ("Approve", "Reject")
+    assert (default["approve_label"], default["reject_label"]) == ("Approve", "Rework")
 
     (to, data), = [e for e in live.events("chat:message") if e[1]["approval"]["question"] == "Is the new logo OK?"]
     assert to == {team.hana.user.id, team.mia.user.id, team.max.user.id, team.admin.user.id, team.cleo.user.id}  # everyone sees the card live
@@ -347,7 +348,7 @@ async def test_rejecting_needs_a_reason_and_the_reason_is_shown(client, team, li
     a = r.json()["approval"]
     assert a["status"] == "rejected" and a["reason"] == "The blue is too dark" and a["answered_by"]["id"] == team.cleo.id
     notes = await Notification.find(Notification.type == "approval_answered").to_list()
-    assert "Rejected" in notes[0].title and "Needs work" in notes[0].body and "The blue is too dark" in notes[0].body
+    assert "Rework" in notes[0].title and "Needs work" in notes[0].body and "The blue is too dark" in notes[0].body
 
 
 async def test_only_clients_in_the_group_answer_and_only_once(client, team, make_user, live):
@@ -485,3 +486,40 @@ async def test_deleting_the_group_removes_invites_approvals_and_their_files(clie
     assert await Invite.find_all().count() == 1 and await ClientApproval.find_all().count() == 1
     assert (await client.delete(f"/chat/groups/{g['id']}", headers=team.hana.headers)).status_code == 204
     assert await Invite.find_all().count() == 0 and await ClientApproval.find_all().count() == 0 and await File.find_all().count() == 0
+
+
+# --- The team adding clients and messaging them ----------------------------------------------------------------------
+async def test_the_team_adds_a_client_and_messages_them(client, team, live):
+    assert (await client.get("/chat/clients", headers=team.mia.headers)).json() == []  # on no project yet
+    await put_on_project(client, team)
+    assert [c["id"] for c in (await client.get("/chat/clients", headers=team.mia.headers)).json()] == [team.cleo.id]
+    assert (await client.get("/chat/clients", headers=team.cleo.headers)).status_code == 403
+
+    direct = await client.post("/chat/direct", json={"user_id": team.cleo.id}, headers=team.mia.headers)
+    assert direct.status_code == 200, direct.text
+    assert direct.json()["has_client"] is True
+    theirs = await client.post("/chat/direct", json={"user_id": team.mia.id}, headers=team.cleo.headers)
+    assert theirs.json()["id"] == direct.json()["id"]  # one chat, whoever opens it
+
+    g = await group(client, team.hana, team.mia, name="With the client")
+    r = await client.post(f"/chat/groups/{g['id']}/members", json={"user_ids": [team.cleo.id]}, headers=team.hana.headers)
+    assert r.status_code == 200, r.text
+    assert team.cleo.id in [m["id"] for m in r.json()["members"]]
+    assert "With the client" in await groups(client, team.cleo)
+
+    assert (await client.post("/chat/direct", json={"user_id": team.cleo.id}, headers=team.ollie.headers)).status_code == 404
+    refused = await client.post("/chat/groups", json={"name": "No", "member_ids": [team.cleo.id]}, headers=team.ollie.headers)
+    assert refused.status_code == 422
+
+
+async def test_a_rename_of_a_one_to_one_chat_is_private(client, team, live):
+    chat = (await client.post("/chat/direct", json={"user_id": team.mia.id}, headers=team.hana.headers)).json()
+    url = f"/chat/groups/{chat['id']}/nickname"
+    r = await client.put(url, json={"name": "  Mia from design "}, headers=team.hana.headers)
+    assert r.status_code == 200, r.text
+    assert r.json()["name"] == "Mia from design" and r.json()["real_name"]
+    theirs = (await client.get(f"/chat/groups/{chat['id']}", headers=team.mia.headers)).json()
+    assert theirs["name"] == team.hana.user.name and theirs["real_name"] == ""  # they see nothing of it
+    assert (await client.put(url, json={"name": ""}, headers=team.hana.headers)).json()["name"] == team.mia.user.name
+    g = await group(client, team.hana, team.mia, name="Not direct")
+    assert (await client.put(f"/chat/groups/{g['id']}/nickname", json={"name": "x"}, headers=team.hana.headers)).status_code == 409

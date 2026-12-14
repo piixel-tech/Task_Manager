@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 import re
 from typing import Literal
 
@@ -6,6 +6,7 @@ from beanie import PydanticObjectId
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.models.deliverable import MAX_STAGES, MIN_STAGES
+from app.schemas.file import FileOut
 from app.schemas.project import UserBrief
 
 MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -54,6 +55,35 @@ class ItemsAdd(BaseModel):
 
 class StageSet(BaseModel):
     stage: str
+
+
+class DateSet(BaseModel):
+    expected_date: str | None = None  # YYYY-MM-DD; null or "" clears it
+
+    @field_validator("expected_date")
+    @classmethod
+    def _day(cls, v: str | None) -> str | None:
+        if not v:
+            return None
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", v):
+            raise ValueError("Use a date like 2026-11-30")
+        date.fromisoformat(v)
+        return v
+
+
+class FinalFiles(BaseModel):
+    file_ids: list[PydanticObjectId] = Field(min_length=1, max_length=20)
+    note: str = Field(default="", max_length=500)
+
+
+class FinalVersionOut(BaseModel):
+    id: str
+    number: int  # 1 = the first upload
+    files: list[FileOut]
+    note: str
+    uploaded_by: UserBrief | None
+    uploaded_at: datetime
+    can_delete: bool = False  # heads and admins, or whoever uploaded it
 
 
 class StageIn(BaseModel):
@@ -125,6 +155,11 @@ class DeliverableItemOut(BaseModel):
     updated_by: UserBrief | None
     updated_at: datetime
     can_delete: bool = False  # heads and admins, or the member who added it
+    expected_date: str | None = None
+    delivered: bool = False  # on its last stage
+    delivered_at: datetime | None = None
+    versions: list[FinalVersionOut] = []  # newest first, the current files on top
+    is_new: bool = False  # clients: delivered, or given new files, since their last visit
 
 
 class TypeSummary(BaseModel):

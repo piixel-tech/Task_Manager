@@ -9,6 +9,7 @@ import type { StatusEntry } from '../../../services/http/calendarApi';
 import type { DayStatus } from '../../status/statusMeta';
 import type { DayOff } from '../../workspace/dayOff';
 import { KIND_META, LEGEND_KINDS, PERSON_KINDS, type DayKind } from '../dayStatusMeta';
+import type { AgendaItem } from '../agenda';
 
 export interface BoardPerson {
   name: string;
@@ -29,6 +30,8 @@ interface Props {
   people: Map<string, BoardPerson>;
   dayOff: (day: Date) => DayOff | null;
   loading?: boolean;
+  /** This person's meetings by date, already cut down to what I may see. */
+  meetings?: Map<string, AgendaItem[]>;
 }
 
 const ymd = (d: Date) => format(d, 'yyyy-MM-dd');
@@ -56,7 +59,7 @@ const Pill: React.FC<{ kind: DayKind; label?: string; compact?: boolean }> = ({ 
  * with the holiday's name, and (team view) stacked avatars with a count per status. Hover or focus a day for who is
  * in the office, working from home, on a half day or on leave.
  */
-export const MonthStatusBoard: React.FC<Props> = ({ month, days, selected, onSelect, onMonth, hostName, hostStatuses, team, people, dayOff, loading }) => {
+export const MonthStatusBoard: React.FC<Props> = ({ month, days, selected, onSelect, onMonth, hostName, hostStatuses, team, people, dayOff, loading, meetings }) => {
   const [view, setView] = useState<'person' | 'team'>('person');
   const [filter, setFilter] = useState<Set<DayKind>>(new Set());
   const [hover, setHover] = useState<string | null>(null);
@@ -178,6 +181,7 @@ export const MonthStatusBoard: React.FC<Props> = ({ month, days, selected, onSel
           const lastRows = i >= days.length - 14;
           const popOpen = hover === key;
           const total = groups ? PERSON_KINDS.reduce((n, k) => n + groups[k].length, 0) : 0;
+          const booked = view === 'person' ? (meetings?.get(key) ?? []) : [];
 
           return (
             <div key={key} className="relative" onMouseEnter={() => setHover(key)} onMouseLeave={() => setHover((h) => (h === key ? null : h))}>
@@ -189,7 +193,7 @@ export const MonthStatusBoard: React.FC<Props> = ({ month, days, selected, onSel
                 aria-pressed={isSelected}
                 aria-label={`${format(day, 'EEEE d MMMM')}${holiday ? `, ${holiday.name}` : weekend ? ', weekly off' : ''}${
                   view === 'person' && mine ? `, ${KIND_META[mine].long}` : ''
-                }`}
+                }${booked.length ? `, ${booked.length} ${booked.length === 1 ? 'meeting' : 'meetings'}` : ''}`}
                 className={`flex min-h-[84px] w-full flex-col gap-1 rounded-[var(--tm-radius-sm)] border p-1.5 text-left transition-[opacity,box-shadow,background-color] sm:min-h-[104px] sm:p-2 ${
                   view === 'team' ? 'sm:min-h-[128px]' : ''
                 } ${match ? '' : 'opacity-30'} ${!inMonth ? 'opacity-45' : isPast && !isToday ? 'opacity-70' : ''} ${
@@ -215,6 +219,27 @@ export const MonthStatusBoard: React.FC<Props> = ({ month, days, selected, onSel
                   <span className="flex items-center gap-1 text-[10.5px] font-bold leading-tight" style={{ color: 'var(--st-holiday)' }} title={holiday.name}>
                     <PartyPopper className="h-3 w-3 shrink-0" strokeWidth={2} />
                     <span className="line-clamp-2 break-words">{holiday.name}</span>
+                  </span>
+                )}
+
+                {booked.length > 0 && (
+                  <span className="mt-auto flex min-w-0 flex-col gap-0.5">
+                    {booked.slice(0, 2).map((b) => (
+                      <span
+                        key={b.id}
+                        className={`hidden min-w-0 items-center gap-1 rounded-md border-l-[3px] px-1 py-0.5 text-[10.5px] leading-tight sm:flex ${
+                          b.private
+                            ? 'border-[var(--tm-border-strong)] bg-[var(--tm-bg-sunken)] text-[var(--tm-ink-muted)]'
+                            : 'border-[var(--tm-primary-dark)] bg-[var(--tm-primary-soft)] text-[var(--tm-ink)]'
+                        }`}
+                      >
+                        <span className="shrink-0 font-extrabold tabular-nums">{format(b.start, 'h:mm')}</span>
+                        <span className="truncate font-semibold">{b.title}</span>
+                      </span>
+                    ))}
+                    {booked.length > 2 && <span className="hidden text-[10.5px] font-bold text-[var(--tm-ink-muted)] sm:block">+{booked.length - 2} more</span>}
+                    {/* Narrow cells: just how many. */}
+                    <span className="grid h-4 w-4 place-items-center rounded-full bg-[var(--tm-primary-soft)] text-[10px] font-extrabold text-[var(--tm-ink)] sm:hidden">{booked.length}</span>
                   </span>
                 )}
 

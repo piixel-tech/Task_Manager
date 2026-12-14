@@ -143,7 +143,9 @@ const COLUMNS: { key: SortKey; label: string }[] = [
   { key: 'tasks', label: 'Open tasks' }
 ];
 
-const companyLabel = (u: User) => (u.company === 'piixel' ? 'Piixel Studio' : 'Unwork SaaS');
+/** Clients belong to none of our companies; they show their own business instead. */
+const outside = (u: User) => u.role === 'client' && !u.companyId;
+const companyLabel = (u: User) => (outside(u) ? u.clientCompany || 'Client' : u.company === 'piixel' ? 'Piixel Studio' : 'Unwork SaaS');
 
 const compare = (a: string | number, b: string | number) =>
   typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), undefined, { sensitivity: 'base', numeric: true });
@@ -249,7 +251,7 @@ export const AdminUsersPage: React.FC = () => {
       email: u.loginId,
       password: '',
       role: u.role,
-      companyId: u.companyId ?? companies[0]?.id ?? '',
+      companyId: u.companyId ?? (u.role === 'client' ? '' : (companies[0]?.id ?? '')),
       jobTitle: u.jobTitle === u.role ? '' : u.jobTitle,
       birthday: u.birthday ?? '',
       birthYear: u.birthYear ? String(u.birthYear) : '',
@@ -410,7 +412,7 @@ export const AdminUsersPage: React.FC = () => {
   const handleOpenProfile = (u: User) => setViewingUser(u);
 
   const companyUsers = useMemo(
-    () => users.filter((u) => companyFilter === 'all' || u.company === companyFilter),
+    () => users.filter((u) => companyFilter === 'all' || (!outside(u) && u.company === companyFilter)),
     [users, companyFilter]
   );
 
@@ -650,7 +652,7 @@ export const AdminUsersPage: React.FC = () => {
                       </Badge>
                     </td>
                     <td className="px-4 py-3">
-                      <Badge variant={u.company === 'piixel' ? 'piixel' : 'unwork'} size="sm">
+                      <Badge variant={outside(u) ? 'default' : u.company === 'piixel' ? 'piixel' : 'unwork'} size="sm">
                         {companyLabel(u)}
                       </Badge>
                     </td>
@@ -773,11 +775,11 @@ export const AdminUsersPage: React.FC = () => {
                 <p className="text-[13px] capitalize text-[var(--tm-ink-muted)]">{viewingUser.role}</p>
                 <div className="mt-2.5 flex flex-wrap items-center gap-2">
                   <Badge
-                    variant={viewingUser.company === 'piixel' ? 'piixel' : 'unwork'}
+                    variant={outside(viewingUser) ? 'default' : viewingUser.company === 'piixel' ? 'piixel' : 'unwork'}
                     size="sm"
-                    className="capitalize"
+                    className={outside(viewingUser) ? undefined : 'capitalize'}
                   >
-                    {viewingUser.company}
+                    {outside(viewingUser) ? companyLabel(viewingUser) : viewingUser.company}
                   </Badge>
                   <StatusChip tone={statusOf(viewingUser).tone} size="sm">
                     {statusOf(viewingUser).label}
@@ -871,17 +873,23 @@ export const AdminUsersPage: React.FC = () => {
           />
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Select
-              label="Company"
-              value={form.companyId}
-              onChange={(e) => setField('companyId', e.target.value)}
-              options={companyOptions}
-            />
+            {form.role !== 'client' && (
+              <Select
+                label="Company"
+                value={form.companyId}
+                onChange={(e) => setField('companyId', e.target.value)}
+                options={companyOptions}
+              />
+            )}
 
             <Select
               label="Role"
               value={form.role}
-              onChange={(e) => setField('role', e.target.value as UserRole)}
+              onChange={(e) => {
+                const role = e.target.value as UserRole;
+                setForm((f) => ({ ...f, role, companyId: role === 'client' ? '' : f.companyId || (companies[0]?.id ?? '') }));
+                setFormError(null);
+              }}
               options={[
                 { value: 'employee', label: 'Employee' },
                 ...(external ? [] : [{ value: 'client', label: 'Client' }]),

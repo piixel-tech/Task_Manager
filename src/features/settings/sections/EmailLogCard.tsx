@@ -113,7 +113,7 @@ export const EmailLogCard: React.FC = () => {
             <p className="text-[13px] text-[var(--tm-ink-muted)]">{filtered ? 'No emails match.' : 'Nothing has been sent yet.'}</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-[13px]">
+              <table className="tm-stack w-full min-w-[640px] text-left text-[13px]">
                 <thead>
                   <tr className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--tm-ink-muted)]">
                     <th className="py-2 pr-3 font-bold">Time (IST)</th>

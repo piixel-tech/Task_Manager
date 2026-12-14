@@ -5,6 +5,7 @@ from app.models import ClientApproval, User
 from app.models.approval import REMIND_EVERY
 from app.models.chat import ChatGroup
 from app.services.chat import create_message, notify_members, publish_message
+from app.services.signoff import run_review_reminders
 
 
 async def run_approval_reminders(now: datetime | None = None, *, force: bool = False) -> int:
@@ -46,4 +47,4 @@ async def run_approval_reminders(now: datetime | None = None, *, force: bool = F
             group_id=group.id,
         )
         sent += 1
-    return sent
+    return sent + await run_review_reminders(now, force=force)  # and the task submissions waiting for a client

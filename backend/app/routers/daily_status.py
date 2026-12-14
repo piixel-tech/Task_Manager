@@ -15,6 +15,7 @@ from app.models.project import Subfolder
 from app.schemas.calendar import AuditRow, MyToday, PresentSlot, Restriction, StatusEditBody, StatusEditOut, StatusOut, StatusSet, TodayRow, slot_minutes
 from app.services import attendance as att
 from app.services import halves
+from app.services import hours
 from app.services.attendance_summary import MonthSummary, month_summary, render_month_pdf
 from app.services.notify import notify
 from app.services.storage import Storage, get_storage
@@ -46,28 +47,22 @@ async def _staff_ids() -> list[PydanticObjectId]:
 STATUS_WORD = {"present": "Present", "wfh": "Work from home", "half_day": "Half day", "leave": "On leave", "absent": "Absent"}
 
 
-def _login(r: DailyStatus) -> datetime:
-    return as_utc(r.first_set_at or r.set_at)
-
-
-def _login_of(r: DailyStatus) -> datetime | None:
-    """The login time of a day; an Absent day has none (the record was made by the system, not by the person)."""
-    return None if r.status == "absent" else _login(r)
-
-
 async def status_outs(records: list[DailyStatus], viewer: User) -> list[StatusOut]:
     """Records as the API returns them: with the login time, the half, and "edited by admin" (the full log for admins only)."""
     start = await att.work_start()
     editors = {e.by for r in records for e in r.edits}
-    people = await load_users(list(editors)) if editors else {}
+    people = await load_users([*editors, *(r.user_id for r in records)])
+    ws = await Workspace.find_one()
     name = lambda uid: people[uid].name if uid in people else "An admin"  # noqa: E731
     out = []
     for r in records:
         last = r.edits[-1] if r.edits else None
+        work_start, work_end = hours.of(people.get(r.user_id), date.fromisoformat(r.date), ws)
         out.append(
             StatusOut(
-                user_id=r.user_id, date=r.date, status=r.status, set_at=r.set_at, login_at=_login_of(r), half=r.half,
-                late_minutes=att.late_by(r.status, _login_of(r), start) if viewer.role == "admin" else None,  # admins only
+                user_id=r.user_id, date=r.date, status=r.status, set_at=r.set_at, login_at=att.login_of(r), half=r.half,
+                approved_leave=r.source == "request" and r.status == "leave", locked=is_locked(r), work_start=work_start, work_end=work_end,
+                late_minutes=att.late_by(r.status, att.login_of(r), start) if viewer.role == "admin" else None,  # admins only
                 present_from=r.present_from, present_to=r.present_to, present_minutes=r.present_minutes,
                 edited=last is not None, edited_by_name=name(last.by) if last else None, edited_at=last.at if last else None,
                 edit_note=last.note if last else None,
@@ -77,39 +72,26 @@ async def status_outs(records: list[DailyStatus], viewer: User) -> list[StatusOu
     return out
 
 
-async def with_approved_leave(outs: list[StatusOut], user_ids: list[PydanticObjectId], start: date, end: date) -> list[StatusOut]:
-    """Add a "leave" day for every working day covered by approved full-day leave that has no stored status yet, so the calendar shows it
-    as an approved holiday at once (also for dates still to come). Weekly offs and holidays stay as they are."""
-    if not user_ids:
-        return outs
-    reqs = await LeaveRequest.find(
-        {"user_id": {"$in": user_ids}, "type": "leave", "duration": "full", "status": "approved", "deleted_at": None,
-         "start_date": {"$lte": end.isoformat()}, "end_date": {"$gte": start.isoformat()}}
-    ).to_list()
-    if not reqs:
-        return outs
-    have = {(o.user_id, o.date) for o in outs}
-    off = att.OffDays(await Workspace.find_one())
-    companies = {u.id: u.company_id for u in await User.find({"_id": {"$in": list({r.user_id for r in reqs})}}).to_list()}
-    extra: list[StatusOut] = []
-    for r in reqs:
-        day, last = max(date.fromisoformat(r.start_date), start), min(date.fromisoformat(r.end_date), end)
-        while day <= last:
-            iso = day.isoformat()
-            if (r.user_id, iso) not in have and off.why(day, companies.get(r.user_id)) is None:
-                have.add((r.user_id, iso))
-                extra.append(StatusOut(user_id=r.user_id, date=iso, status="leave", set_at=r.decided_at or r.created_at, approved_leave=True))
-            day += timedelta(days=1)
-    return sorted(outs + extra, key=lambda o: o.date)
-
-
 LOCKED_MESSAGE = "Your attendance has already been submitted. Please contact your administrator if you need to make any changes."
+ON_LEAVE_MESSAGE = "You have approved leave today, so your status is Leave and can't be changed."
 
 
 def is_locked(record: DailyStatus | None) -> bool:
     """Once the day's attendance has been submitted (by the person, or corrected by an admin) the person can't change it any more.
-    Only the Absent a day starts with, before anything is chosen, is still open."""
-    return record is not None and not att.is_default_absent(record)
+    Still open: the Absent a day starts with, and the WFH / half day an approved request set. Approved full-day leave is closed."""
+    if record is None or att.is_default_absent(record):
+        return False
+    return record.status == "leave" if record.source == "request" else True
+
+
+def locked_message(record: DailyStatus) -> str:
+    return ON_LEAVE_MESSAGE if record.source == "request" else LOCKED_MESSAGE
+
+
+def _taken_over(record: DailyStatus, login: datetime) -> None:
+    """The person is setting a day an approved request had set: from now on it is theirs."""
+    record.first_set_at = record.first_set_at or login
+    record.source = record.request_id = None
 
 
 WHY = {"wfh": "work from home", "half_day": "a half day", "leave": "leave"}
@@ -155,12 +137,16 @@ async def restriction_for(user_id: PydanticObjectId, day: str, record: DailyStat
 @router.get("/me/today", response_model=MyToday)
 async def my_today(user: User = Depends(get_current_user)) -> MyToday:
     """Drives the first-login-of-the-day popup: status is null until it is set."""
-    today = today_local().isoformat()
+    day = today_local()
+    today = day.isoformat()
+    if user.role == "employee":
+        await att.apply_requests(day, day, [user.id])  # an approved day is already answered
     record = await DailyStatus.find_one(DailyStatus.user_id == user.id, DailyStatus.date == today)
+    work_start, work_end = hours.of(user, day, await Workspace.find_one())
     if record is not None and att.is_default_absent(record):  # Absent by default = nothing chosen yet, so the popup still asks
-        return MyToday(date=today, status=None, restriction=await restriction_for(user.id, today, None))
+        return MyToday(date=today, status=None, restriction=await restriction_for(user.id, today, None), work_start=work_start, work_end=work_end)
     return MyToday(
-        locked=is_locked(record),
+        locked=is_locked(record), from_request=record is not None and record.source == "request", work_start=work_start, work_end=work_end,
         date=today, status=record.status if record else None, set_at=record.set_at if record else None, half=record.half if record else None,
         present_from=record.present_from if record else None, present_to=record.present_to if record else None,
         present_minutes=record.present_minutes if record else 0, restriction=await restriction_for(user.id, today, record),
@@ -174,9 +160,10 @@ async def set_today(body: StatusSet, user: User = Depends(get_current_user)) -> 
     require(user, "status.set")
     today = today_local().isoformat()
     now = datetime.now(timezone.utc)
+    await att.apply_requests(today_local(), today_local(), [user.id])
     record = await DailyStatus.find_one(DailyStatus.user_id == user.id, DailyStatus.date == today)
     if is_locked(record):  # submitted already: no edit, update or second submission (the buttons are only a courtesy)
-        raise HTTPException(status.HTTP_409_CONFLICT, LOCKED_MESSAGE)
+        raise HTTPException(status.HTTP_409_CONFLICT, locked_message(record))
     if record is not None and att.is_default_absent(record):
         record.first_set_at = now  # the day started Absent: this is the login
     if body.status == "present":  # the whole day Present never overwrites WFH / leave / half day
@@ -191,12 +178,13 @@ async def set_today(body: StatusSet, user: User = Depends(get_current_user)) -> 
             raise HTTPException(status.HTTP_409_CONFLICT, LOCKED_MESSAGE)
     half = None
     if body.status == "half_day":
-        half = body.half or halves.default_half(now, await Workspace.find_one())
+        half = body.half or halves.default_half(now, hours.of(user, today_local(), await Workspace.find_one()))
         if half == "second" and record.status != "half_day":
             record.first_set_at = now  # they joined after lunch: this is their login
     if body.status not in ("wfh", "half_day"):
         record.present_from = record.present_to = None  # a slot only belongs to WFH / half day
         record.present_minutes = 0
+    _taken_over(record, now)
     record.status = body.status
     record.half = half
     record.set_at = now
@@ -219,15 +207,18 @@ async def mark_present_slot(body: PresentSlot, user: User = Depends(get_current_
     require(user, "status.set")
     today = today_local().isoformat()
     now = datetime.now(timezone.utc)
+    await att.apply_requests(today_local(), today_local(), [user.id])
     record = await DailyStatus.find_one(DailyStatus.user_id == user.id, DailyStatus.date == today)
     if is_locked(record):
-        raise HTTPException(status.HTTP_409_CONFLICT, LOCKED_MESSAGE)
+        raise HTTPException(status.HTTP_409_CONFLICT, locked_message(record))
     rule = await restriction_for(user.id, today, record)
     default_absent = record is not None and att.is_default_absent(record)
     if rule is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Choose Half day or Work from home first, or mark yourself Present for the whole day.")
     if not rule.allow_slot:
         raise HTTPException(status.HTTP_409_CONFLICT, rule.message)
+    if record is not None and record.source == "request":  # the approved day, with their hours beside it
+        _taken_over(record, datetime.combine(date.fromisoformat(today), time(int(body.from_time[:2]), int(body.from_time[3:])), tzinfo=tz()).astimezone(timezone.utc))
     if record is None or default_absent:  # an approved request with nothing chosen yet: the day becomes that status, with the slot beside it
         worked = {"first": "second", "second": "first"}.get(rule.off_half or "") if rule.kind == "half_day" else None
         login = datetime.combine(date.fromisoformat(today), time(int(body.from_time[:2]), int(body.from_time[3:])), tzinfo=tz()).astimezone(timezone.utc)
@@ -264,7 +255,7 @@ async def edit_day(user_id: PydanticObjectId, day: str, body: StatusEditBody, ad
     created = record is None
     if is_locked(record) and not body.note:  # a correction of a submitted day is kept in the audit history with its reason
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Give a reason for correcting a submitted day")
-    before_login = None if created else _login_of(record)  # an auto-made Absent day has no login to keep
+    before_login = None if created else att.login_of(record)  # an auto-made Absent day has no login to keep
     if body.login_time:
         hh, mm = int(body.login_time[:2]), int(body.login_time[3:])
         new_login = datetime.combine(date.fromisoformat(when), time(hh, mm), tzinfo=tz()).astimezone(timezone.utc)
@@ -277,7 +268,7 @@ async def edit_day(user_id: PydanticObjectId, day: str, body: StatusEditBody, ad
         new_login = datetime.combine(date.fromisoformat(when), time(int(opening[:2]), int(opening[3:5])), tzinfo=tz()).astimezone(timezone.utc)
     half = None
     if body.status == "half_day":
-        half = body.half or (None if created else record.half) or halves.default_half(new_login, await Workspace.find_one())
+        half = body.half or (None if created else record.half) or halves.default_half(new_login, hours.of(person, date.fromisoformat(when), await Workspace.find_one()))
 
     entry = StatusEdit(
         by=admin.id, at=now, from_status=None if created else record.status, to_status=body.status,
@@ -290,9 +281,10 @@ async def edit_day(user_id: PydanticObjectId, day: str, body: StatusEditBody, ad
         except DuplicateKeyError:  # the person set it at the same moment: edit what they set
             created = False
             record = await DailyStatus.find_one(DailyStatus.user_id == user_id, DailyStatus.date == when)
-            entry.from_status, entry.from_login_at, entry.from_half = record.status, _login_of(record), record.half
+            entry.from_status, entry.from_login_at, entry.from_half = record.status, att.login_of(record), record.half
     if not created:
         record.status, record.half, record.first_set_at, record.set_at = body.status, half, new_login, now
+        record.source = record.request_id = None
         if body.status not in ("wfh", "half_day"):  # the remaining-hours slot only belongs to WFH / half day
             record.present_from = record.present_to = None
             record.present_minutes = 0
@@ -353,12 +345,13 @@ async def overview(
     start = await att.work_start()
     ws = await Workspace.find_one()
     off = att.OffDays(ws)
-    leave_ids = {r.user_id for r in await LeaveRequest.find({"type": "leave", "status": "approved", "deleted_at": None, "start_date": {"$lte": day}, "end_date": {"$gte": day}}).to_list()}
 
     def note(u: User) -> str | None:
         if u.role != "employee" or u.id in by_user:
             return None
-        return off.why(date.fromisoformat(day), u.company_id) or ("Approved leave" if u.id in leave_ids else None)
+        return off.why(date.fromisoformat(day), u.company_id)
+
+    worked = {u.id: hours.of(u, date.fromisoformat(day), ws) for u in staff}
 
     return [
         TodayRow(
@@ -370,14 +363,16 @@ async def overview(
             title=u.title,
             status=by_user[u.id].status if u.id in by_user else None,
             set_at=by_user[u.id].set_at if u.id in by_user else None,
-            login_at=_login_of(by_user[u.id]) if u.id in by_user else None,
-            late_minutes=att.late_by(by_user[u.id].status, _login_of(by_user[u.id]), start) if u.id in by_user and user.role == "admin" else None,  # admins only
+            login_at=att.login_of(by_user[u.id]) if u.id in by_user else None,
+            late_minutes=att.late_by(by_user[u.id].status, att.login_of(by_user[u.id]), start) if u.id in by_user and user.role == "admin" else None,  # admins only
             note=note(u),
             half=by_user[u.id].half if u.id in by_user else None,
             present_from=by_user[u.id].present_from if u.id in by_user else None,
             present_to=by_user[u.id].present_to if u.id in by_user else None,
             present_minutes=by_user[u.id].present_minutes if u.id in by_user else 0,
             edited=bool(by_user[u.id].edits) if u.id in by_user else False,
+            work_start=worked[u.id][0],
+            work_end=worked[u.id][1],
             is_head=u.id in head_ids,
         )
         for u in staff
@@ -398,7 +393,7 @@ async def team_range(
     records = await DailyStatus.find(
         {"user_id": {"$in": await _employee_ids()}, "date": {"$gte": start.isoformat(), "$lte": end.isoformat()}}
     ).sort("+date").to_list()
-    return await with_approved_leave(await status_outs(records, user), await _employee_ids(), start, end)
+    return await status_outs(records, user)
 
 
 @router.get("/month-summary", response_model=MonthSummary)
@@ -440,4 +435,4 @@ async def user_range(
         DailyStatus.date >= start.isoformat(),
         DailyStatus.date <= end.isoformat(),
     ).sort("+date").to_list()
-    return await with_approved_leave(await status_outs(records, user), [user_id], start, end)
+    return await status_outs(records, user)

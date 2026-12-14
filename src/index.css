@@ -366,9 +366,10 @@ input[type='checkbox']:not(.tm-native):disabled {
    ========================================================================== */
 /* ==========================================================================
    Mobile (SPEC.md > Mobile). Everything here is inside a small-screen query, so desktop (1024px and up) is untouched.
-   Phone is under 768px, tablet 768-1023px.
+   Phone is under 768px, tablet 768-1023px. The first block below (no sideways scroll, 44px tap targets, 16px fields, menus that fit)
+   covers both; the blocks after it are phone-only.
    ========================================================================== */
-@media (max-width: 767px) {
+@media (max-width: 1023px) {
   html,
   body {
     max-width: 100%;
@@ -380,14 +381,15 @@ input[type='checkbox']:not(.tm-native):disabled {
   :where(button, [role='button'], [role='tab'], [role='menuitem'], summary, select, input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file'])):not([role='switch']):not([role='checkbox']) {
     min-height: 44px;
   }
-  :where(button[aria-label]):not([role='switch']):not([role='checkbox']) {
+  :where(button[aria-label]):not([role='switch']):not([role='checkbox']),
+  :where(button:has(> svg:only-child)):not([role='switch']):not([role='checkbox']) {
     min-width: 44px;
   }
   :where(a[href][aria-label]):where(.grid, .flex, .inline-flex) {
     min-width: 44px;
     min-height: 44px;
   }
-  :where(a[href]):where(.flex, .grid) {
+  :where(a[href]):where(.flex, .grid, .inline-flex) {
     min-height: 44px;
   }
   :where([role='tab']) {
@@ -408,6 +410,16 @@ input[type='checkbox']:not(.tm-native):disabled {
   textarea,
   select {
     font-size: 16px !important;
+  }
+
+  /* A grid cell may shrink below its content's width, so one long word or row can never stretch a whole column past the screen. */
+  :where(.grid) > * {
+    min-width: 0;
+  }
+
+  /* An item of a wrapping row is never wider than the row, so one long name wraps or truncates instead of pushing the page sideways. */
+  :where(.flex-wrap) > * {
+    max-width: 100%;
   }
 
   /* Pickers and menus fit the screen and scroll inside. */
@@ -484,9 +496,15 @@ input[type='checkbox']:not(.tm-native):disabled {
     text-align: left;
     color: var(--tm-ink-muted);
   }
-  table.tm-stack td[colspan] {
+  table.tm-stack td[colspan],
+  table.tm-stack th[colspan] {
     display: block;
     text-align: left;
+  }
+  /* A row of action buttons wraps instead of running off the card. */
+  table.tm-stack td > .flex {
+    flex-wrap: wrap;
+    min-width: 0;
   }
 
   /* A form's save row sticks to the bottom (above the tab bar on a page, at the sheet's edge in a popup). */
@@ -556,6 +574,8 @@ input[type='checkbox']:not(.tm-native):disabled {
 .fluent-emoji { display: inline-block; width: 1.3em; height: 1.3em; vertical-align: -0.3em; margin: 0 0.04em; object-fit: contain; }
 .rich-content p { margin: 0; }
 .rich-content p + p { margin-top: 0.25rem; }
+/* An empty paragraph is a blank line somebody typed: without this it has no height and the gap vanishes. */
+.rich-content p:empty::before { content: '\00a0'; }
 .rich-content ul { list-style: disc; padding-left: 1.25rem; margin: 0.25rem 0; }
 .rich-content ol { list-style: decimal; padding-left: 1.25rem; margin: 0.25rem 0; }
 .rich-content li > p { margin: 0; }

@@ -13,9 +13,9 @@ from app.core.deps import get_current_user
 from app.models import User
 from app.models.chat import ChatGroup
 from app.routers.chat import remove_member
-from app.services.chat import everyone, publish
+from app.services.chat import everyone, my_groups, publish
 from app.schemas.project import UserBrief
-from app.services.projects import brief, load_users
+from app.services.projects import brief, client_team_ids, load_users, public_brief
 
 router = APIRouter(prefix="/chat/blocks", tags=["chat"])
 
@@ -34,7 +34,7 @@ async def _out(user: User) -> Blocks:
     people = await load_users(user.blocked_user_ids)
     groups = {g.id: g for g in await ChatGroup.find({"_id": {"$in": user.blocked_group_ids}}).to_list()}
     return Blocks(
-        users=[brief(people[i]) for i in user.blocked_user_ids if i in people],
+        users=[(public_brief if user.role == "client" else brief)(people[i]) for i in user.blocked_user_ids if i in people],
         groups=[BlockedGroup(id=i, name=groups[i].name if i in groups else "A group that no longer exists") for i in user.blocked_group_ids],
     )
 
@@ -42,6 +42,13 @@ async def _out(user: User) -> Blocks:
 async def _changed(user: User) -> None:
     """Tell this person's other open devices, and refresh their chat list (what they hide or show has changed)."""
     await publish([user.id], "chat:blocks", {})
+
+
+async def _knows(client: User, other: PydanticObjectId) -> bool:
+    """A client can only name people they already see: their project team, or someone in a chat with them."""
+    if other in await client_team_ids(client):
+        return True
+    return any(other in everyone(g) for g in await my_groups(client))
 
 
 @router.get("", response_model=Blocks)
@@ -54,7 +61,7 @@ async def block_user(user_id: PydanticObjectId, user: User = Depends(get_current
     if user_id == user.id:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "You can't block yourself")
     target = await User.get(user_id)
-    if target is None or not target.is_active:
+    if target is None or not target.is_active or (user.role == "client" and not await _knows(user, user_id)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Person not found")
     if target.role == "admin":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "An admin can't be blocked")

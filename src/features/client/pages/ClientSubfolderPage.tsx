@@ -1,10 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { FolderTree, Layers, ShieldQuestion } from 'lucide-react';
-import { Button } from '../../../components/ui/Button';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { FilterBar, FilterDate } from '../../../components/ui/FilterBar';
-import { ItemCard, ItemList } from '../../../components/ui/ItemCard';
 import { PageHeader } from '../../../components/ui/PageHeader';
 import { PillTabs } from '../../../components/ui/PillTabs';
 import { SkeletonGrid } from '../../../components/ui/Skeleton';
@@ -12,7 +10,7 @@ import { clientWorkApi, type ClientSubfolderDetail } from '../../../services/htt
 import { currentMonth } from '../../../services/http/deliverableApi';
 import { portalApi } from '../../../services/http/portalApi';
 import { ChangesBox } from '../../activity/components/ChangesBox';
-import { ApprovalSummaries } from '../components/ApprovalSummaries';
+import { ApprovalsView } from '../components/ApprovalsView';
 import { DeliverablesView } from '../components/DeliverablesView';
 import { BookWith } from '../components/BookWith';
 import { People } from '../components/People';
@@ -31,25 +29,15 @@ const WorkTab: React.FC<{ sub: ClientSubfolderDetail }> = ({ sub }) => {
   return data ? <WorkView tasks={data.filter((t) => t.subfolder.id === sub.id)} /> : <Problem error={error} />;
 };
 
-const ApprovalsTab: React.FC<{ sub: ClientSubfolderDetail }> = ({ sub }) =>
-  sub.approvals.length === 0 ? (
+/** The same board as the Approvals page, for this subfolder: one card per piece of work, answered right here. */
+const ApprovalsTab: React.FC<{ sub: ClientSubfolderDetail; onAnswered: () => void }> = ({ sub, onAnswered }) => {
+  const [params] = useSearchParams();
+  return sub.approvals.length === 0 ? (
     <EmptyState icon={<ShieldQuestion className="h-6 w-6" />} title="No approvals here" description="When the team asks you to approve something for this part of the project, it shows up here." />
   ) : (
-    <div className="space-y-4">
-      <Link to="/client/approvals">
-        <Button size="sm" variant="secondary">
-          Answer in Approvals
-        </Button>
-      </Link>
-      <ItemList label="Approvals" className="grid gap-4 lg:grid-cols-2">
-        {sub.approvals.map((i) => (
-          <ItemCard key={i.id} icon={<ShieldQuestion className="h-5 w-5" />}>
-            <ApprovalSummaries items={[i]} />
-          </ItemCard>
-        ))}
-      </ItemList>
-    </div>
+    <ApprovalsView items={sub.approvals} focusId={params.get('item') ?? undefined} onAnswered={onAnswered} />
   );
+};
 
 const EVER = '1970-01-01T00:00:00Z';
 /** The visit before this one, asked once per session: opening another folder must not clear the "New" marks of the first. */
@@ -88,7 +76,7 @@ export const ClientSubfolderPage: React.FC = () => {
   // Requirements live on the project's folder, not in a subfolder: an older link lands there.
   const asked = (params.get('tab') === 'requirements' ? 'work' : params.get('tab')) as Tab;
   const tab: Tab = TABS.includes(asked) ? asked : 'work';
-  const { data: sub, error } = useClientData(id, () => clientWorkApi.subfolder(id));
+  const { data: sub, error, reload } = useClientData(id, () => clientWorkApi.subfolder(id));
 
   if (!sub) {
     return (
@@ -129,7 +117,7 @@ export const ClientSubfolderPage: React.FC = () => {
         ]}
       />
       {tab === 'work' && <WorkTab sub={sub} />}
-      {tab === 'approvals' && <ApprovalsTab sub={sub} />}
+      {tab === 'approvals' && <ApprovalsTab sub={sub} onAnswered={reload} />}
       {tab === 'deliverables' && <DeliverablesTab sub={sub} />}
       {tab === 'changes' && <ChangesBox client key={sub.id} subfolderId={sub.id} projectId={sub.project.id} />}
     </>

@@ -1,5 +1,6 @@
 import io
 import mimetypes
+from datetime import timedelta
 from pathlib import PurePath
 
 from beanie import PydanticObjectId
@@ -11,14 +12,24 @@ from PIL import Image, ImageOps
 
 from app.core.config import settings
 from app.core.deps import get_current_user
+from app.core.security import _create_token, decode_token
 from app.models import File, User
 from app.schemas.file import FileOut, LinkCreate
 from app.services.checklist import files_in_use
+from app.services.client_access import client_can_open_file
+from app.services.client_work import client_delivered_file
+from app.services.signoff import client_review_file
 from app.services.task_access import NO_ACCESS, task_files_hidden
 from app.services.storage import FileTooLarge, Storage, get_storage, safe_filename
 from app.services.uploads import refetch_giphy
 
 router = APIRouter(prefix="/files", tags=["files"], dependencies=[Depends(get_current_user)])
+# No sign-in header: the signed address from `/{file_id}/link` is the permission.
+public_router = APIRouter(prefix="/files", tags=["files"])
+
+LINK_VALID = timedelta(hours=1)
+# Shown in the browser; anything else (HTML, SVG...) is only ever saved, so an upload can never run as a page here.
+INLINE_MIMES = ("image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp", "application/pdf")
 
 BLOCKED_EXTENSIONS = {".exe", ".bat", ".sh", ".msi"}
 THUMB_MIMES = {"image/jpeg", "image/png", "image/webp"}  # gifs may be animated and svgs are vectors: those are always sent as they are
@@ -46,6 +57,18 @@ async def _get_or_404(file_id: PydanticObjectId) -> File:
     if file is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found")
     return file
+
+
+async def _check_read(file: File, user: User) -> None:
+    if user.role == "client":
+        if await client_delivered_file(user, file):  # the final files of a completed task they can see
+            return
+        if await client_review_file(user, file):  # what they were asked to approve
+            return
+        if not await client_can_open_file(user, file):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Insufficient permissions")
+    if await task_files_hidden(file, user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, NO_ACCESS)
 
 
 @router.post("", response_model=list[FileOut], status_code=status.HTTP_201_CREATED)
@@ -97,7 +120,7 @@ async def upload_files(
 async def create_link(body: LinkCreate, user: User = Depends(get_current_user)) -> File:
     record = File(
         owner_id=user.id,
-        name=body.title.strip(),
+        name=body.title.strip() or str(body.url)[:200],
         mime="text/uri-list",
         size=0,
         kind="link",
@@ -110,9 +133,46 @@ async def create_link(body: LinkCreate, user: User = Depends(get_current_user)) 
 @router.get("/{file_id}", response_model=FileOut)
 async def get_file(file_id: PydanticObjectId, user: User = Depends(get_current_user)) -> File:
     file = await _get_or_404(file_id)
-    if await task_files_hidden(file, user):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, NO_ACCESS)
+    await _check_read(file, user)
     return file
+
+
+@router.get("/{file_id}/link")
+async def file_link(file_id: PydanticObjectId, user: User = Depends(get_current_user)) -> dict:
+    """A one-hour address the browser can open by itself, so a file shows (or saves) as it arrives instead of after it has all arrived."""
+    file = await _get_or_404(file_id)
+    await _check_read(file, user)
+    if file.kind != "upload" or not file.storage_key:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Links have nothing to download")
+    return {"url": f"/files/{file.id}/open?t={_create_token(str(file.id), 'file', LINK_VALID)}"}
+
+
+@public_router.get("/{file_id}/open", include_in_schema=False)
+async def open_file(
+    file_id: PydanticObjectId,
+    t: str,
+    download: bool = False,
+    storage: Storage = Depends(get_storage),
+) -> Response:
+    if decode_token(t, "file") != str(file_id):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This link has expired. Open the file again.")
+    file = await _get_or_404(file_id)
+    path = await storage.local_path(file.storage_key) if file.storage_key else None
+    if path is None and file.storage_key and await refetch_giphy(file, storage):
+        path = await storage.local_path(file.storage_key)
+    if path is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "File is missing from storage")
+    mime = file.mime
+    if mime == "application/octet-stream":  # some uploads arrive without a real type; the name says what they are
+        mime = mimetypes.guess_type(file.name)[0] or mime
+    inline = not download and (mime in INLINE_MIMES or mime.startswith(("video/", "audio/")))
+    return FileResponse(
+        path,
+        media_type=mime,
+        filename=file.name,
+        content_disposition_type="inline" if inline else "attachment",
+        headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.get("/{file_id}/download")
@@ -123,8 +183,7 @@ async def download_file(
     user: User = Depends(get_current_user),
 ) -> Response:
     file = await _get_or_404(file_id)
-    if await task_files_hidden(file, user):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, NO_ACCESS)
+    await _check_read(file, user)
     if file.kind != "upload" or not file.storage_key:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Links have nothing to download")
     path = await storage.local_path(file.storage_key)

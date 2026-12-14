@@ -106,7 +106,7 @@ export const ReviewCard: React.FC<{
 
     {r.decision !== 'pending' && (
       <p className="mt-3 text-[12.5px] text-[var(--tm-ink-muted)]">
-        <strong className="text-[var(--tm-ink)]">{r.decided_by?.name ?? 'Someone'}</strong> {r.decision === 'approved' ? 'approved' : r.rework ? 'sent it back for re-work' : 'sent it back'}
+        <strong className="text-[var(--tm-ink)]">{r.decided_by?.name ?? 'Someone'}</strong> {r.decision === 'approved' ? 'approved' : r.rework ? 'sent it back for rework' : 'sent it back'}
         {r.decided_at && ` · ${formatDate(r.decided_at, 'MMM d, h:mm a')}`}
         {r.comments && <span className="mt-1 block whitespace-pre-wrap text-[var(--tm-ink-soft)]">{plainText(r.comments, r.comments_html)}</span>}
       </p>

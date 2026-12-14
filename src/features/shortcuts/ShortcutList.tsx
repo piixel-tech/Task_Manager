@@ -1,11 +1,14 @@
 import React from 'react';
 import { Modal } from '../../components/ui/Modal';
-import { SHORTCUTS, useShortcutsStore } from './shortcuts';
+import { useAuthStore } from '../../store/authStore';
+import { shortcutsFor, useShortcutsStore } from './shortcuts';
 
 /** The list itself: shown in a dialog (press ?) and on the Settings page. */
-export const ShortcutList: React.FC = () => (
+export const ShortcutList: React.FC = () => {
+  const role = useAuthStore((s) => s.user?.role);
+  return (
   <ul className="divide-y divide-[var(--tm-border)] rounded-[var(--tm-radius-sm)] border border-[var(--tm-border)]">
-    {SHORTCUTS.map((s) => (
+    {shortcutsFor(role).map((s) => (
       <li key={s.label} className="flex items-center justify-between gap-4 px-4 py-2.5">
         <span className="text-[13.5px] text-[var(--tm-ink)]">{s.label}</span>
         <span className="flex shrink-0 items-center gap-1.5">
@@ -19,7 +22,8 @@ export const ShortcutList: React.FC = () => (
       </li>
     ))}
   </ul>
-);
+  );
+};
 
 export const ShortcutsModal: React.FC = () => {
   const open = useShortcutsStore((s) => s.open);

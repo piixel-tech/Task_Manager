@@ -21,9 +21,9 @@ export interface FilterField {
 const SELECT =
   'h-10 w-full rounded-full border border-[var(--tm-border)] bg-[var(--tm-card)] px-3.5 text-[13px] font-semibold text-[var(--tm-ink)] outline-none focus-visible:shadow-glow disabled:opacity-60';
 
-/** True on phones, where the filters open as a bottom sheet instead of a popover. */
+/** True on phones and tablets, where the filters open as a bottom sheet instead of a popover (it would open below the fold). */
 const usePhone = () => {
-  const query = '(max-width: 767px)';
+  const query = '(max-width: 1023px)';
   const [phone, setPhone] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(query).matches);
   useEffect(() => {
     const mq = window.matchMedia?.(query);
@@ -45,7 +45,9 @@ export const FiltersPopover: React.FC<{
   activeCount: number;
   resultCount: number;
   onClearAll: () => void;
-}> = ({ fields, activeCount, resultCount, onClearAll }) => {
+  /** A round icon button (a dot marks active filters), for sitting inside the search bar. */
+  iconOnly?: boolean;
+}> = ({ fields, activeCount, resultCount, onClearAll, iconOnly }) => {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const phone = usePhone();
@@ -118,15 +120,18 @@ export const FiltersPopover: React.FC<{
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className={`inline-flex h-10 items-center gap-2 rounded-full border px-4 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:shadow-glow ${
+        aria-label={iconOnly ? (activeCount > 0 ? `Filters, ${activeCount} active` : 'Filters') : undefined}
+        title={iconOnly ? 'Filters' : undefined}
+        className={`${iconOnly ? 'relative grid h-8 w-8 place-items-center rounded-full text-[var(--tm-ink-soft)] transition-colors hover:bg-[var(--tm-card)] hover:text-[var(--tm-ink)] focus-visible:outline-none focus-visible:shadow-glow' : `inline-flex h-10 items-center gap-2 rounded-full border px-4 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:shadow-glow ${
           activeCount > 0
             ? 'border-transparent bg-[var(--tm-primary-soft)] text-[var(--tm-primary-dark)]'
             : 'border-[var(--tm-border)] bg-[var(--tm-card)] text-[var(--tm-ink-soft)] hover:border-[var(--tm-border-strong)] hover:text-[var(--tm-ink)]'
-        }`}
+        }`}`}
       >
         <SlidersHorizontal className="h-4 w-4" />
-        Filters
-        {activeCount > 0 && (
+        {!iconOnly && 'Filters'}
+        {iconOnly && activeCount > 0 && <span aria-hidden className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[var(--tm-primary-light)] ring-2 ring-[var(--tm-bg-sunken)]" />}
+        {!iconOnly && activeCount > 0 && (
           <span
             aria-label={`${activeCount} active`}
             className="grid h-5 min-w-5 place-items-center rounded-full bg-[var(--tm-primary)] px-1.5 text-[11px] font-bold tabular-nums text-[var(--tm-on-primary)]"
@@ -140,7 +145,7 @@ export const FiltersPopover: React.FC<{
         <div
           role="dialog"
           aria-label="Filters"
-          className="glass-strong animate-fade-in absolute left-0 top-[calc(100%+8px)] z-50 w-[min(320px,calc(100vw-2rem))] rounded-[var(--tm-radius-lg)] p-4"
+          className={`glass-strong animate-fade-in absolute ${iconOnly ? 'right-0' : 'left-0'} top-[calc(100%+8px)] z-50 w-[min(320px,calc(100vw-2rem))] rounded-[var(--tm-radius-lg)] p-4`}
         >
           {body}
         </div>

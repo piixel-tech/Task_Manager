@@ -2,6 +2,49 @@
 
 Each fix: the bug, its root cause, the fix and how it is prevented from coming back. Newest batch first.
 
+## 5 Dec, Batch C (leave, status and calendar)
+
+### C1. Approved leave / WFH did not set the status
+- **Cause:** approval only changed the request. Each screen worked the day out for itself: the team calendar added "virtual" leave days (future leave only, never WFH), the dashboard and the popup read the stored status, which did not exist.
+- **Fix / prevention:** one function, `attendance.apply_requests`, writes approved requests into `DailyStatus` (marked `source: "request"`). It runs on approval, on cancellation and before anything reads those days; the virtual days are gone. Full leave is closed to the person; WFH and half days can still be changed, and a status they or an admin set is never overwritten or removed. No popup, reminder or email on those days; no login time or lateness until the person sets one.
+
+### C2. Personal working hours
+- Settings > Working hours (admins and employees): start, end and day off per weekday, or follow the workspace. Used for free times, booking, the calendar, half-day times and report half labels.
+- Absent marking, lateness, reminders and weekly offs still follow the workspace, so nobody can move them by editing their own hours.
+
+## 5 Dec, Batch B (layout)
+
+### B1. The active rail item stuck out of the rail; the calendar spilled off the right
+- **Cause:** the active item was a tab deliberately wider than its slot, with two corner cut-outs outside it. On the calendar, a long unbroken string (a link in a Google event's location) ran past its card and widened the whole page.
+- **Fix / prevention:** the rail change (a plain pill) was reverted on request, so the original tab design is back; the calendar and meeting requests wrap long words; between tablet and wide desktop the month board comes first and the small cards sit two to a row.
+
+### B2. The icon of a success popup was cut off
+- **Cause:** a `Modal` with no header gave its body no top padding.
+- **Fix:** the shared modal pads the top itself; the booking ticket scrolls on short screens.
+
+### B3. Half-day options overflowed the Length switch
+- **Fix:** the switch says only Full day / First half / Second half; the chosen half's hours (from Settings > Workspace) are written under it.
+
+## 5 Dec, Batch A (chat)
+
+### A1. Opening a chat from the floating button crashed the app
+- **Cause:** an effect written as `useEffect(() => el.scrollIntoView(...))` returned what `scrollIntoView` returns, a Promise in newer Chrome; React called it as the clean-up. All 345 effects in `src` were scanned and this was the only one.
+- **Fix / prevention:** block body; `RouteError` card on the router (per layout and at the root); a test with a Promise-returning `scrollIntoView`.
+
+### A2 and A4. Reactions did nothing; the message menu was cut off
+- **Cause:** the menu lived inside the message row. Past 50 messages rows use `content-visibility`, which clips to the row, so taps on the emoji landed on the next message; below that the message list cut the menu off at the composer.
+- **Fix:** one shared `FloatingMenu` (portal, beside the bubble, flips, stays on screen) for every chat pop-up. Reactions show at once and roll back if refused.
+
+### A3. Groups did not say who was typing
+- **Cause:** the bubble under the messages was dots only. It now shows faces and names.
+
+### A5. Duplicates after sending or editing
+- **Cause found:** in a chat that was never opened, an edit or a second delivery was treated as a new message (counted unread again, preview replaced). A literal second bubble could not be reproduced with one tab.
+- **Fix:** `updateMessage` is separate from `upsertMessage`; the chat list knows the newest message's id; the socket echo clears the waiting copy; search, pins and starred update in place.
+
+### A6. Blank lines disappeared
+- **Cause:** empty paragraphs had no height on screen; the server's plain text dropped them; a few plain-text places had no `pre-wrap`.
+
 ## Batch F
 
 ### F1. A place for raw files that may be needed later

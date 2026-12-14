@@ -7,10 +7,11 @@ from pymongo.errors import DuplicateKeyError
 from app.core.deps import get_current_user
 from app.core.permissions import require
 from app.core.timeutil import as_utc
-from app.models import File, User
+from app.models import File, Project, User
 from app.models import ClientApproval
 from app.models.chat import AlbumItem, ChatGroup, ChatMessage, Poll, PollOption, Receipt
 from app.schemas.chat import (
+    Nickname,
     ForwardBody,
     GroupCreate,
     GroupOut,
@@ -31,11 +32,15 @@ from app.schemas.chat import (
     UnreadOut,
 )
 from app.routers.chat_gifs import checked_gif, remember_recent
+from app.schemas.project import UserBrief
 from app.services.chat import (
     add_receipts,
     admins_of,
+    audience,
     check_attachment,
     check_people,
+    reachable_clients,
+    split_people,
     check_subfolder_link,
     compose,
     create_message,
@@ -46,6 +51,7 @@ from app.services.chat import (
     groups_of,
     member_group,
     message_outs,
+    my_groups,
     notify_members,
     one_group,
     post_message,
@@ -54,7 +60,7 @@ from app.services.chat import (
     publish_message,
     unread_count,
 )
-from app.services.projects import load_users, unique
+from app.services.projects import brief, client_team_ids, load_users, unique
 from app.services.trash import trash_message
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -64,7 +70,7 @@ PAGE_SIZE = 30
 
 async def _push_group(group: ChatGroup, extra: list[PydanticObjectId] = ()) -> None:
     """Tell everyone's open app that this group changed (or appeared, or went away)."""
-    await publish([*everyone(group), *extra], "chat:group", {"group_id": str(group.id)})
+    await publish([*await audience(group), *extra], "chat:group", {"group_id": str(group.id)})
 
 
 async def _message_or_404(message_id: PydanticObjectId, user: User) -> tuple[ChatMessage, ChatGroup]:
@@ -82,7 +88,7 @@ async def _message_or_404(message_id: PydanticObjectId, user: User) -> tuple[Cha
 async def list_groups(user: User = Depends(get_current_user)) -> list[GroupOut]:
     """Only groups you are in (admins too), most recently active first. Clients see the groups they joined."""
     require(user, "chat.list")
-    groups = await ChatGroup.find(groups_of(user)).to_list()
+    groups = await my_groups(user)
     groups.sort(key=lambda g: g.last_message_at or g.created_at, reverse=True)
     return await group_outs(groups, user)
 
@@ -90,47 +96,71 @@ async def list_groups(user: User = Depends(get_current_user)) -> list[GroupOut]:
 @router.get("/unread", response_model=UnreadOut)
 async def unread(user: User = Depends(get_current_user)) -> UnreadOut:
     require(user, "chat.list")
-    counts = {str(g.id): await unread_count(g, user) for g in await ChatGroup.find(groups_of(user)).to_list()}
+    counts = {str(g.id): await unread_count(g, user) for g in await my_groups(user)}
     return UnreadOut(total=sum(counts.values()), by_group=counts)
 
 
 @router.post("/groups", response_model=GroupOut, status_code=status.HTTP_201_CREATED)
 async def create_group(body: GroupCreate, user: User = Depends(get_current_user)) -> GroupOut:
     require(user, "chat.create")
-    members = unique([user.id, *body.member_ids])
-    await check_people(members)
     if body.subfolder_id:
         await check_subfolder_link(body.subfolder_id, user)
+    members, clients = await split_people(unique([user.id, *body.member_ids]), user, body.subfolder_id)
     now = datetime.now(timezone.utc)
     group = await ChatGroup(
         name=body.name,
         member_ids=members,
+        client_ids=clients,
         subfolder_id=body.subfolder_id,
         created_by=user.id,
         admin_ids=[user.id],
-        joined_at={str(m): now for m in members},
+        joined_at={str(m): now for m in [*members, *clients]},
     ).insert()
     await notify_members(
-        members, user, type="chat_group", title=f"New group: {group.name}", body=f"{user.name} added you to “{group.name}”.", group_id=group.id
+        [*members, *clients], user, type="chat_group", title=f"New group: {group.name}", body=f"{user.name} added you to “{group.name}”.", group_id=group.id
     )
     await _push_group(group)
     return await one_group(group.id, user)
 
 
+@router.get("/clients", response_model=list[UserBrief])
+async def chat_clients(group_id: PydanticObjectId | None = None, user: User = Depends(get_current_user)) -> list[UserBrief]:
+    """The clients I may message or add to a group (with a group linked to a subfolder: only that project's)."""
+    require(user, "chat.create")
+    linked = None
+    if group_id:
+        group = await member_group(group_id, user)
+        linked = await Subfolder.get(group.subfolder_id) if group.subfolder_id else None
+    found = await reachable_clients(user, linked.project_id if linked else None)
+    return [brief(c) for c in sorted(found.values(), key=lambda c: c.name.lower())]
+
+
 @router.post("/direct", response_model=GroupOut)
 async def open_direct_chat(body: DirectOpen, user: User = Depends(get_current_user)) -> GroupOut:
     """Chat with one person. Opens the chat you already have with them, or starts it (nobody is notified until you write)."""
-    require(user, "chat.create")
+    require(user, "chat.direct")
     if body.user_id == user.id:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Pick someone else to chat with")
-    await check_people([body.user_id])
+    client = user.role == "client"
+    if client and body.user_id not in await client_team_ids(user):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Pick someone on your project team")
+    target = await User.get(body.user_id)
+    with_client = not client and target is not None and target.role == "client"
+    if with_client and body.user_id not in await reachable_clients(user):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Pick a client of one of your projects")
+    if not with_client:
+        await check_people([body.user_id])
     pair = [user.id, body.user_id]
-    found = await ChatGroup.find({"direct": True, "member_ids": {"$all": pair, "$size": 2}}).first_or_none()
+    # A chat with a client keeps the team member in `member_ids` and the client in `client_ids`, whoever started it.
+    mine, theirs = ([body.user_id], [user.id]) if client else ([user.id], [body.user_id]) if with_client else (pair, [])
+    query: dict = {"direct": True, "member_ids": mine, "client_ids": theirs} if theirs else {"direct": True, "member_ids": {"$all": pair, "$size": 2}}
+    found = await ChatGroup.find(query).first_or_none()
     if found is None:
         other = (await load_users([body.user_id]))[body.user_id]
         now = datetime.now(timezone.utc)
         found = await ChatGroup(
-            name=f"{user.name} & {other.name}", member_ids=pair, created_by=user.id, direct=True, joined_at={str(m): now for m in pair}
+            name=f"{user.name} & {other.name}", member_ids=mine, client_ids=theirs, created_by=user.id, direct=True,
+            joined_at={str(m): now for m in pair},
         ).insert()
         await _push_group(found)
     return await one_group(found.id, user)
@@ -161,7 +191,10 @@ async def update_group(group_id: PydanticObjectId, body: GroupUpdate, user: User
         said.append(f"{user.name} changed the group description")
     if "subfolder_id" in body.model_fields_set and body.subfolder_id != group.subfolder_id:
         if body.subfolder_id:
-            await check_subfolder_link(body.subfolder_id, user)
+            linked = await check_subfolder_link(body.subfolder_id, user)
+            project = await Project.get(linked.project_id)
+            if any(c not in (project.client_ids if project else []) for c in group.client_ids):
+                raise HTTPException(status.HTTP_409_CONFLICT, "A client in this chat is not on that project. Add them to the project first.")
         group.subfolder_id = body.subfolder_id
         changes.append("linked a subfolder" if body.subfolder_id else "unlinked the subfolder")
     if changes:
@@ -243,6 +276,18 @@ async def remove_admin(group_id: PydanticObjectId, user_id: PydanticObjectId, us
     return await one_group(group.id, user)
 
 
+@router.put("/groups/{group_id}/nickname", response_model=GroupOut)
+async def set_nickname(group_id: PydanticObjectId, body: Nickname, user: User = Depends(get_current_user)) -> GroupOut:
+    """Rename the other person of a one-to-one chat, for me only. Nobody else sees it and nobody is told."""
+    require(user, "chat.create")  # the team only
+    group = await member_group(group_id, user)
+    if not group.direct:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Only a one-to-one chat can be renamed for yourself")
+    name = " ".join(body.name.split())
+    await ChatGroup.find({"_id": group.id}).update({"$set": {f"nicknames.{user.id}": name}} if name else {"$unset": {f"nicknames.{user.id}": ""}})
+    return await one_group(group.id, user)
+
+
 @router.put("/groups/{group_id}/notify", response_model=GroupOut)
 async def set_notify_mode(group_id: PydanticObjectId, body: NotifyMode, user: User = Depends(get_current_user)) -> GroupOut:
     """My choice for this group: every message, or only @mentions and approvals. (Muting is separate and keeps working as before.)"""
@@ -253,20 +298,21 @@ async def set_notify_mode(group_id: PydanticObjectId, body: NotifyMode, user: Us
 
 @router.post("/groups/{group_id}/members", response_model=GroupOut)
 async def add_members(group_id: PydanticObjectId, body: MembersAdd, user: User = Depends(get_current_user)) -> GroupOut:
-    """The group's admins (and its creator) add people. Clients join through an invite link instead."""
+    """The group's admins (and its creator) add people: team members, or clients of their projects."""
     require(user, "chat.create")
     group = await member_group(group_id, user)
     if group.direct:
         raise HTTPException(status.HTTP_409_CONFLICT, "You can't add people to a one-to-one chat. Start a group instead.")
     require(user, "chat.manage", group, creator_id=group.created_by)
     new = [u for u in unique(body.user_ids) if u not in everyone(group)]
-    await check_people(new)
+    team, clients = await split_people(new, user, group.subfolder_id)
     refused = await User.find({"_id": {"$in": new}, "blocked_group_ids": group.id}).to_list()
     if refused:  # they left and blocked this group: they come back only when they unblock it themselves
         raise HTTPException(status.HTTP_409_CONFLICT, f"{', '.join(p.name for p in refused)} blocked this group and can't be added until they unblock it")
     if new:
         now = datetime.now(timezone.utc)
-        group.member_ids = [*group.member_ids, *new]
+        group.member_ids = [*group.member_ids, *team]
+        group.client_ids = [*group.client_ids, *clients]
         group.joined_at = {**group.joined_at, **{str(u): now for u in new}}
         await group.save()
         await notify_members(
@@ -484,8 +530,13 @@ async def toggle_reaction(message_id: PydanticObjectId, body: ReactionSet, user:
         raise HTTPException(status.HTTP_409_CONFLICT, "This message was deleted")
     if msg.type == "system":
         raise HTTPException(status.HTTP_409_CONFLICT, "Group updates can't be reacted to")
+    # one reaction each: a new one replaces mine, the same one again takes it back
     adding = user.id not in msg.reactions.get(body.emoji, [])
-    await ChatMessage.find({"_id": msg.id}).update({"$addToSet" if adding else "$pull": {f"reactions.{body.emoji}": user.id}})
+    change: dict = {"$addToSet" if adding else "$pull": {f"reactions.{body.emoji}": user.id}}
+    others = [e for e, ids in msg.reactions.items() if e != body.emoji and user.id in ids]
+    if adding and others:
+        change["$pull"] = {f"reactions.{e}": user.id for e in others}
+    await ChatMessage.find({"_id": msg.id}).update(change)
     # the chat list shows the newest reaction ("Rahul reacted 👍 to …"); taking it back clears it
     last = group.last_reaction or {}
     if adding:
@@ -538,7 +589,7 @@ async def edit_message(message_id: PydanticObjectId, body: MessageEdit, user: Us
 async def starred_messages(user: User = Depends(get_current_user)) -> list[StarredItem]:
     """The messages I starred, newest first, with the chat each is in (the Starred page)."""
     require(user, "chat.list")
-    groups = {g.id: g for g in await ChatGroup.find(groups_of(user)).to_list()}
+    groups = {g.id: g for g in await my_groups(user)}
     rows = await ChatMessage.find(
         {"group_id": {"$in": list(groups)}, "starred_by": user.id, "deleted_for_all": False, "deleted_for": {"$ne": user.id}}
     ).sort("-_id").limit(200).to_list()
@@ -549,7 +600,7 @@ async def starred_messages(user: User = Depends(get_current_user)) -> list[Starr
 async def starred_ids(user: User = Depends(get_current_user)) -> list[PydanticObjectId]:
     """The ids of the messages I starred (private to me)."""
     require(user, "chat.list")
-    groups = [g.id for g in await ChatGroup.find(groups_of(user)).to_list()]
+    groups = [g.id for g in await my_groups(user)]
     rows = await ChatMessage.find({"group_id": {"$in": groups}, "starred_by": user.id, "deleted_for_all": False, "deleted_for": {"$ne": user.id}}).sort("-_id").limit(500).to_list()
     return [m.id for m in rows]
 

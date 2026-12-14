@@ -160,6 +160,9 @@ class GoogleCalendarProvider(Provider):
     name = "Google"
     description = "Calendar, Meet, Drive, Docs and Sheets in one connection: your events, bookings with Meet links, and files from your Drive."
 
+    def allowed(self, user: User) -> bool:
+        return True  # clients too, for Drive only (`complete_connect`)
+
     # --- Setup ----------------------------------------------------------------------------------------------------
     async def setup_problem(self, user: User) -> str | None:
         if not crypto.key_is_valid():
@@ -190,8 +193,9 @@ class GoogleCalendarProvider(Provider):
         )
         # One consent screen for everything (Calendar, Meet, Drive, Docs, Sheets), on the same Google account as before.
         hint = existing.account if existing and "@" in (existing.account or "") else None
+        scopes = client.SERVICE_SCOPES["drive"] if user.role == "client" else client.ALL_SCOPES  # never a client's calendar
         try:
-            return client.authorize_url(await credentials.for_user(user), state, client.ALL_SCOPES, login_hint=hint)
+            return client.authorize_url(await credentials.for_user(user), state, scopes, login_hint=hint)
         except credentials.NotConfigured as exc:
             raise IntegrationError(str(exc)) from exc
 
@@ -203,11 +207,14 @@ class GoogleCalendarProvider(Provider):
             existing = await IntegrationConnection.find_one(
                 IntegrationConnection.user_id == user.id, IntegrationConnection.provider == self.key
             )
-            if not set(client.SCOPES) <= granted:  # Google lets people untick permissions on the consent screen
+            drive_only = user.role == "client"
+            needed = client.SERVICE_SCOPES["drive"] if drive_only else client.SCOPES
+            if not set(needed) <= granted:  # Google lets people untick permissions on the consent screen
                 # Revoking would also kill the grant an already working connection depends on, so only a new one is revoked.
                 if tokens.get("access_token") and not (existing and existing.status == "connected"):
                     await client.revoke(tokens.get("refresh_token") or tokens["access_token"])
-                raise IntegrationError("Allow Task Manager to see and edit your calendar events, then try again.")
+                what = "see and add your Drive files" if drive_only else "see and edit your calendar events"
+                raise IntegrationError(f"Allow Task Manager to {what}, then try again.")
             refresh = tokens.get("refresh_token")
             # An old refresh token belongs to the old company's Google app and is useless with another one.
             if not refresh and existing and existing.config.get("company") == creds.company:
@@ -215,7 +222,8 @@ class GoogleCalendarProvider(Provider):
             if not refresh:
                 raise IntegrationError("Google did not allow background access. Remove Task Manager at myaccount.google.com/permissions and connect again.")
             access = tokens["access_token"]
-            calendars = await client.list_calendars(access)
+            calendars = [] if drive_only else await client.list_calendars(access)
+            email = await client.drive_email(access) if drive_only else None
         except client.GoogleError as exc:
             raise _translate(exc) from exc
         except (crypto.CryptoError, credentials.NotConfigured) as exc:
@@ -232,7 +240,8 @@ class GoogleCalendarProvider(Provider):
         conn.error_notified = False
         conn.config = self._merge_calendars(conn.config, calendars, first_time=existing is None)
         conn.config["company"] = creds.company  # refreshing later must use this company's keys, whoever the user works for then
-        conn.account = next((c["id"] for c in calendars if c.get("primary")), conn.account)
+        conn.config["drive_only"] = drive_only  # no calendar to sync or push to
+        conn.account = email or next((c["id"] for c in calendars if c.get("primary")), conn.account)
         await conn.save()
         return conn
 
@@ -256,11 +265,17 @@ class GoogleCalendarProvider(Provider):
             "push_active": any(c.get("channel") for c in cals),
             "push_error": connection.config.get("push_error"),
             # Anything the stored login cannot do yet (older connections, or boxes unticked on Google's screen): one reconnect fixes it.
-            "missing": missing_services(connection.scopes),
+            "missing": self._missing(connection),
         }
 
+    @staticmethod
+    def _missing(connection: IntegrationConnection) -> list[str]:
+        if connection.config.get("drive_only"):
+            return [] if has_service(connection.scopes, "drive") else ["Drive", "Docs & Sheets"]
+        return missing_services(connection.scopes)
+
     async def consent_gap(self, connection: IntegrationConnection) -> str | None:
-        missing = missing_services(connection.scopes)
+        missing = self._missing(connection)
         if missing:
             return f"Google did not allow: {', '.join(missing)}. Connect again and tick every box to turn them on."
         return None
@@ -325,6 +340,8 @@ class GoogleCalendarProvider(Provider):
 
     # --- Sync -------------------------------------------------------------------------------------------------------
     async def sync(self, connection: IntegrationConnection) -> SyncResult:
+        if connection.config.get("drive_only"):
+            return SyncResult()
         auth = await self._auth(connection)
         result = SyncResult()
         try:
@@ -483,6 +500,8 @@ class GoogleCalendarProvider(Provider):
 
     # --- Push: Task Manager -> Google -------------------------------------------------------------------------------
     async def push_local_changes(self, connection: IntegrationConnection) -> int:
+        if connection.config.get("drive_only"):
+            return 0
         try:
             return await self._push(connection, await self._auth(connection))
         except client.GoogleError as exc:

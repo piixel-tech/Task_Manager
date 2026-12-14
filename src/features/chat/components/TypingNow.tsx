@@ -11,15 +11,14 @@ export interface Typer {
 export const typersFrom = (entries: Record<string, { name: string; avatar?: string | null }> | undefined): Typer[] =>
   Object.entries(entries ?? {}).map(([id, t]) => ({ id, name: t.name, avatar: t.avatar }));
 
-/** "Rahul is typing…", "Rahul and Priya are typing…", "Rahul, Priya and 2 others are typing…" (first names). */
+/** "Rahul is typing…", "Rahul and Priya are typing…", "Rahul and 2 others are typing…" (first names). */
 export const typingText = (typers: Typer[], direct = false): string => {
   const names = typers.map((t) => t.name.split(' ')[0]);
   if (names.length === 0) return '';
   if (direct) return 'typing…';
   if (names.length === 1) return `${names[0]} is typing…`;
   if (names.length === 2) return `${names[0]} and ${names[1]} are typing…`;
-  if (names.length === 3) return `${names[0]}, ${names[1]} and ${names[2]} are typing…`;
-  return `${names[0]}, ${names[1]} and ${names.length - 2} others are typing…`;
+  return `${names[0]} and ${names.length - 1} others are typing…`;
 };
 
 /** Little avatars of whoever is typing (up to three, overlapping), bouncing dots and the words. Used in the chat header and the chat list. */

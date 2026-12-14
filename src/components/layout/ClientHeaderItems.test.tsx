@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ClientHeaderItems } from './ClientHeaderItems';
@@ -8,24 +8,22 @@ import { useClientProjectStore } from '../../store/useClientProjectStore';
 afterEach(cleanup);
 
 const project = (id: string, name: string) => ({ id, name, company_id: 'c', subfolders: [], team: [] });
-const show = (onSearch = () => {}) => {
+const show = () => {
   useAuthStore.setState({ user: { id: 'c1', role: 'client', name: 'Cleo' } as never });
   return render(
     <MemoryRouter>
-      <ClientHeaderItems onSearch={onSearch} />
+      <ClientHeaderItems />
     </MemoryRouter>
   );
 };
 
 describe('the client header', () => {
-  it('has the date (to the calendar), search and a chats shortcut, and no status or timer', () => {
+  it('has the date (to the calendar) and a chats shortcut, no search button, and no status or timer', () => {
     useClientProjectStore.setState({ projects: [project('a', 'Acme')], selectedId: 'a' });
-    const onSearch = vi.fn();
-    show(onSearch);
+    show();
     expect(screen.getByRole('link', { name: /Open the calendar/ }).getAttribute('href')).toBe('/client/calendar');
     expect(screen.getByRole('link', { name: 'Chats' }).getAttribute('href')).toBe('/client/chats');
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
-    expect(onSearch).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Search' })).toBeNull();
     expect(screen.queryByText(/Set status/)).toBeNull();
   });
 

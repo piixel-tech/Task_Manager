@@ -6,14 +6,15 @@ import { useWorkspaceStore } from '../../store/useWorkspaceStore';
 import { holidayDates, upcomingHolidays, ymdOf } from './dayOff';
 
 /** The next named holidays for my company (weekly offs are not listed): on the Calendar page and on every Home dashboard. */
-export const UpcomingHolidays: React.FC<{ className?: string; limit?: number }> = ({ className = '', limit = 5 }) => {
+export const UpcomingHolidays: React.FC<{ className?: string; limit?: number; companyId?: string }> = ({ className = '', limit = 5, companyId }) => {
   const me = useAuthStore((s) => s.user);
   const workspace = useWorkspaceStore((s) => s.workspace);
   useEffect(() => {
     if (!workspace) void useWorkspaceStore.getState().load();
   }, [workspace]);
 
-  const rows = upcomingHolidays(workspace, me?.companyId, ymdOf(new Date()), limit);
+  // A client has no company of ours: their home passes the project's, so its office days show.
+  const rows = upcomingHolidays(workspace, companyId ?? me?.companyId, ymdOf(new Date()), limit);
 
   return (
     <Card className={className}>

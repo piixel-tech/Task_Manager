@@ -155,11 +155,12 @@ describe('AttachMenu', () => {
     expect(googleApi.createFile).toHaveBeenCalledWith('document', 'Plan');
   });
 
-  it('gives clients only the upload and Paste link, with no Google entries', () => {
+  it('gives clients the same Google entries as the team', () => {
     as('client');
     render(<AttachMenu onUpload={() => {}} onAdded={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: /Attach/ }));
-    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Upload', 'Paste link']);
+    expect(screen.getByRole('menuitem', { name: 'Google Drive file' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'New Google Sheet' })).toBeTruthy();
   });
 
   it('adds a pasted link from inside the menu', async () => {
@@ -175,5 +176,24 @@ describe('AttachMenu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add link' }));
     await waitFor(() => expect(added).toHaveBeenCalledWith([link]));
     expect(assetApi.addLink).toHaveBeenCalledWith('Brief', 'https://example.com/brief');
+  });
+
+  it('adds only the link inside a bigger form, with no title needed', async () => {
+    as('employee');
+    vi.mocked(assetApi.addLink).mockResolvedValue({ id: 'asset-link', name: 'x' } as never);
+    const added = vi.fn();
+    const outer = vi.fn((e: { preventDefault: () => void }) => e.preventDefault());
+    render(
+      <form onSubmit={outer}>
+        <AttachMenu onUpload={() => {}} onAdded={added} />
+      </form>
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Attach/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Paste link' }));
+    fireEvent.change(screen.getByLabelText('URL'), { target: { value: 'example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add link' }));
+    await waitFor(() => expect(added).toHaveBeenCalled());
+    expect(assetApi.addLink).toHaveBeenLastCalledWith('', 'https://example.com');
+    expect(outer).not.toHaveBeenCalled();
   });
 });

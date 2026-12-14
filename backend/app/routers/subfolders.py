@@ -4,9 +4,10 @@ from pydantic import BaseModel
 
 from app.core.deps import get_current_user
 from app.core.permissions import can, require
-from app.models import File, User
+from app.models import File, Subfolder, User
 from app.schemas.file import FileOut
-from app.schemas.project import DeleteSummary, SubfolderOut, SubfolderUpdate, SubfolderVisibility, ViewerCandidate
+from app.schemas.project import ClientVisibility, DeleteSummary, SubfolderOut, SubfolderUpdate, SubfolderVisibility, ViewerCandidate
+from app.services.clients import ping_clients
 from app.services.trash import delete_summary, trash_subfolder
 from app.services.projects import (
     brief,
@@ -244,6 +245,30 @@ async def set_visibility(subfolder_id: PydanticObjectId, body: SubfolderVisibili
                 actor=user,
             )
     return await subfolder_out(sub, await subfolders_of(sub.project_id), user)
+
+
+@router.patch("/{subfolder_id}/client-visibility", response_model=SubfolderOut)
+async def set_client_visibility(subfolder_id: PydanticObjectId, body: ClientVisibility, user: User = Depends(get_current_user)) -> SubfolderOut:
+    """Hide from client: admins and the heads of this subfolder. Hidden, the project's clients see nothing of it anywhere."""
+    sub = await get_subfolder_or_404(subfolder_id)
+    siblings = await subfolders_of(sub.project_id)
+    require(user, "subfolder.edit", sub, siblings=siblings)
+    if sub.client_visible != body.client_visible:
+        await Subfolder.find({"_id": sub.id}).update({"$set": {"client_visible": body.client_visible}})
+        sub.client_visible = body.client_visible
+        project = await get_project_or_404(sub.project_id)
+        await ping_clients(project.client_ids)
+        await notify_people(
+            sub.member_ids,
+            type="subfolder_client_visibility",
+            title=f"{sub.name} is now {'visible to' if body.client_visible else 'hidden from'} clients",
+            body=f"{user.name} changed it. Project: {project.name}.",
+            project_id=project.id,
+            subfolder_id=sub.id,
+            actor=user,
+        )
+        siblings = await subfolders_of(sub.project_id)
+    return await subfolder_out(sub, siblings, user)
 
 
 @router.get("/{subfolder_id}/delete-summary", response_model=DeleteSummary)

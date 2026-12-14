@@ -45,7 +45,7 @@ export const ProjectsPage: React.FC = () => {
   return (
     <>
       <PageHeader
-        title="Client Projects"
+        title="Clients Projects"
         description={
           isAdmin
             ? 'Every project has subfolders. Each subfolder has its own heads and members.'

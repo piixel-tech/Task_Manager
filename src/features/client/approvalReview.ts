@@ -23,12 +23,13 @@ export function approvalAsReview(a: ClientApproval): Review {
     note_html: a.note_html,
     files: a.files,
     decision: a.status === 'approved' ? 'approved' : a.status === 'rejected' ? 'changes_requested' : 'pending',
+    rework: a.status === 'rejected',
     comments: a.reason,
     decided_by: brief(a.decided_by),
     decided_at: a.decided_at,
     created_at: a.asked_at,
     approve_by: a.approve_by,
-    can_decide: a.can_answer && a.status === 'pending'
+    can_decide: (a.can_answer && a.status === 'pending') || Boolean(a.can_rework) // either way the card shows the client's buttons
   };
   return row as Review;
 }

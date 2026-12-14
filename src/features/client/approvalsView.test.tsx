@@ -23,21 +23,44 @@ describe('approvals laid out like tasks', () => {
 
   it('puts each approval in its column on the board', () => {
     show();
-    for (const name of ['Waiting for you', 'Approved', 'Rejected']) expect(screen.getByRole('region', { name })).toBeTruthy();
+    for (const name of ['Waiting for you', 'Approved', 'Rework']) expect(screen.getByRole('region', { name })).toBeTruthy();
     expect(screen.getByText('Work w')).toBeTruthy();
     expect(screen.getByText('Work no')).toBeTruthy();
   });
 
-  it('opens the detail with Approve and Reject only for a waiting one', () => {
+  it('opens the detail with Approve and Rework only for a waiting one', () => {
     show();
     fireEvent.click(screen.getByText('Work w'));
     expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Reject' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Rework' })).toBeTruthy();
   });
 
   it('shows a decided one without answer buttons', () => {
     show();
     fireEvent.click(screen.getByText('Work ok'));
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+  });
+
+  it('shows one card per task, the newest version', () => {
+    const v1 = { ...ask('v1', 'rejected'), task_id: 't', title: 'Old round', asked_at: '2026-12-01T10:00:00Z' };
+    const v2 = { ...ask('v2', 'pending'), task_id: 't', title: 'New round', asked_at: '2026-12-02T10:00:00Z' };
+    render(
+      <MemoryRouter>
+        <ApprovalsView items={[v2, v1]} onAnswered={() => {}} />
+      </MemoryRouter>
+    );
+    expect(screen.getByText('New round')).toBeTruthy();
+    expect(screen.queryByText('Old round')).toBeNull();
+  });
+
+  it('offers rework on approved work', () => {
+    render(
+      <MemoryRouter>
+        <ApprovalsView items={[{ ...ask('ok', 'approved'), can_rework: true }]} onAnswered={() => {}} />
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByText('Work ok'));
+    expect(screen.getByRole('button', { name: 'Send for rework' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
   });
 });

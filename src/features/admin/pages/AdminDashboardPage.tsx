@@ -17,7 +17,7 @@ import { WorkingNowSection } from '../../dashboard/widgets/WorkingNowSection';
 import { LeaveRequestsCard } from '../../leave/admin/LeaveRequestsCard';
 import { TodayOverview } from '../../status/components/TodayOverview';
 import { useWorkspaceStore } from '../../../store/useWorkspaceStore';
-import { halfLabel } from '../../workspace/halfDay';
+import { halfLabel, hoursOr } from '../../workspace/halfDay';
 import { CelebrationsCard } from '../../celebrations/CelebrationsCard';
 import { OfficeBoardCard } from '../../office/components/OfficeBoardCard';
 import { UpcomingHolidays } from '../../workspace/UpcomingHolidays';
@@ -79,7 +79,7 @@ export const AdminDashboardPage: React.FC = () => {
   const displayName = 'Boss'; // the admin is greeted as Boss, whatever their name (unless they pick their own)
 
   const filteredUsers = useMemo(
-    () => users.filter((u) => u.active && (companyFilter === 'all' || u.company === companyFilter)),
+    () => users.filter((u) => u.active && (companyFilter === 'all' || (!(u.role === 'client' && !u.companyId) && u.company === companyFilter))),
     [users, companyFilter]
   );
 
@@ -165,7 +165,7 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
         </HeroCard>
 
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-2 xl:grid-cols-4 lg:col-span-12 max-sm:gap-2.5">
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-2 md:grid-cols-4 xl:grid-cols-4 lg:col-span-12 max-sm:gap-2.5">
           <StatCard
             label="Working today"
             onClick={() => setDrawer('present')}
@@ -240,7 +240,7 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
 
           {loading ? (
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-2 xl:grid-cols-3 max-sm:gap-2.5">
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-3 max-sm:gap-2.5">
               <SkeletonCard />
               <SkeletonCard />
               <SkeletonCard />
@@ -276,7 +276,7 @@ export const AdminDashboardPage: React.FC = () => {
             items: (drawer === 'leave' ? onLeaveToday : presentToday).map((r) => ({
               id: r.user_id,
               label: r.name,
-              sub: r.status === 'wfh' ? 'Working from home' : r.status === 'half_day' ? (r.half ? `Half day · ${halfLabel(r.half, useWorkspaceStore.getState().workspace)}` : 'Half day') : r.status === 'leave' ? 'On leave' : 'Present',
+              sub: r.status === 'wfh' ? 'Working from home' : r.status === 'half_day' ? (r.half ? `Half day · ${halfLabel(r.half, hoursOr(r, useWorkspaceStore.getState().workspace))}` : 'Half day') : r.status === 'leave' ? 'On leave' : 'Present',
               avatar: { name: r.name, src: r.avatar_url ?? undefined },
               to: `/admin/people/${r.user_id}`
             }))

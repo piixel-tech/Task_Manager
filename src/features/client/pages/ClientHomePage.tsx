@@ -87,8 +87,8 @@ const Bento: React.FC<{ data: ClientOverview }> = ({ data }) => {
   const companyId = useSelectedClientProject()?.company_id;
   const asked = requirements.new + requirements.acknowledged + requirements.in_progress + requirements.done + requirements.not_doing;
   return (
-    <Stagger className="grid gap-6 lg:grid-cols-12">
-      <div className="grid grid-cols-2 gap-4 lg:col-span-12 lg:grid-cols-4 max-sm:gap-2.5">
+    <Stagger className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-4 lg:col-span-12 lg:grid-cols-4 max-sm:gap-2.5">
         <StatCard to="/client/approvals" label="Waiting for your approval" value={data.waiting_approvals} icon={<ShieldQuestion className="h-5 w-5" />} tone="primary" hint="Needs your answer" />
         <StatCard to="/client/work" label="In progress" value={counts.in_progress} icon={<Loader className="h-5 w-5" />} tone="warn" hint="Being worked on" />
         <StatCard to="/client/work" label="Completed" value={data.completed_this_month} icon={<CheckCircle2 className="h-5 w-5" />} tone="ok" hint={`This month · ${counts.completed} in total`} />

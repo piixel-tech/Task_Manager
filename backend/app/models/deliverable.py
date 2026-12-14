@@ -40,6 +40,16 @@ class TypeStages(BaseModel):
     stages: list[StageDef]
 
 
+class FinalVersion(BaseModel):
+    """One upload of a deliverable's final files and links. The newest is the current one; the project's clients see them all."""
+
+    id: str
+    file_ids: list[PydanticObjectId]
+    note: str = ""
+    uploaded_by: PydanticObjectId
+    uploaded_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
 class DeliverableItem(BaseModel):
     id: str  # stable handle for the stage dropdown
     type: str  # e.g. "Reels"
@@ -50,6 +60,9 @@ class DeliverableItem(BaseModel):
     created_by: PydanticObjectId | None = None  # who added it (None on older items: only heads and admins can delete those)
     updated_by: PydanticObjectId | None = None
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    expected_date: str | None = None  # YYYY-MM-DD: when it should be delivered
+    delivered_at: datetime | None = None  # when it reached its last stage
+    versions: list[FinalVersion] = Field(default_factory=list)  # final files, oldest first
 
 
 class DeliverablePlan(Document):

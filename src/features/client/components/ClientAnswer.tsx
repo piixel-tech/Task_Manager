@@ -10,22 +10,25 @@ import { clientWorkApi, type ClientApproval } from '../../../services/http/clien
 import { assetApi, type Asset } from '../../../services/http/taskApi';
 import { isJobCancelled } from '../../../services/jobs';
 import { toast } from '../../../store/useToastStore';
+import { reworkLabel } from '../format';
 
-/** Approve (optional comment) or reject (reason required, files if wanted). Chat questions keep their own button words. */
+/** Approve (just a confirmation) or send for rework (reason required, files if wanted). Chat questions keep their own button words. */
 export const ClientAnswer: React.FC<{ item: ClientApproval; onAnswered: () => void }> = ({ item, onAnswered }) => {
   const confirm = useConfirm();
   const f = useFieldErrors<'reason'>();
-  const [mode, setMode] = useState<'approved' | 'rejected' | null>(null);
+  const [asking, setAsking] = useState(false); // the rework reason form
   const [text, setText] = useState('');
   const [files, setFiles] = useState<Asset[]>([]);
   const [uploading, setUploading] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const isTask = item.kind === 'task';
   const yes = item.chat?.approve_label ?? 'Approve';
-  const no = item.chat?.reject_label ?? 'Reject';
+  // Already approved: the only thing left is to send it back.
+  const reopen = Boolean(item.can_rework);
+  const no = reopen ? 'Send for rework' : reworkLabel(item.chat?.reject_label);
 
   const close = () => {
-    setMode(null);
+    setAsking(false);
     setText('');
     setFiles([]);
     f.reset();
@@ -49,14 +52,15 @@ export const ClientAnswer: React.FC<{ item: ClientApproval; onAnswered: () => vo
     const label = decision === 'approved' ? yes : no;
     const ok = await confirm({
       title: `${label}?`,
-      message: `Your answer is sent to the team straight away and can't be changed.${decision === 'rejected' ? `\n\nReason: ${comment}` : ''}`,
+      message: `${reopen ? 'The work goes back to the team to be changed.' : "Your answer is sent to the team straight away."}${decision === 'rejected' ? `\n\nReason: ${comment}` : ''}`,
       confirmLabel: label,
       danger: decision === 'rejected',
       action: async () => {
-        if (isTask) await clientWorkApi.answerApproval(item.id, { decision, comment, file_ids: files.map((a) => a.id) });
+        if (reopen) await clientWorkApi.rework(item.id, { comment: comment!, file_ids: files.map((a) => a.id) });
+        else if (isTask) await clientWorkApi.answerApproval(item.id, { decision, comment, file_ids: files.map((a) => a.id) });
         else await chatApi.answerApproval(item.id, decision, comment);
       },
-      successTitle: decision === 'approved' ? 'Approved' : 'Rejected'
+      successTitle: decision === 'approved' ? 'Approved' : 'Sent for rework'
     });
     if (ok) {
       close();
@@ -66,24 +70,26 @@ export const ClientAnswer: React.FC<{ item: ClientApproval; onAnswered: () => vo
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (mode === 'rejected' && !text.trim()) return f.fail({ reason: 'Say what needs to change' });
+    if (!text.trim()) return f.fail({ reason: 'Say what needs to change' });
     f.reset();
-    void send(mode!);
+    void send('rejected');
   };
 
   return (
     <div className="flex flex-wrap gap-2.5">
-      <Button onClick={() => (isTask ? setMode('approved') : void send('approved'))} leftIcon={<Check className="h-4 w-4" />}>
-        {yes}
-      </Button>
-      <Button variant="outline" onClick={() => setMode('rejected')} leftIcon={<X className="h-4 w-4" />}>
+      {!reopen && (
+        <Button onClick={() => void send('approved')} leftIcon={<Check className="h-4 w-4" />}>
+          {yes}
+        </Button>
+      )}
+      <Button variant="outline" onClick={() => setAsking(true)} leftIcon={<X className="h-4 w-4" />}>
         {no}
       </Button>
-      <Modal isOpen={mode !== null} onClose={close} title={mode === 'rejected' ? no : yes} description={item.title} maxWidth="lg">
+      <Modal isOpen={asking} onClose={close} title={no} description={item.title} maxWidth="lg">
         <form noValidate onSubmit={submit} className="space-y-4">
           <div data-field="reason">
             <Textarea
-              label={mode === 'rejected' ? 'Reason (required)' : 'Comment (optional)'}
+              label="Reason (required)"
               rows={4}
               autoFocus
               maxLength={isTask ? 2000 : 1000}
@@ -95,7 +101,7 @@ export const ClientAnswer: React.FC<{ item: ClientApproval; onAnswered: () => vo
               }}
             />
           </div>
-          {isTask && mode === 'rejected' && (
+          {isTask && (
             <div className="space-y-2">
               <input
                 ref={picker}
@@ -125,8 +131,8 @@ export const ClientAnswer: React.FC<{ item: ClientApproval; onAnswered: () => vo
             <Button type="button" variant="outline" onClick={close}>
               Cancel
             </Button>
-            <Button type="submit" variant={mode === 'rejected' ? 'danger' : 'primary'} disabled={uploading}>
-              {mode === 'rejected' ? no : yes}
+            <Button type="submit" variant="danger" disabled={uploading}>
+              {no}
             </Button>
           </div>
         </form>

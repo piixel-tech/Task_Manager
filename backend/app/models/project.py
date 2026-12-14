@@ -43,6 +43,7 @@ class Subfolder(Document):
     visibility: Visibility = "hidden"
     viewer_ids: list[PydanticObjectId] = Field(default_factory=list)  # the picked people, used when visibility == "selected"
     company_ids: list[PydanticObjectId] = Field(default_factory=list)  # the project's companies, copied here so permission checks need no extra lookup
+    client_visible: bool = True  # off ("Hide from client"): the project's clients never see it or anything in it
     created_by: PydanticObjectId
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 

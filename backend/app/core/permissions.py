@@ -78,6 +78,24 @@ def works_in(user: User, subfolder: Any | None) -> bool:
     return user.role == "admin" or (user.role in STAFF_ROLES and is_member(user, subfolder))
 
 
+def can_client_access(user: User, project: Any | None, subfolder: Any | None = None, task: Any | None = None) -> bool:
+    """The one rule for what a client may see: a project they are on, its subfolders that are not hidden from clients, and the tasks
+    in those that are not hidden either. Every client endpoint (and anything a client is sent) goes through this."""
+    if user.role != "client" or not user.is_active or project is None:
+        return False
+    if user.id not in (getattr(project, "client_ids", None) or []):
+        return False
+    if task is not None and subfolder is None:
+        return False
+    if subfolder is not None:
+        owner = getattr(subfolder, "project_id", None)
+        if (owner is not None and owner != getattr(project, "id", None)) or not getattr(subfolder, "client_visible", True):
+            return False
+    if task is not None and (task.subfolder_id != subfolder.id or not getattr(task, "client_visible", True)):
+        return False
+    return True
+
+
 def can(
     user: User,
     action: str,
@@ -122,6 +140,9 @@ def can(
     if action == "subfolder.visibility":  # who beyond the members can see it (hidden / everyone / selected): admins and the heads of that subfolder
         return admin or (staff and head)
 
+    if action == "client.manage":  # invite, list and remove a project's clients (pass its subfolders as `siblings`)
+        return admin or (staff and head_of_any)
+
     # --- Work inside a subfolder ---------------------------------------------------
     if action == "task.assign":
         if admin:
@@ -163,7 +184,7 @@ def can(
         return admin or (staff and (head or (member and creator_id == user.id)))
     if action == "deliverable.view":
         if client:
-            return project is not None and user.id in (getattr(project, "client_ids", None) or [])
+            return can_client_access(user, project, subfolder)
         return admin or visible
     if action == "deliverable.stage":  # any member moves an item along the stages; view-only readers can't
         return admin or (staff and member)
@@ -172,17 +193,28 @@ def can(
     if action == "checklist.write":  # add / edit own / attach
         return admin or worker
 
-    # --- Client requirements (pass the project and all its subfolders as `siblings`) --
-    if action in ("requirement.view", "requirement.add", "requirement.edit", "requirement.delete"):
-        if action == "requirement.delete":  # an admin deletes any; employees and heads only their own
-            return admin or (staff and in_project and creator_id == user.id)
-        client_of = client and project is not None and user.id in (getattr(project, "client_ids", None) or [])
-        if action == "requirement.add":  # the project's clients, admins, heads of any subfolder in the project
-            return admin or client_of or (staff and head_of_any)
-        can_see = admin or client_of or (staff and in_project)  # project members can view
-        if action == "requirement.edit":  # the author, while they can still see the project
-            return can_see and creator_id == user.id
-        return can_see
+    # --- Requirements (pass the project and all its subfolders as `siblings`; for one requirement, or a tag being
+    #     used, also its tagged subfolder as `subfolder`: None means "General") ---------------------------------------
+    if action.startswith("requirement."):
+        if admin:
+            return True
+        if client:
+            if not can_client_access(user, project, subfolder):
+                return False
+            if action in ("requirement.edit", "requirement.delete"):
+                return creator_id == user.id
+            return action in ("requirement.view", "requirement.add", "requirement.comment")
+        if not staff:
+            return False
+        reads = member if subfolder is not None else in_project  # General: anyone on the project
+        runs = head if subfolder is not None else head_of_any  # the tagged subfolder's heads; General: any head here
+        if action in ("requirement.view", "requirement.comment"):
+            return reads
+        if action in ("requirement.add", "requirement.status", "requirement.convert"):
+            return runs
+        if action in ("requirement.edit", "requirement.delete"):  # your own, while you can still read it
+            return reads and creator_id == user.id
+        return False  # requirement.archive (see and restore archived ones): admins only
 
     # --- Monthly reports: an employee reads their own, an admin reads everyone's; nobody else (heads and clients included) ---
     if action == "report.view":
@@ -193,6 +225,10 @@ def can(
         return staff
     if action == "chat.list":  # see the groups you are in
         return staff or client
+    if action == "chat.direct":  # open a one-to-one chat (the router limits a client to their project team)
+        return staff or client
+    if action == "chat.schedule":  # send later: team members of the group only
+        return staff and member
     if action == "chat.member":  # read, send, react, forward, delete your own; only groups you are in (admins too)
         if client:
             return user.id in (getattr(subfolder, "client_ids", None) or [])
@@ -213,6 +249,8 @@ def can(
     # --- Everyone on the team ------------------------------------------------------
     if action in ("office.post", "office.view", "daily_tasks.view"):
         return staff
+    if action == "hours.set":  # your own working hours: the team (clients are never booked)
+        return staff
     if action == "status.set":  # employees only: an admin has no daily status
         return user.role == "employee"
     if action == "status.edit":  # change anyone's daily status and login time (it is marked "edited by admin"): admins
@@ -225,6 +263,8 @@ def can(
         return admin or (staff and creator_id == user.id)
     if action == "email.manage":  # the sender mailbox and the email log: admins
         return admin
+    if action == "google.drive":  # connect your own Google for Drive, Docs and Sheets: clients too (Drive only, no calendar)
+        return staff or user.role == "client"
     if action == "integration.manage":  # connect your own Google Calendar etc.; clients have no calendar of their own
         return staff
     if action in ("calendar.view", "booking.create"):

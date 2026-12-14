@@ -7,9 +7,10 @@ import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { Check, Hourglass } from 'lucide-react';
 import type { ApiTask } from '../../../services/http/taskApi';
 import { heatAttrs, type Heat } from '../../../utils/deadlineHeat';
-import { PRIORITY_LOOK } from './TaskDetailPanel';
 import { TaskLiveTime, TaskTimerButton } from './TaskTimer';
-import { isAssignee, TaskAssignees } from './TaskAssignees';
+import { assigneesOf, doneText, isAssignee } from './TaskAssignees';
+import { isOverdue } from './TaskMeta';
+import { ApprovalBadges } from '../../reviews/components/ApprovalBadges';
 
 const OPEN = ['todo', 'in_progress', 'changes_requested'];
 
@@ -24,18 +25,76 @@ export function dueText(task: Pick<ApiTask, 'due_date' | 'status'>, now: Date = 
   return diff < 7 ? format(due, 'EEE d') : format(due, 'd MMM');
 }
 
-/** Who the task is for: their avatar and name, with a "You" tag on your own. */
-const AssigneeLine: React.FC<{ task: ApiTask; meId?: string; muted: boolean }> = ({ task, meId, muted }) => {
-  if (!task.assignee) return <span className={`mt-0.5 block text-[12px] ${muted ? 'opacity-70' : 'text-[var(--tm-ink-muted)]'}`}>Unassigned</span>;
+/** The line under a title, in words: where it belongs, whether it is important, and (admin views) who it is for. No icons or faces. */
+const Meta: React.FC<{ task: ApiTask; inProject?: boolean; selected: boolean; suffix?: string; showAssignee?: boolean; meId?: string }> = ({ task, inProject, selected, suffix = '', showAssignee, meId }) => {
+  const people = showAssignee ? assigneesOf(task) : [];
+  const done = doneText(task);
+  const soft = selected ? 'opacity-75' : 'text-[var(--tm-ink-muted)]';
   return (
-    <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12px] font-semibold">
-      <TaskAssignees task={task} size="xs" />
-      {isAssignee(task, meId) && <span className="shrink-0 rounded-full bg-[var(--tm-primary-soft)] px-1.5 text-[10.5px] font-bold text-[var(--tm-primary-dark)]">You</span>}
+    <span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] font-medium">
+      <span className={`min-w-0 truncate ${soft}`}>{inProject ? `${task.subfolder_name}${suffix}` : `${task.project_name} › ${task.subfolder_name}${suffix}`}</span>
+      {showAssignee && (
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span aria-hidden className={soft}>
+            ·
+          </span>
+          <span className="truncate font-semibold">{people.length ? people.map((a) => a.user.name).join(', ') : 'Unassigned'}</span>
+          {done && <span className={`shrink-0 ${soft}`}>{done}</span>}
+          {isAssignee(task, meId) && <span className="shrink-0 rounded-full bg-[var(--tm-primary-soft)] px-1.5 text-[10.5px] font-bold text-[var(--tm-primary-dark)]">You</span>}
+        </span>
+      )}
     </span>
   );
 };
 
-/** One task in the grouped list: priority flag, title, Project › Subfolder, due date, and an action (play / hourglass / tick). */
+/** Status and due date in words, so nothing has to be guessed. */
+const Facts: React.FC<{ task: ApiTask; status?: { label: string; color: string }; readOnly?: boolean }> = ({ task, status, readOnly }) => {
+  // A client is never told something is late: plain dates only.
+  const late = !readOnly && isOverdue(task);
+  const due = readOnly && task.due_date ? format(parseISO(task.due_date), 'd MMM') : dueText(task);
+  return (
+    <span className="mt-2 flex flex-wrap items-center gap-2 text-[11.5px] font-bold">
+      {status && (
+        <span className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[var(--tm-ink)]" style={{ background: `color-mix(in srgb, ${status.color} 18%, var(--tm-card))` }}>
+          <span aria-hidden className="h-1.5 w-1.5 rounded-full" style={{ background: status.color }} />
+          {status.label}
+        </span>
+      )}
+      <span className={`rounded-full px-2 py-0.5 tabular-nums ${late ? 'bg-[var(--tm-danger-bg)] text-[var(--tm-danger)]' : due === 'Today' ? 'bg-[var(--tm-warning-bg)] text-[var(--tm-warning)]' : 'text-[var(--tm-ink-muted)]'}`}>
+        {!task.due_date ? 'No due date' : late ? due : `Due ${due}`}
+      </span>
+    </span>
+  );
+};
+
+/** The edge of a task's box, in the colour of its status. */
+const edge = (color?: string): React.CSSProperties => (color ? { borderLeftColor: color, borderLeftWidth: 4 } : {});
+const BOX = 'rounded-xl border shadow-soft-xs transition-[border-color,box-shadow,transform] duration-150';
+const PICKED = 'border-[var(--tm-primary-light)] bg-[var(--tm-primary-soft)] text-[var(--tm-ink)]';
+
+/** The small dot before a title: high red, medium amber, low grey. */
+const PRIORITY_DOT: Record<ApiTask['priority'], { color: string; label: string }> = {
+  urgent: { color: 'var(--tm-danger)', label: 'Urgent priority' },
+  high: { color: 'var(--tm-danger)', label: 'High priority' },
+  medium: { color: 'var(--tm-warning)', label: 'Medium priority' },
+  low: { color: 'var(--tm-ink-muted)', label: 'Low priority' }
+};
+
+/** A client's due date on the right: "2d late" red, "Today" charcoal, a date grey, "No date" faint. */
+const DuePill: React.FC<{ task: ApiTask; readOnly?: boolean; className?: string }> = ({ task, readOnly, className = '' }) => {
+  const late = !readOnly && isOverdue(task);
+  const text = readOnly && task.due_date ? format(parseISO(task.due_date), 'd MMM') : dueText(task);
+  const look = late
+    ? 'bg-[var(--tm-danger-bg)] text-[var(--tm-danger)]'
+    : text === 'Today' && !readOnly
+      ? 'bg-[var(--tm-solid)] text-[var(--tm-solid-ink)]'
+      : !task.due_date
+        ? 'text-[var(--tm-ink-muted)] opacity-60'
+        : 'text-[var(--tm-ink-soft)]';
+  return <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11.5px] font-bold tabular-nums transition-opacity duration-150 ${look} ${className}`}>{text}</span>;
+};
+
+/** One task in the grouped list: title, where it belongs, when it is due, and an action (play / hourglass / tick). */
 export const TaskListRow: React.FC<{
   task: ApiTask;
   selected: boolean;
@@ -48,29 +107,31 @@ export const TaskListRow: React.FC<{
   /** Show who the task is for (the admin's Team tasks and All tasks); `meId` marks the viewer's own with "You". */
   showAssignee?: boolean;
   meId?: string;
-}> = ({ task, selected, heat, onSelect, feedback, onFix, showAssignee, meId }) => {
+  /** The row sits under its project's header. */
+  inProject?: boolean;
+  /** The status shown on the box (label and colour). */
+  status?: { label: string; color: string };
+  /** A client's view: no timer, no "late", nothing to work on. */
+  readOnly?: boolean;
+  /** An extra badge beside the sign-off ones ("Waiting for you"). */
+  badge?: React.ReactNode;
+}> = ({ task, selected, heat, onSelect, feedback, onFix, showAssignee, meId, inProject, status, readOnly, badge }) => {
   const h = selected ? {} : heatAttrs(heat);
   const [sheet, setSheet] = useState(false);
   const press = useLongPress(() => setSheet(true));
-  const prio = PRIORITY_LOOK[task.priority];
-  const canPlay = task.can_work && task.status !== 'submitted' && task.status !== 'approved';
+  const canPlay = !readOnly && task.can_work && task.status !== 'submitted' && task.status !== 'approved';
   if (task.status === 'changes_requested') {
     return (
       <div
-        className={`flex items-start gap-3 rounded-2xl p-3 transition-colors ${
-          selected ? 'bg-[var(--tp-row-sel)] text-[var(--tp-row-sel-ink)]' : 'bg-[var(--tm-danger-bg)] text-[var(--tm-ink)]'
-        }`}
+        className={`flex items-start gap-3 p-3 ${BOX} ${selected ? PICKED : 'border-[var(--tm-danger-ring)] bg-[var(--tm-danger-bg)] text-[var(--tm-ink)]'}`}
+        style={edge(status?.color)}
       >
         <button type="button" onClick={onSelect} aria-current={selected} className="flex min-w-0 flex-1 items-start gap-3 text-left">
-          <span title={`${prio.label} priority`} className={`mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-lg ${prio.tone}`}>
-            <prio.Icon aria-label={`${task.priority} priority`} className="h-3.5 w-3.5" strokeWidth={3} />
-          </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[14px] font-semibold">{task.title}</span>
-            <span className={`mt-0.5 block truncate text-[12px] ${selected ? 'opacity-70' : 'text-[var(--tm-ink-muted)]'}`}>
-              {task.project_name} › {task.subfolder_name} · round {Math.max(1, task.review_rounds)}
-            </span>
-            {showAssignee && <AssigneeLine task={task} meId={meId} muted={selected} />}
+            <span className="line-clamp-2 text-[14.5px] font-semibold leading-snug">{task.title}</span>
+            <Meta task={task} inProject={inProject} selected={selected} suffix={` · round ${Math.max(1, task.review_rounds)}`} showAssignee={showAssignee} meId={meId} />
+            <Facts task={task} status={status} readOnly={readOnly} />
+            <ApprovalBadges badges={task.approval_badges} className="mt-1" />
             {feedback && (feedback.reviewer || feedback.comments) && (
               <span className="mt-1.5 block line-clamp-2 text-[12.5px] leading-snug">
                 {feedback.reviewer && <strong className="font-semibold">{feedback.reviewer}: </strong>}
@@ -90,32 +151,34 @@ export const TaskListRow: React.FC<{
     );
   }
   return (
-    <div className="relative" {...press}>
-      <button
-        type="button"
-        onClick={onSelect}
-        aria-current={selected}
-        data-heat={h['data-heat']}
-        style={h.style}
-        className={`${h.className ?? ''} flex w-full items-center gap-3 rounded-2xl py-2.5 pl-3 pr-14 text-left transition-colors ${
-          task.timer_running ? 'shadow-[inset_3px_0_0_var(--tm-success)]' : ''
-        } ${selected ? 'bg-[var(--tp-row-sel)] text-[var(--tp-row-sel-ink)]' : 'text-[var(--tm-ink)] hover:bg-[var(--tp-row-hover)]'}`}
-      >
-        <span title={`${prio.label} priority`} className={`grid h-6 w-6 shrink-0 place-items-center rounded-lg ${prio.tone}`}>
-          <prio.Icon aria-label={`${task.priority} priority`} className="h-3.5 w-3.5" strokeWidth={3} />
-        </span>
+    <div
+      className={`group relative flex items-center rounded-xl border transition-[background-color,border-color] duration-150 ${h.className ?? ''} ${
+        task.timer_running ? 'shadow-[inset_3px_0_0_var(--tm-success)]' : ''
+      } ${selected ? PICKED : 'border-transparent bg-transparent text-[var(--tm-ink)] hover:bg-[var(--tm-bg-sunken)]'}`}
+      data-heat={h['data-heat']}
+      style={h.style}
+      {...press}
+    >
+      <button type="button" onClick={onSelect} aria-current={selected} className="flex min-w-0 flex-1 items-start gap-3 py-2.5 pl-3 pr-2 text-left">
+        <span role="img" aria-label={PRIORITY_DOT[task.priority].label} title={PRIORITY_DOT[task.priority].label} className="mt-[7px] h-2 w-2 shrink-0 rounded-full" style={{ background: PRIORITY_DOT[task.priority].color }} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[14px] font-semibold">{task.title}</span>
-          <span className={`mt-0.5 block truncate text-[12px] ${selected ? 'opacity-70' : 'text-[var(--tp-muted)]'}`}>
-            {task.project_name} › {task.subfolder_name}
+          <span className="block truncate text-[14px] font-semibold leading-snug" title={task.title}>
+            {task.title}
           </span>
-          {showAssignee && <AssigneeLine task={task} meId={meId} muted={selected} />}
+          <Meta task={task} inProject={inProject} selected={selected} showAssignee={showAssignee} meId={meId} />
+          <ApprovalBadges badges={task.approval_badges} className="mt-1" />
+          {badge && <span className="mt-1 flex">{badge}</span>}
+          {!readOnly && task.timer_running && (
+            <span className="mt-1 flex">
+              <TaskLiveTime task={task} />
+            </span>
+          )}
         </span>
-        <span className="flex shrink-0 flex-col items-end gap-0.5">
-          <TaskLiveTime task={task} />
-        </span>
+        {/* A client's rows keep a plain date; the team's list shows no dates (they are in the task detail). */}
+        {readOnly && task.due_date && <DuePill task={task} readOnly className="self-center" />}
       </button>
-      <span className="absolute right-3 top-1/2 -translate-y-1/2">
+      {/* A fixed slot for the play / pause button, so it never sits on the text. */}
+      <span className="mr-3 grid h-8 w-8 shrink-0 place-items-center">
         {canPlay ? (
           <TaskTimerButton task={task} size="sm" />
         ) : task.status === 'submitted' ? (

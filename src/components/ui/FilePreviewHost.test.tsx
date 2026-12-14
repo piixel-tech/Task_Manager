@@ -141,6 +141,33 @@ describe('file preview', () => {
   });
 });
 
+describe('direct file addresses', () => {
+  const linked = () =>
+    vi.spyOn(api, 'get').mockImplementation((async (url: string) => {
+      if (url.endsWith('/link')) return { data: { url: `${url.replace('/link', '/open')}?t=abc` } };
+      throw new Error('the bytes must not be fetched');
+    }) as never);
+
+  it('shows a picture from its own address without downloading it first', async () => {
+    linked();
+    render(<FilePreviewHost />);
+    show([file({ id: 'pic', name: 'photo.png', mime: 'image/png' })]);
+    const img = await screen.findByAltText('photo.png');
+    expect(img.getAttribute('src')).toContain('/files/pic/open?t=abc');
+  });
+
+  it('hands a download to the browser straight away', async () => {
+    linked();
+    vi.mocked(assetApi.download).mockRestore();
+    const clicked: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push(this.href);
+    });
+    await assetApi.download({ url: '/api/v1/files/big/download', name: 'film.mp4' });
+    expect(clicked[0]).toContain('/files/big/open?t=abc&download=true');
+  });
+});
+
 describe('opening a file from a screen', () => {
   it('opens uploads in the preview with their neighbours, and links in a new tab', async () => {
     const a = { ...file({ id: 'a', name: 'a.txt' }), owner_id: 'u', kind: 'upload' as const, created_at: '2026-11-03T09:30:00Z' };

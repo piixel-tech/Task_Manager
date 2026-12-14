@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 from typing import Literal
 
@@ -6,7 +7,6 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.models.chat import MessageType
 from app.models.gif import GifEntry
-from app.models.office import REACTIONS
 from app.schemas.file import FileOut
 from app.schemas.project import UserBrief
 
@@ -65,6 +65,10 @@ class PollCreate(BaseModel):
 
 class PollVote(BaseModel):
     option_ids: list[str] = Field(default_factory=list, max_length=10)  # empty takes my vote back
+
+
+class Nickname(BaseModel):
+    name: str = Field(default="", max_length=60)  # empty: their own name again
 
 
 class DirectOpen(BaseModel):
@@ -142,7 +146,7 @@ class ApprovalCreate(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
     file_ids: list[PydanticObjectId] = Field(default_factory=list, max_length=MAX_APPROVAL_FILES)
     approve_label: str = Field(default="Approve", min_length=1, max_length=30)
-    reject_label: str = Field(default="Reject", min_length=1, max_length=30)
+    reject_label: str = Field(default="Rework", min_length=1, max_length=30)
 
     clean_question = field_validator("question")(_name)
     clean_approve = field_validator("approve_label")(_name)
@@ -157,9 +161,18 @@ class ApprovalAnswer(BaseModel):
     def _reason(self) -> "ApprovalAnswer":
         reason = (self.reason or "").strip()
         if self.decision == "rejected" and not reason:
-            raise ValueError("Say why you are rejecting this")
+            raise ValueError("Say what needs rework")
         self.reason = reason if self.decision == "rejected" else None
         return self
+
+
+# Any single emoji: a flag, a keycap, or a pictograph with its selector, skin tone, tags and joined parts.
+_PICTOGRAPH = (
+    "[\u00a9\u00ae\u203c\u2049\u2122\u2139\u2194-\u21aa\u231a-\u23fa\u24c2\u25aa-\u25fe\u2600-\u27bf"
+    "\u2934\u2935\u2b05-\u2b55\u3030\u303d\u3297\u3299\U0001f000-\U0001faff]"
+)
+_PART = _PICTOGRAPH + "\ufe0f?[\U0001f3fb-\U0001f3ff]?[\U000e0020-\U000e007f]{0,7}"
+ONE_EMOJI = re.compile(f"[\U0001f1e6-\U0001f1ff]{{2}}|[#*0-9]\ufe0f?\u20e3|{_PART}(?:\u200d{_PART}){{0,6}}")
 
 
 class ReactionSet(BaseModel):
@@ -168,8 +181,8 @@ class ReactionSet(BaseModel):
     @field_validator("emoji")
     @classmethod
     def _emoji(cls, v: str) -> str:
-        if v not in REACTIONS:
-            raise ValueError(f"Pick one of {' '.join(REACTIONS)}")
+        if not ONE_EMOJI.fullmatch(v):  # it becomes a key in the message, so nothing but a single emoji gets in
+            raise ValueError("Pick one emoji")
         return v
 
 
@@ -184,6 +197,7 @@ class SubfolderBrief(BaseModel):
 
 
 class LastMessage(BaseModel):
+    id: PydanticObjectId  # the newest message: how an open app tells an edit of it from a new one
     preview: str  # for a reaction, the whole line ("Rahul reacted 👍 to “…”")
     kind: Literal["message", "reaction"] = "message"
     sender: UserBrief | None
@@ -205,9 +219,13 @@ class GroupOut(BaseModel):
     id: PydanticObjectId
     name: str
     members: list[UserBrief]
+    has_client: bool = False  # the team's list tags it "Client"
+    client_companies: dict[str, str] = Field(default_factory=dict)  # team only: client user id -> their company
+    project_ids: list[PydanticObjectId] = Field(default_factory=list)  # clients only: the projects it shows under; empty = all
     joined_at: dict[str, datetime]  # user id -> when they joined: messages sent earlier don't wait on them for ticks
     created_by: PydanticObjectId
-    direct: bool = False  # one-to-one: `name` is the other person's name
+    direct: bool = False  # one-to-one: `name` is the other person's name, or what I renamed them to
+    real_name: str = ""  # one-to-one: their own name, when `name` is my rename
     description: str = ""
     icon: FileOut | None = None  # the group's photo
     admin_ids: list[PydanticObjectId] = Field(default_factory=list)
@@ -239,6 +257,8 @@ class ApprovalOut(BaseModel):
     answered_at: datetime | None
     created_at: datetime
     next_reminder_at: datetime | None  # only while pending
+    review_id: PydanticObjectId | None = None  # the card of a task submission (the same record as on the Approvals page)
+    answerable_by: list[PydanticObjectId] | None = None  # which clients may answer (None: any client in the chat)
 
 
 class ApprovalItem(BaseModel):

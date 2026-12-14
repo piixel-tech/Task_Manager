@@ -8,6 +8,7 @@ import { chatApi, type StarredItem } from '../../../services/http/chatApi';
 import { useChatStore } from '../../../store/useChatStore';
 import { toast } from '../../../store/useToastStore';
 import { previewOf } from '../chatUtils';
+import { useMessageUpdates } from '../useMessageUpdates';
 
 const when = (iso: string) => new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
@@ -16,12 +17,14 @@ interface Props {
   onClose: () => void;
   /** Only the starred messages of this chat (the chat info). Leave out for every chat. */
   groupId?: string;
+  /** Clients: only these chats (the selected project's). */
+  only?: Set<string>;
   /** Jump to the message in its chat. */
   onOpen: (groupId: string, messageId: string) => void;
 }
 
 /** Starred messages: the chat, who sent it and when. Clicking one opens it in its chat; the star can be removed here. */
-export const StarredModal: React.FC<Props> = ({ isOpen, onClose, groupId, onOpen }) => {
+export const StarredModal: React.FC<Props> = ({ isOpen, onClose, groupId, only, onOpen }) => {
   const [items, setItems] = useState<StarredItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,6 +39,8 @@ export const StarredModal: React.FC<Props> = ({ isOpen, onClose, groupId, onOpen
     if (isOpen) load();
   }, [isOpen, load]);
 
+  useMessageUpdates((m) => setItems((cur) => cur && cur.flatMap((x) => (x.message.id !== m.id ? [x] : m.deleted ? [] : [{ ...x, message: m }]))));
+
   const unstar = async (item: StarredItem) => {
     useChatStore.getState().setStarred(item.message.id, false);
     setItems((cur) => cur?.filter((x) => x.message.id !== item.message.id) ?? cur);
@@ -48,7 +53,7 @@ export const StarredModal: React.FC<Props> = ({ isOpen, onClose, groupId, onOpen
     }
   };
 
-  const shown = items?.filter((x) => !groupId || x.group_id === groupId) ?? null;
+  const shown = items?.filter((x) => (!groupId || x.group_id === groupId) && (!only || only.has(x.group_id))) ?? null;
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Starred messages" maxWidth="lg">

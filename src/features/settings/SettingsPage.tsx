@@ -6,6 +6,8 @@ import { homeForRole } from '../../app/roleHome';
 import { ProfileSection } from './sections/ProfileSection';
 import { basePath, settingsGroupsFor } from './settingsMenu';
 import { ConnectedAppsSection } from './sections/ConnectedAppsSection';
+import { AiSection } from './sections/AiSection';
+import { AiAdminCards } from './sections/AiAdminCards';
 import { BlockedSection } from './sections/BlockedSection';
 import { AppearanceSection, FocusSection, HelpSection, NotificationsSection, PasswordSection, ShortcutsSection } from './sections/PreferenceSections';
 import { FestivalSection } from './sections/FestivalSection';
@@ -13,20 +15,28 @@ import { EmailSection } from './sections/EmailSection';
 import { FestivalGreetingsSection } from './sections/FestivalGreetingsSection';
 import { CompaniesSection, PeopleSection, TrashSection, WorkspaceSection } from './sections/AdminSections';
 import { SecuritySection } from './sections/SecuritySection';
+import { WorkingHoursSection } from './sections/WorkingHoursSection';
 
 const RENDER: Record<string, () => React.ReactNode> = {
   profile: () => <ProfileSection />,
   password: () => <PasswordSection />,
   notifications: () => <NotificationsSection />,
   focus: () => <FocusSection />,
+  'working-hours': () => <WorkingHoursSection />,
   appearance: () => <AppearanceSection />,
   blocked: () => <BlockedSection />,
   'connected-apps': () => <ConnectedAppsSection />,
+  ai: () => <AiSection />,
   shortcuts: () => <ShortcutsSection />,
   help: () => <HelpSection />,
   people: () => <PeopleSection />,
   companies: () => <CompaniesSection />,
-  workspace: () => <WorkspaceSection />,
+  workspace: () => (
+    <>
+      <WorkspaceSection />
+      <AiAdminCards />
+    </>
+  ),
   festival: () => <FestivalSection />,
   'festival-greetings': () => <FestivalGreetingsSection />,
   email: () => <EmailSection />,

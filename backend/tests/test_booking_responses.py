@@ -47,3 +47,21 @@ async def test_only_invited_team_members_answer_and_strangers_cannot_read(client
     assert (await client.post(f"/bookings/{b['id']}/respond", json={"response": "declined"}, headers=world.cleo.headers)).status_code == 403  # the client
     assert (await client.post(f"/bookings/{b['id']}/respond", json={"response": "declined"}, headers=world.mia.headers)).status_code == 404  # not in it
     assert (await client.get(f"/bookings/{b['id']}/responses", headers=world.mia.headers)).status_code == 404
+
+
+async def test_the_team_calendar_names_the_client_who_booked(client, world):  # noqa: F811
+    await book(client, world)
+    day = slot(days_ahead=5)[0][:10]
+    got = (await client.get("/bookings", params={"host_user_id": world.hana.id, "from": day, "to": day}, headers=world.hana.headers)).json()
+    assert [(x["by_client"], x["booked_by_name"]) for x in got] == [(True, world.cleo.user.name)]
+
+
+async def test_a_team_member_books_a_meeting_with_a_client(client, world):  # noqa: F811
+    start, end = slot(days_ahead=5)
+    body = {"host_user_id": world.hana.id, "start": start, "end": end, "title": "Review", "attendees": [{"user_id": world.cleo.id}]}
+    r = await client.post("/bookings", json=body, headers=world.hana.headers)  # own calendar, no Google needed
+    assert r.status_code == 201, r.text
+    told = await Notification.find({"type": "booking_invited", "user_id": world.cleo.user.id}).to_list()
+    assert [n.link for n in told] == ["/client/calendar"]
+    alone = await client.post("/bookings", json={**body, "attendees": []}, headers=world.hana.headers)
+    assert alone.status_code == 400  # your own calendar is only for meeting a client

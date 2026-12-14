@@ -10,6 +10,7 @@ from app.core.timeutil import as_utc
 from app.models import Session, User
 from app.schemas.project import UserBrief
 from app.services.projects import brief, load_users
+from app.services import mcp_tokens
 from app.services.ws_manager import manager
 
 router = APIRouter(prefix="/security", tags=["security"], dependencies=[Depends(require_role("admin"))])
@@ -78,5 +79,6 @@ async def sign_out_everywhere(user_id: PydanticObjectId) -> LoggedOut:
     result = await Session.find({"user_id": person.id, "revoked": False}).update({"$set": {"revoked": True, "ended_at": datetime.now(timezone.utc)}})
     person.sessions_revoked_before = datetime.now(timezone.utc)
     await person.save()
+    await mcp_tokens.revoke_all(person.id)
     await _tell(person.id)
     return LoggedOut(signed_out=result.modified_count if result else 0)

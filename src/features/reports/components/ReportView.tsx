@@ -3,7 +3,7 @@ import { ChevronDown } from 'lucide-react';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { BackButton } from '../../../components/ui/BackButton';
 import { useAuthStore } from '../../../store/authStore';
-import { useHalfLabels } from '../../workspace/halfDay';
+import { halfLabel, hoursOr, useHalfLabels } from '../../workspace/halfDay';
 import type { MonthlyReport, ReportTaskRow } from '../../../services/http/reportApi';
 import { clock12, niceTime } from '../reportFormat';
 import { buildSheet, STATUS_WORD, type DayRow, type Sheet, type VsTone } from '../sheet';
@@ -321,7 +321,7 @@ const LoginRecord: React.FC<{ report: MonthlyReport; sheet: Sheet; open: boolean
 };
 
 const LoginLine: React.FC<{ d: DayRow; showLate: boolean }> = ({ d, showLate }) => {
-  const { label } = useHalfLabels();
+  const { ws } = useHalfLabels();
   const dash = <span className="text-[var(--tm-ink-muted)]">—</span>;
   return (
     <tr className={`border-t border-[var(--tm-border)]/60 first:border-0 ${d.off ? 'bg-[var(--tm-card-muted)]/60' : ''}`}>
@@ -331,7 +331,7 @@ const LoginLine: React.FC<{ d: DayRow; showLate: boolean }> = ({ d, showLate }) 
         {d.status ? (
           <span className={`${PILL} ${DAY_PILL[d.status]}`}>
             {STATUS_WORD[d.status]}
-            {d.status === 'half_day' && d.half ? ` · ${label(d.half)}` : ''}
+            {d.status === 'half_day' && d.half ? ` · ${halfLabel(d.half, hoursOr(d, ws))}` : ''}
           </span>
         ) : d.off ? (
           <span className="italic text-[var(--tm-ink-muted)]">{d.off}</span>

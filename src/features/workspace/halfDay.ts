@@ -19,6 +19,10 @@ export const clock12 = (t: string): string => {
 
 type Hours = Pick<Workspace, 'work_start' | 'work_end'> | null | undefined;
 
+/** A person's own hours when the record carries them, otherwise the fallback (the workspace's). */
+export const hoursOr = (own: { work_start?: string | null; work_end?: string | null } | null | undefined, fallback: Hours): Hours =>
+  own?.work_start && own.work_end ? { work_start: own.work_start, work_end: own.work_end } : fallback;
+
 /** The (from, to) of one half as "HH:MM", or null until the workspace has loaded. */
 export function halfWindow(half: Half, ws: Hours): { from: string; to: string } | null {
   if (!ws) return null;

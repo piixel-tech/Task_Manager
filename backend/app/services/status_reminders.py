@@ -3,7 +3,7 @@
 Three emails plus the same in-app notification, at working-day start + 15 min, + 1 hour and + 2 hours, to people who have not set
 today's status. The start time is read from the workspace settings on every run (never cached or hardcoded), in the workspace
 timezone, so an admin's change applies to the next reminder. Which reminders went out is kept in MongoDB (`status_reminders_sent`).
-Weekly offs, holidays and full days of approved leave are skipped; setting any status stops the rest.
+Weekly offs, holidays and days an approved leave / WFH request covers are skipped; setting any status stops the rest.
 """
 import logging
 from datetime import date, datetime, time, timedelta
@@ -11,11 +11,12 @@ from datetime import date, datetime, time, timedelta
 from pymongo.errors import DuplicateKeyError
 
 from app.core.timeutil import today_local, tz
-from app.models import DailyStatus, LeaveRequest, User, Workspace
+from app.models import DailyStatus, User, Workspace
 from app.models.status_reminder import StatusReminderSent
 from app.services import email as mail
 from app.services import halves
-from app.services.attendance import OffDays, is_default_absent
+from app.services import hours
+from app.services.attendance import OffDays, apply_requests, is_default_absent
 from app.services.notify import notify
 
 log = logging.getLogger(__name__)
@@ -62,19 +63,13 @@ async def _still_to_ask(users: list[User], day: date, ws: Workspace | None) -> l
     """Who has not set today's status and is working today."""
     iso = day.isoformat()
     ids = [u.id for u in users]
+    await apply_requests(day, day, ids)  # an approved leave / WFH day already has its status: nobody is chased for it
     records = {r.user_id: r for r in await DailyStatus.find({"user_id": {"$in": ids}, "date": iso}).to_list()}
-    on_leave = {
-        r.user_id
-        for r in await LeaveRequest.find(
-            {"user_id": {"$in": ids}, "type": "leave", "duration": "full", "status": "approved", "deleted_at": None, "start_date": {"$lte": iso}, "end_date": {"$gte": iso}}
-        ).to_list()
-    }
     off = OffDays(ws)
     return [
         u
         for u in users
-        if u.id not in on_leave
-        and (u.id not in records or is_default_absent(records[u.id]))  # the system's own "Absent" does not count as an answer
+        if (u.id not in records or is_default_absent(records[u.id]))  # the system's own "Absent" does not count as an answer
         and off.why(day, u.company_id) is None
     ]
 
@@ -86,7 +81,7 @@ async def send_step(user: User, step: int, day: date) -> bool:
     except DuplicateKeyError:
         return False
     subject, heading, text = _COPY[step]
-    start, end = halves.hours_of(await Workspace.find_one())
+    start, end = hours.of(user, day, await Workspace.find_one())
     if step == 1:  # the first reminder says what a half day means today
         text += f" A half day is the first half ({halves.times_text('first', start, end)}) or the second half ({halves.times_text('second', start, end)})."
     first = user.name.split()[0] if user.name.strip() else "there"

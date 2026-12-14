@@ -6,6 +6,22 @@ from pydantic import BaseModel, Field
 from pymongo import IndexModel
 
 ReviewDecision = Literal["pending", "approved", "changes_requested"]
+ReviewRoute = Literal["head", "external"]  # to a head of the subfolder, or straight to an admin and/or the client
+ApproverType = Literal["head", "admin", "client"]
+ApproverStatus = Literal["pending", "approved", "rejected"]
+
+
+class ReviewApprover(BaseModel):
+    """One person asked to sign a round off. Each type is one "side": any one person of a side answers for it, and the round is
+    approved when every side has approved. One rejection sends it back."""
+
+    user_id: PydanticObjectId
+    type: ApproverType
+    status: ApproverStatus = "pending"
+    comment: str | None = None  # the optional note on an approval, or the reason for a rejection
+    comment_html: bool = False
+    attachment_ids: list[PydanticObjectId] = Field(default_factory=list)
+    decided_at: datetime | None = None
 
 
 class SubmissionRevision(BaseModel):
@@ -24,7 +40,14 @@ class TaskReview(Document):
     task_id: PydanticObjectId
     round: int  # 1, 2, 3... per task
     submitted_by: PydanticObjectId
-    approver_id: PydanticObjectId  # the head picked on the submit form
+    approver_id: PydanticObjectId | None = None  # the head picked on the submit form (None on the "external" route)
+    route: ReviewRoute = "head"
+    approve_by: str | None = None  # YYYY-MM-DD, asked of the client
+    # Who signs it off. Empty for a plain head review (`approver_id` alone decides it); filled on the "external" route, and when a
+    # head sends an approval on to the client (the head is then listed too, as approved).
+    approvers: list[ReviewApprover] = Field(default_factory=list)
+    next_reminder_at: datetime | None = None  # while a client's answer is awaited: the next 24 hour reminder
+    reminders_sent: int = 0
     note: str  # sanitized HTML when `note_html`
     note_html: bool = False
     file_ids: list[PydanticObjectId] = Field(default_factory=list)
@@ -56,4 +79,6 @@ class TaskReview(Document):
             IndexModel([("approver_id", 1), ("decision", 1)]),
             IndexModel([("submitted_by", 1), ("decision", 1)]),  # "my submissions" and the review view of the task lists
             IndexModel([("decision", 1), ("created_at", -1)]),
+            IndexModel([("approvers.user_id", 1), ("decision", 1)]),  # an admin's inbox and a client's approvals
+            IndexModel([("decision", 1), ("next_reminder_at", 1)]),
         ]

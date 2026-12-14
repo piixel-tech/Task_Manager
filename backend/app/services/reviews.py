@@ -5,7 +5,8 @@ from fastapi import HTTPException, status
 from app.core.permissions import can
 from app.models import File, Project, Subfolder, Task, TaskReview, User
 from app.schemas.file import FileOut
-from app.schemas.review import ReviewOut
+from app.schemas.review import ApproverOut, ReviewOut
+from app.services import signoff
 from app.services.projects import brief, load_users, unique
 
 
@@ -23,9 +24,11 @@ async def review_outs(reviews: list[TaskReview], viewer: User) -> list[ReviewOut
     tasks = {t.id: t for t in await Task.find({"_id": {"$in": unique(r.task_id for r in reviews)}}).to_list()}
     subs = {s.id: s for s in await Subfolder.find({"_id": {"$in": unique(t.subfolder_id for t in tasks.values())}}).to_list()}
     projects = {p.id: p for p in await Project.find({"_id": {"$in": unique(t.project_id for t in tasks.values())}}).to_list()}
-    people = await load_users([i for r in reviews for i in (r.submitted_by, r.approver_id, r.decided_by) if i])
+    people = await load_users([i for r in reviews for i in (r.submitted_by, r.approver_id, r.decided_by, *(a.user_id for a in r.approvers)) if i])
+    with_clients = {p.id for p in projects.values() if await signoff.project_clients(p)}
     later = {}  # (task, person) -> their newest round: a re-work can only be undone while nothing newer was submitted
-    for r in await TaskReview.find({"task_id": {"$in": list(tasks)}}).to_list():
+    rounds = await TaskReview.find({"task_id": {"$in": list(tasks)}}).to_list()
+    for r in rounds:
         later[(r.task_id, r.submitted_by)] = max(later.get((r.task_id, r.submitted_by), 0), r.round)
     files = {f.id: f for f in await File.find({"_id": {"$in": unique(x for r in reviews for x in [*r.file_ids, *r.comment_file_ids])}}).to_list()}
 
@@ -58,16 +61,44 @@ async def review_outs(reviews: list[TaskReview], viewer: User) -> list[ReviewOut
                 created_at=r.created_at,
                 edited_at=r.edited_at,
                 revision_count=len(r.revisions),
-                can_decide=r.decision == "pending" and can(viewer, "task.review", sub, approver_id=r.approver_id),
+                can_decide=signoff.can_decide(viewer, r, sub),
+                route=r.route,
+                version=signoff.version_of(r, rounds),
+                approve_by=r.approve_by,
+                approvers=[
+                    ApproverOut(
+                        user=brief(people[a.user_id]) if a.user_id in people else None,
+                        type=a.type,
+                        status=a.status,
+                        comment=a.comment,
+                        comment_html=a.comment_html,
+                        decided_at=a.decided_at,
+                    )
+                    for a in _listed(r)
+                ],
+                waiting_for=signoff.waiting_for(r),
+                can_send_to_client=not r.approvers
+                and signoff.can_decide(viewer, r, sub)
+                and project is not None
+                and project.id in with_clients
+                and task.client_visible
+                and sub.client_visible,
                 rework=r.rework,
                 rework_reason=r.rework_reason,
                 rework_at=r.rework_at,
                 can_rework=_may_rework(viewer, r, task, sub) and r.decision == "approved" and task.status_of(r.submitted_by) == "approved" and later.get((r.task_id, r.submitted_by)) == r.round,
-                can_undo_rework=_may_rework(viewer, r, task, sub) and r.rework and r.decision == "changes_requested" and later.get((r.task_id, r.submitted_by)) == r.round,
+                can_undo_rework=_may_rework(viewer, r, task, sub) and r.rework and not (r.rework_prev or {}).get("client") and r.decision == "changes_requested" and later.get((r.task_id, r.submitted_by)) == r.round,
                 hidden_in_mine=viewer.id in r.mine_hidden_for,
             )
         )
     return out
+
+
+def _listed(r: TaskReview) -> list:
+    """Who is on a round, as the team reads it: an admin side is any one admin, so only the one who answered (or one waiting entry)."""
+    admins = signoff.entries(r, "admin")
+    shown = signoff.side_decider(r, "admin") or (admins[0] if admins else None)
+    return [a for a in r.approvers if a.type != "admin" or a is shown]
 
 
 def _may_rework(viewer: User, r: TaskReview, task: Task | None, sub: Subfolder | None) -> bool:

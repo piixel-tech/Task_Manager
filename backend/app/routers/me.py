@@ -9,10 +9,16 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.core.deps import bearer, get_current_user, user_for_token
 from app.core.security import hash_password, verify_password
+from app.core.permissions import require
+from app.schemas.calendar import WorkingHours, WorkingHoursSet
+from app.services import hours
+from app.services.ws_manager import manager
+from app.models import Workspace
 from app.models import File, Session, User
 from app.schemas.user import UserOut
 from app.services.celebrations import apply_dates
 from app.services.notify import is_muted
+from app.services import mcp_tokens
 from app.services.prefs import UserSettings, settings_of
 from app.services.themes import CUSTOM_PALETTE
 
@@ -28,12 +34,13 @@ class ProfileUpdate(BaseModel):
     title: str | None = Field(default=None, max_length=100)
     phone: str | None = Field(default=None, max_length=40)
     bio: str | None = Field(default=None, max_length=500)
+    client_company: str | None = Field(default=None, max_length=100)  # clients only
     birthday: str | None = None  # "MM-DD", or "" to clear
     birth_year: int | None = None  # optional, private
     joined_on: str | None = None  # YYYY-MM-DD, or "" to clear
     avatar_url: str | None = Field(default=None, max_length=300)  # a preset (emoji / icon / initials), an uploaded photo, or "" to clear
 
-    @field_validator("name", "title", "phone", "bio")
+    @field_validator("name", "title", "phone", "bio", "client_company")
     @classmethod
     def _tidy(cls, v: str | None) -> str | None:
         return None if v is None else v.strip()
@@ -50,6 +57,8 @@ async def update_profile(body: ProfileUpdate, user: User = Depends(get_current_u
     data = body.model_dump(exclude_unset=True)
     if "title" in data and user.role != "admin" and (data["title"] or "") != (user.title or ""):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only an admin can change a job title (from Team)")
+    if "client_company" in data and user.role != "client":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only clients have a client company")
     if data.get("name") == "":
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Your name can't be empty")
     if "avatar_url" in data:
@@ -104,6 +113,28 @@ async def set_mute(body: MuteBody, user: User = Depends(get_current_user)) -> di
     return mutes
 
 
+async def _hours(user: User) -> WorkingHours:
+    return WorkingHours(days=hours.week_of(user, await Workspace.find_one()), custom=bool(user.working_hours))
+
+
+@router.get("/working-hours", response_model=WorkingHours)
+async def my_working_hours(user: User = Depends(get_current_user)) -> WorkingHours:
+    require(user, "hours.set")
+    return await _hours(user)
+
+
+@router.put("/working-hours", response_model=WorkingHours)
+async def save_working_hours(body: WorkingHoursSet, user: User = Depends(get_current_user)) -> WorkingHours:
+    """My own hours per weekday; null goes back to following the workspace. Bookings already made stay as they are."""
+    require(user, "hours.set")
+    user.working_hours = [d.model_dump() for d in body.days] if body.days else None
+    await user.save()
+    # Open calendars (anyone looking at mine) ask again for the free times.
+    team = await User.find({"is_active": True, "role": {"$ne": "client"}}).to_list()
+    await manager.send_to_users([u.id for u in team], "working_hours", {"user_id": str(user.id)})
+    return await _hours(user)
+
+
 @router.put("/settings", response_model=UserSettings)
 async def save_settings(body: UserSettings, user: User = Depends(get_current_user)) -> UserSettings:
     """Appearance, sound and which notifications you want. Notifications you switch off are not saved or shown at all."""
@@ -145,6 +176,7 @@ async def change_password(
     user.password_hash = hash_password(body.new_password)
     user.must_change_password = False
     await user.save()
+    await mcp_tokens.revoke_all(user.id)
     found = await user_for_token(creds.credentials if creds else None)
     keep = found[1].get("sid") if found else None
     others: dict = {"user_id": user.id, "revoked": False}

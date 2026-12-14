@@ -6,7 +6,7 @@ import { toast } from './useToastStore';
 
 interface DailyStatusState {
   /** My status for today; `status` is null until I answer the popup. */
-  today: ({ date: string; status: DayStatus | null; half?: HalfOfDay | null; restriction?: DayRestriction | null; locked?: boolean } & PresentSlot) | null;
+  today: ({ date: string; status: DayStatus | null; half?: HalfOfDay | null; restriction?: DayRestriction | null; locked?: boolean; from_request?: boolean; work_start?: string | null; work_end?: string | null } & PresentSlot) | null;
   mineLoaded: boolean;
   overview: TodayRow[];
   overviewLoaded: boolean;
@@ -27,6 +27,8 @@ interface DailyStatusState {
 
 /** What the person is told when they try to change a submitted day. */
 export const LOCKED_MESSAGE = 'Your attendance has already been submitted. Please contact your administrator if you need to make any changes.';
+
+export const ON_LEAVE_MESSAGE = 'You have approved leave today, so your status is Leave and can’t be changed.';
 
 export const useDailyStatusStore = create<DailyStatusState>((set, get) => ({
   today: null,
@@ -65,7 +67,7 @@ export const useDailyStatusStore = create<DailyStatusState>((set, get) => ({
   setMine: async (status, half) => {
     const saved = await statusApi.setToday(status, half);
     set((state) => ({
-      today: { locked: true, date: saved.date, status: saved.status, half: saved.half ?? null, present_from: saved.present_from, present_to: saved.present_to, present_minutes: saved.present_minutes },
+      today: { work_start: state.today?.work_start, work_end: state.today?.work_end, locked: true, date: saved.date, status: saved.status, half: saved.half ?? null, present_from: saved.present_from, present_to: saved.present_to, present_minutes: saved.present_minutes },
       editing: false,
       overview: state.overview.map((row) =>
         row.user_id === saved.user_id ? { ...row, status: saved.status, half: saved.half ?? null, login_at: saved.login_at ?? row.login_at } : row
@@ -90,8 +92,10 @@ export const useDailyStatusStore = create<DailyStatusState>((set, get) => ({
 
   // A submitted day cannot be changed by the person: say so instead of opening the picker.
   openEditor: () => {
-    if (get().today?.locked) toast.info('Attendance already submitted', LOCKED_MESSAGE);
-    else set({ editing: true });
+    const today = get().today;
+    if (!today?.locked) set({ editing: true });
+    else if (today.from_request) toast.info('You are on approved leave', ON_LEAVE_MESSAGE);
+    else toast.info('Attendance already submitted', LOCKED_MESSAGE);
   },
   closeEditor: () => set({ editing: false }),
   reset: () =>

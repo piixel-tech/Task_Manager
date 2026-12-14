@@ -6,7 +6,7 @@ from beanie import PydanticObjectId
 from fastapi import HTTPException, status
 
 from app.core.permissions import can
-from app.models import Asset, File, Requirement, Subfolder, Task, TaskReview, User
+from app.models import Asset, ChatGroup, ChatMessage, File, Requirement, Subfolder, Task, TaskReview, User
 
 NO_ACCESS = "Only people on this task can see its details"
 
@@ -16,10 +16,16 @@ async def participants_of(tasks: Iterable[Task]) -> dict[PydanticObjectId, set[P
     tasks = list(tasks)
     people = {t.id: {t.created_by, *t.assignee_ids} for t in tasks}
     if tasks:
+        to_clients = set()
         for r in await TaskReview.find({"task_id": {"$in": list(people)}}).to_list():
-            people[r.task_id].add(r.approver_id)
+            if r.approver_id:
+                people[r.task_id].add(r.approver_id)
+            people[r.task_id].update(a.user_id for a in r.approvers if a.type != "client")
+            if any(a.type == "client" for a in r.approvers):
+                to_clients.add(r.task_id)
         # A task with a Frame.io video also belongs to its subfolder's head(s): they are told about the client's change requests.
-        linked = [t for t in tasks if t.frameio]
+        # Work that went to the client does too: they are told what was sent and what the client answered.
+        linked = [t for t in tasks if t.frameio or t.id in to_clients]
         if linked:
             heads = {s.id: s.head_ids for s in await Subfolder.find({"_id": {"$in": list({t.subfolder_id for t in linked})}}).to_list()}
             for t in linked:
@@ -35,6 +41,15 @@ async def require_task_access(task: Task, user: User) -> None:
     """403 unless the user is on the task. Used by every API that shows a task's details."""
     if user.role != "admin" and user.id not in await participant_ids(task):
         raise HTTPException(status.HTTP_403_FORBIDDEN, NO_ACCESS)
+
+
+async def _shared_in_my_chat(user: User, file: File) -> bool:
+    """Was this submission file put on an approval card in a chat this person is in?"""
+    ids = [r.id for r in await TaskReview.find({"file_ids": file.id, "approvers.0": {"$exists": True}}).to_list()]
+    if not ids:
+        return False
+    cards = await ChatMessage.find({"approval_id": {"$in": ids}, "deleted_for_all": False}).to_list()
+    return bool(cards) and await ChatGroup.find_one({"_id": {"$in": [c.group_id for c in cards]}, "member_ids": user.id}) is not None
 
 
 async def task_files_hidden(file: File, user: User) -> bool:
@@ -54,4 +69,6 @@ async def task_files_hidden(file: File, user: User) -> bool:
         return False
     if await Requirement.find_one({"$or": [{"attachment_ids": file.id}, {"history.attachment_ids": file.id}]}):
         return False
-    return not any(user.id in people for people in (await participants_of(tasks.values())).values())
+    if any(user.id in people for people in (await participants_of(tasks.values())).values()):
+        return False
+    return not await _shared_in_my_chat(user, file)  # on an approval card in one of their chats

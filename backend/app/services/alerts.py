@@ -2,7 +2,9 @@
 from datetime import datetime, timedelta, timezone
 
 from app.core.timeutil import as_utc, today_local, tz
+from app.services.attendance import apply_requests
 from app.models import Booking, DailyStatus, Notification, Task, TaskReview, TimeLog, User
+from app.services.signoff import actionable_query
 from app.models.task import OPEN_STATUSES
 from app.services.focus import focused_ids
 from app.services.notify import notify, outs_with_actors
@@ -47,6 +49,7 @@ async def run_snoozed(now: datetime | None = None) -> int:
 async def run_digest() -> int:
     """Once a day at 9:30: what is due today, reviews waiting, and who is on leave. Nothing to say means no notification."""
     day = today_local().isoformat()
+    await apply_requests(today_local(), today_local())
     leave = await DailyStatus.find({"date": day, "status": "leave"}).to_list()
     names = [u.name for u in await User.find({"_id": {"$in": [d.user_id for d in leave]}}).to_list()] if leave else []
     sent = 0
@@ -54,7 +57,7 @@ async def run_digest() -> int:
         if await _already_today(user.id, "daily_digest"):
             continue
         due = await Task.find({"assignee_ids": user.id, "due_date": day, "status": {"$in": list(OPEN_STATUSES)}}).count()
-        reviews = await TaskReview.find({"approver_id": user.id, "decision": "pending"}).count()
+        reviews = await TaskReview.find(actionable_query(user.id)).count()
         away = [n for n in names if n != user.name]
         parts = []
         if due:

@@ -54,19 +54,19 @@ async def browse_drive(
     user: User = Depends(get_current_user),
 ) -> DriveListing:
     """The person's own Drive, for the file browser. Read-only: nothing is stored until they attach something."""
-    require(user, "integration.manage")
+    require(user, "google.drive")
     return DriveListing(**await workspace.browse_drive(user, view, parent, q, kind, page_token))
 
 
 @router.post("/drive/attach", response_model=FileOut, status_code=201)
 async def attach_drive_file(body: DriveAttach, user: User = Depends(get_current_user)):
     """Keep the link and metadata of a file picked in Google Drive. The returned file is then attached like any other."""
-    require(user, "integration.manage")
+    require(user, "google.drive")
     return await workspace.attach_drive_file(user, body.drive_id)
 
 
 @router.post("/drive/create", response_model=FileOut, status_code=201)
 async def create_drive_file(body: DriveCreate, user: User = Depends(get_current_user)):
     """Create an empty Google Doc or Sheet in the person's Drive and link it."""
-    require(user, "integration.manage")
+    require(user, "google.drive")
     return await workspace.create_drive_file(user, body.kind, body.title)

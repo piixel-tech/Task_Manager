@@ -11,6 +11,16 @@
    ========================================================================== */
 
 :root {
+  /* --- One colour per project, so tasks of different projects never look alike (tiles carry light text) --- */
+  --tm-proj-1: #7a63b8;
+  --tm-proj-2: #2f7d8c;
+  --tm-proj-3: #b4632f;
+  --tm-proj-4: #3f7a4b;
+  --tm-proj-5: #a8486b;
+  --tm-proj-6: #4a67ad;
+  --tm-proj-7: #8a7224;
+  --tm-proj-8: #6d6a78;
+
   /* --- Status (softened; the same in every palette) --- */
   --tm-success: #2f6e50;
   --tm-success-bg: #e4f0e9;

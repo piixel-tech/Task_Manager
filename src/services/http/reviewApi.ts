@@ -7,6 +7,19 @@ export type ReviewDecision = 'pending' | 'approved' | 'changes_requested';
 /** Which of my lists: "To review" (inbox) or "My submissions" (mine). */
 export type ReviewScope = 'inbox' | 'mine';
 
+export type ReviewRoute = 'head' | 'external';
+export type ApproverType = 'head' | 'admin' | 'client';
+
+/** Someone asked to sign a round off. One person of a type answers for that side. */
+export interface Approver {
+  user: UserBrief | null;
+  type: ApproverType;
+  status: 'pending' | 'approved' | 'rejected';
+  comment: string | null;
+  comment_html?: boolean;
+  decided_at: string | null;
+}
+
 /** One submission round of a task. */
 export interface Review {
   id: string;
@@ -33,6 +46,18 @@ export interface Review {
   decided_by: UserBrief | null;
   decided_at: string | null;
   created_at: string;
+  /** `external`: sent straight to an admin and/or the client. */
+  route?: ReviewRoute;
+  /** v1, v2... of this person's work on the task. */
+  version?: number;
+  /** YYYY-MM-DD asked of the client. */
+  approve_by?: string | null;
+  /** Empty for a plain head review. */
+  approvers?: Approver[];
+  /** While pending: whose answer is missing. */
+  waiting_for?: ApproverType[];
+  /** The viewer is the picked head and the project's clients can see this task. */
+  can_send_to_client?: boolean;
   /** The viewer cleared this from their "My submissions" list. */
   hidden_in_mine?: boolean;
   /** The submitter edited it while it waited for review. */
@@ -59,11 +84,31 @@ export interface SubmitInput {
   /** 'done' completes the task without review (heads and admins only). */
   mode?: 'review' | 'done';
   file_ids: string[];
+  route?: ReviewRoute;
+  to_admin?: boolean;
+  to_client?: boolean;
+  /** Empty: all of the project's clients. */
+  client_ids?: string[];
+  approve_by?: string;
+}
+
+export interface ClientChoice {
+  id: string;
+  name: string;
+  avatar_url: string | null;
+  client_company: string | null;
 }
 
 export interface SubmitOptions {
   can_complete: boolean;
   approvers: UserBrief[];
+  /** The project has clients (even if this task is hidden from them). */
+  has_clients?: boolean;
+  /** The clients who can see this task. */
+  clients?: ClientChoice[];
+  can_send_admin?: boolean;
+  /** Who the last sent-back version went to. */
+  previous?: { route: ReviewRoute; approver_id: string | null; to_admin: boolean; client_ids: string[] } | null;
 }
 
 async function call<T>(fn: () => Promise<{ data: T }>, fallback: string): Promise<T> {
@@ -92,6 +137,9 @@ export const reviewApi = {
   list: (decision?: ReviewDecision) =>
     call<Review[]>(() => api.get('/reviews', { params: { decision } }), 'Could not load reviews'),
   pendingCount: async () => (await call<{ count: number }>(() => api.get('/reviews/pending-count'), 'Could not load')).count,
+  /** The head approves and passes the same submission on to the client. */
+  approveAndSend: (id: string, input: { client_ids: string[]; approve_by?: string; comments?: string }) =>
+    changed(call<Review>(() => api.post(`/reviews/${id}/approve-and-send`, input), 'Could not send it to the client')),
   /** Remove one item from my own list. The task and its history are untouched. */
   hide: (id: string, scope: ReviewScope) => changed(call<{ ok: boolean }>(() => api.post(`/reviews/${id}/hide`, { scope }), 'Could not remove it from your list')),
   /** Clear every finished item from my own list. */

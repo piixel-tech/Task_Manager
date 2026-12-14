@@ -381,10 +381,14 @@ async def test_reactions_toggle_and_are_pushed(client, team, live):
     assert r.status_code == 200 and r.json()["reactions"] == [{"emoji": "👍", "user_ids": [team.max.id]}]
     assert live.events("chat:message_update")[0][1]["reactions"][0]["emoji"] == "👍"
     await client.put(url, json={"emoji": "👍"}, headers=team.hana.headers)
-    await client.put(url, json={"emoji": "🎉"}, headers=team.hana.headers)
+    r = await client.put(url, json={"emoji": "🎉"}, headers=team.hana.headers)  # one each: replaces her 👍
+    assert [(x["emoji"], x["user_ids"]) for x in r.json()["reactions"]] == [("👍", [team.max.id]), ("🎉", [team.hana.id])]
     r = await client.put(url, json={"emoji": "👍"}, headers=team.max.headers)  # takes it back
-    assert [(x["emoji"], len(x["user_ids"])) for x in r.json()["reactions"]] == [("👍", 1), ("🎉", 1)]
-    for body in ({}, {"emoji": "💩"}):
+    assert [(x["emoji"], x["user_ids"]) for x in r.json()["reactions"]] == [("🎉", [team.hana.id])]
+    for emoji in ("💩", "❤️", "👍🏽", "🇮🇳", "1️⃣", "👨‍👩‍👧", "🏳️‍🌈"):  # any single emoji
+        r = await client.put(url, json={"emoji": emoji}, headers=team.max.headers)
+        assert r.status_code == 200 and {"emoji": emoji, "user_ids": [team.max.id]} in r.json()["reactions"], emoji
+    for body in ({}, {"emoji": ""}, {"emoji": "a"}, {"emoji": "1"}, {"emoji": "👍👍"}, {"emoji": "a.b"}, {"emoji": "$set"}):
         assert (await client.put(url, json=body, headers=team.max.headers)).status_code == 422
     assert (await client.put(url, json={"emoji": "👍"}, headers=team.vic.headers)).status_code == 403  # not in the group
     assert (await client.put(url, json={"emoji": "👍"})).status_code == 401

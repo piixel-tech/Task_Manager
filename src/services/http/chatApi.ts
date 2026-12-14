@@ -28,6 +28,10 @@ export interface Approval {
   created_at: string;
   /** Only while pending. */
   next_reminder_at: string | null;
+  /** Set on the card of a task submission (the same record as on the Approvals page). */
+  review_id?: string | null;
+  /** Which clients may answer; missing or null means any client in the chat. */
+  answerable_by?: string[] | null;
 }
 
 export interface ApprovalItem {
@@ -103,6 +107,8 @@ export interface ChatGroup {
   created_by: string;
   /** A one-to-one chat: `name` is the other person's name, and there are no group settings. */
   direct?: boolean;
+  /** One-to-one: their own name, when `name` is my rename. */
+  real_name?: string;
   /** What the group is for (admins edit it). */
   description?: string;
   /** The group's photo; without one the initials show. */
@@ -114,8 +120,14 @@ export interface ChatGroup {
   /** My choice for this group: every message, or only @mentions and approvals. */
   notify_mode?: 'all' | 'mentions';
   subfolder: { id: string; name: string; project_id: string } | null;
+  /** A client is in it: the team's list tags it. */
+  has_client?: boolean;
+  /** Team only: client user id -> their company. */
+  client_companies?: Record<string, string>;
+  /** Clients only: the projects it shows under; none means all of them. */
+  project_ids?: string[];
   /** `kind: 'reaction'`: the whole line is in `preview` ("Rahul reacted 👍 to “…”"). */
-  last_message: { preview: string; kind?: 'message' | 'reaction'; sender: UserBrief | null; at: string; mine: boolean } | null;
+  last_message: { id?: string; preview: string; kind?: 'message' | 'reaction'; sender: UserBrief | null; at: string; mine: boolean } | null;
   unread_count: number;
   /** The creator: rename, link, remove people, delete. */
   can_manage: boolean;
@@ -269,6 +281,8 @@ export const chatApi = {
   group: (id: string) => call<ChatGroup>(() => api.get(`/chat/groups/${id}`), 'Could not load the group'),
   /** Open the one-to-one chat with this person (started if it does not exist yet). */
   openDirect: (user_id: string) => call<ChatGroup>(() => api.post('/chat/direct', { user_id }), 'Could not open the chat'),
+  /** Clients I may message or add (with a group: those its linked project allows). */
+  clients: (group_id?: string) => call<UserBrief[]>(() => api.get('/chat/clients', { params: { group_id } }), 'Could not load the clients'),
   createGroup: (name: string, member_ids: string[], subfolder_id: string | null) =>
     call<ChatGroup>(() => api.post('/chat/groups', { name, member_ids, subfolder_id }), 'Could not create the group'),
   updateGroup: (id: string, patch: { name?: string; description?: string; subfolder_id?: string | null }) =>
@@ -277,6 +291,8 @@ export const chatApi = {
   removeIcon: (id: string) => call<ChatGroup>(() => api.delete(`/chat/groups/${id}/icon`), 'Could not remove the group photo'),
   makeAdmin: (id: string, userId: string) => call<ChatGroup>(() => api.put(`/chat/groups/${id}/admins/${userId}`), 'Could not make that person an admin'),
   removeAdmin: (id: string, userId: string) => call<ChatGroup>(() => api.delete(`/chat/groups/${id}/admins/${userId}`), 'Could not remove that admin'),
+  /** What I call the other person of a one-to-one chat (only I see it); empty goes back to their name. */
+  setNickname: (id: string, name: string) => call<ChatGroup>(() => api.put(`/chat/groups/${id}/nickname`, { name }), 'Could not rename the chat'),
   setNotifyMode: (id: string, mode: 'all' | 'mentions') => call<ChatGroup>(() => api.put(`/chat/groups/${id}/notify`, { mode }), 'Could not change the notification setting'),
   addMembers: (id: string, user_ids: string[]) =>
     call<ChatGroup>(() => api.post(`/chat/groups/${id}/members`, { user_ids }), 'Could not add people'),

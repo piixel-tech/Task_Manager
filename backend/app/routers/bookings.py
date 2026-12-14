@@ -65,7 +65,13 @@ async def list_bookings(
     rows = await Booking.find({"$and": [who, {"start": {"$lt": hi}, "end": {"$gt": lo}}]}).sort("+start").to_list()
     if user.role == "client":  # the team's own meetings are not shown to clients at all
         rows = [b for b in rows if b.involves(user.id)]
-    return [_view(b, user) for b in rows]
+    booked = {b.booked_by for b in rows}
+    clients = {u.id: u.name for u in await User.find({"_id": {"$in": list(booked)}, "role": "client"}).to_list()}
+    out = [_view(b, user) for b in rows]
+    for view in out:
+        view.by_client = view.booked_by in clients
+        view.booked_by_name = clients.get(view.booked_by, "")
+    return out
 
 
 @router.get("/mine", response_model=list[BookingOut])
@@ -209,8 +215,10 @@ async def _attendees(body: BookingCreate, host: User, user: User) -> list[Attend
     for p in (host, user):
         out.pop(p.email.lower(), None)
     guests = list(out.values())
-    if guests and not await IntegrationConnection.find_one(
-        {"user_id": {"$in": [host.id, user.id]}, "provider": "google", "status": "connected"}
+    # A client on Task Manager sees the meeting here and is notified, so inviting only clients does not need Google.
+    outside = [g for g in guests if g.user_id is None or g.user_id not in team or team[g.user_id].role != "client"]
+    if outside and not await IntegrationConnection.find_one(
+        {"user_id": {"$in": [host.id, user.id]}, "provider": "google", "status": "connected", "config.drive_only": {"$ne": True}}
     ):
         raise HTTPException(
             status.HTTP_409_CONFLICT,
@@ -275,16 +283,17 @@ async def create_booking(body: BookingCreate, user: User = Depends(get_current_u
     host = await User.get(body.host_user_id)
     if host is None or not host.is_active or host.role == "client":
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Host not found")
-    if host.id == user.id:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "You can't book a slot on your own calendar")
-
     guests = await _attendees(body, host, user)
+    ids = [g.user_id for g in guests if g.user_id]
+    clients = [u.id for u in await User.find({"_id": {"$in": ids}, "role": "client"}).to_list()] if ids else []
+    if host.id == user.id and (user.role == "client" or not clients):  # your own calendar: only to meet a client
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "You can't book a slot on your own calendar")
     booking = await reserve(host, user, body.start, body.end, body.title.strip(), body.note.strip(), guests)
     start, end = booking.start, booking.end
 
     schedule_push([user.id, host.id])  # the booker's calendar first: that event owns the Meet link and invites the guests
     broken = await IntegrationConnection.find_one(
-        IntegrationConnection.user_id == user.id, IntegrationConnection.provider == "google", IntegrationConnection.status == "needs_reconnect"
+        IntegrationConnection.user_id == user.id, IntegrationConnection.provider == "google", IntegrationConnection.status == "needs_reconnect", {"config.drive_only": {"$ne": True}}
     )
     if broken:  # their Google login stopped working: the booking is saved, but nothing reaches Google until they reconnect
         await notify(
@@ -295,8 +304,16 @@ async def create_booking(body: BookingCreate, user: User = Depends(get_current_u
             "Reconnect Google in Settings > Connected apps and they are added automatically.",
             link=f"{'/admin' if user.role == 'admin' else '/client' if user.role == 'client' else '/app'}/settings/connected-apps",
         )
-    # Clients invited by id get the invite email only: the in-app link goes to a staff calendar they cannot open.
-    ids = [g.user_id for g in guests if g.user_id]
+    # A client's link goes to their own calendar: the staff calendar is closed to them.
+    if clients:
+        await notify(
+            clients,
+            type="booking_invited",
+            title=f"Invited: {booking.title}",
+            body=f"{user.name} invited you to {_fmt(start)} - {_fmt(end)}.",
+            link="/client/calendar",
+            actor_id=user.id,
+        )
     teammates = [u.id for u in await User.find({"_id": {"$in": ids}, "role": {"$ne": "client"}}).to_list()] if ids else []
     if teammates:
         await notify(
@@ -307,14 +324,15 @@ async def create_booking(body: BookingCreate, user: User = Depends(get_current_u
             link=_calendar_link(host),
             actor_id=user.id,
         )
-    await notify(
-        [host.id],
-        type="booking_created",
-        title=f"New booking: {booking.title}",
-        body=f"{user.name} booked {_fmt(start)} - {_fmt(end)}.",
-        link=_calendar_link(host),
-        actor_id=user.id,
-    )
+    if host.id != user.id:
+        await notify(
+            [host.id],
+            type="booking_created",
+            title=f"New booking: {booking.title}",
+            body=f"{user.name} booked {_fmt(start)} - {_fmt(end)}.",
+            link=_calendar_link(host),
+            actor_id=user.id,
+        )
     return _view(booking, user)
 
 

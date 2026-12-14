@@ -329,7 +329,7 @@ export const TeamAttendance: React.FC = () => {
                 <span className="flex shrink-0 items-center gap-1.5">
                   <span className="text-right leading-tight">
                     <StatusChip tone={meta?.tone ?? 'neutral'} size="sm">
-                      {r.status ? statusLabel(r.status, r.half) : date === today ? 'Not set yet' : (r.note ?? 'Not set')}
+                      {r.status ? statusLabel(r.status, r.half, r) : date === today ? 'Not set yet' : (r.note ?? 'Not set')}
                     </StatusChip>
                     {r.status && r.status !== 'leave' && r.status !== 'absent' && r.login_at && (
                       <span className="mt-0.5 block text-[11px] tabular-nums text-[var(--tm-ink-muted)]">
@@ -434,7 +434,7 @@ export const TeamAttendance: React.FC = () => {
                 {picked && pickedPerson ? (
                   <>
                     <span>
-                      {pickedPerson.name} · {longDate(picked.day)}: {!pickedStatus && pickedOff ? pickedOff : statusLabel(pickedStatus, pickedEntry?.half)}
+                      {pickedPerson.name} · {longDate(picked.day)}: {!pickedStatus && pickedOff ? pickedOff : statusLabel(pickedStatus, pickedEntry?.half, pickedEntry)}
                       {pickedEntry?.login_at && pickedStatus !== 'leave' && pickedStatus !== 'absent' ? ` · login ${format(parseISO(pickedEntry.login_at), 'h:mm a')}` : ''}
                     </span>
                     {lateText(pickedEntry?.late_minutes) && <span className={`font-semibold ${lateTone(pickedEntry?.late_minutes)}`}>{lateText(pickedEntry?.late_minutes)}</span>}
@@ -471,7 +471,7 @@ export const TeamAttendance: React.FC = () => {
               <SkeletonRows count={3} />
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[560px] text-[12.5px]" aria-label="Month summary">
+                <table className="tm-stack w-full min-w-[560px] text-[12.5px]" aria-label="Month summary">
                   <thead>
                     <tr className="text-left text-[11px] font-extrabold uppercase tracking-wider text-[var(--tm-ink-muted)]">
                       {['Member', 'Working days', 'Present', 'WFH', 'Half days', 'Leave', 'Absent', 'Late'].map((h, i) => (

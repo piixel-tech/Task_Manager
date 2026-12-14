@@ -66,6 +66,7 @@ class Task(Document):
     last_reminded_on: str | None = None  # YYYY-MM-DD of the last due-date reminder
     frameio: FrameioLink | None = None  # the Frame.io video this task is about (client change requests land on it)
     assignee_seen: bool = True  # False from a hand-over by someone else until the assignee opens the task
+    client_visible: bool = True  # off ("Hide from client"): the project's clients never see it
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
     @model_validator(mode="after")

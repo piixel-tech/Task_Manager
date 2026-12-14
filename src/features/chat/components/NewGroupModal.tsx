@@ -41,7 +41,16 @@ export const NewGroupModal: React.FC<Props> = ({ isOpen, onClose, onCreated, def
     setMode(defaultSubfolderId ? 'group' : 'direct'); // started from a subfolder: a group linked to it
     setSubfolderId(defaultSubfolderId ?? '');
     setError(null);
-    projectApi.directory().then(setDirectory).catch(() => setError('Could not load the team'));
+    setDirectory([]);
+    // The team, and the clients I work with: whichever answers first is listed at once.
+    projectApi
+      .directory()
+      .then((team) => setDirectory((now) => [...team, ...now.filter((p) => p.role === 'client')]))
+      .catch(() => setError('Could not load the team'));
+    chatApi
+      .clients()
+      .then((clients) => setDirectory((now) => [...now.filter((p) => p.role !== 'client'), ...clients]))
+      .catch(() => {});
   }, [isOpen, defaultSubfolderId]);
 
   const startDirect = async () => {
@@ -68,7 +77,7 @@ export const NewGroupModal: React.FC<Props> = ({ isOpen, onClose, onCreated, def
     let created: ChatGroup | null = null;
     const ok = await confirm({
       title: `Create “${title}”?`,
-      message: `${members.length + 1} ${members.length ? 'people' : 'person'} (including you). Everyone you add is notified.`,
+      message: `${members.length + 1} ${members.length ? 'people' : 'person'} (including you). Everyone you add is notified.${directory.some((p) => p.role === 'client' && members.includes(p.id)) ? ' A client in the group sees everything written in it.' : ''}`,
       confirmLabel: 'Create group',
       action: async () => {
         created = await chatApi.createGroup(title, members, subfolderId || null);

@@ -8,18 +8,18 @@ import { useConfirm } from '../../../hooks/useConfirm';
 import { statusApi, type HalfOfDay, type StatusEntry } from '../../../services/http/calendarApi';
 import { ABSENT_STATUS, DAY_STATUSES, statusMeta, type DayStatus } from '../statusMeta';
 import { useWorkspaceStore } from '../../../store/useWorkspaceStore';
-import { halfAt, halfLabel, halfTimes, useHalfLabels } from '../../workspace/halfDay';
+import { halfAt, halfLabel, halfTimes, hoursOr, useHalfLabels } from '../../workspace/halfDay';
 
 /** "Half day · Second half (1:30 PM – 5:00 PM)", "Present". The times come from Settings > Workspace. */
-export const statusLabel = (status: DayStatus | null | undefined, half?: HalfOfDay | null): string => {
+export const statusLabel = (status: DayStatus | null | undefined, half?: HalfOfDay | null, own?: { work_start?: string | null; work_end?: string | null } | null): string => {
   const label = statusMeta(status)?.label ?? 'Not set';
-  return status === 'half_day' && half ? `${label} · ${halfLabel(half, useWorkspaceStore.getState().workspace)}` : label;
+  return status === 'half_day' && half ? `${label} · ${halfLabel(half, hoursOr(own, useWorkspaceStore.getState().workspace))}` : label;
 };
 
 const clock = (iso?: string | null) => (iso ? format(parseISO(iso), 'h:mm a') : '—');
 
 /** What is on record for the day: enough to start the form from, and to show who changed it before. */
-export type DayRecord = Pick<StatusEntry, 'status' | 'login_at' | 'half' | 'edited' | 'edited_by_name' | 'edit_note' | 'edits'>;
+export type DayRecord = Pick<StatusEntry, 'status' | 'login_at' | 'half' | 'edited' | 'edited_by_name' | 'edit_note' | 'edits' | 'work_start' | 'work_end'>;
 
 /**
  * Admin only: set a person's status and login time for a day, with an optional note. The day is then marked "Edited by admin" for everyone,
@@ -35,7 +35,8 @@ export const EditDayModal: React.FC<{
   onSaved: () => void;
 }> = ({ isOpen, onClose, person, date, current, onSaved }) => {
   const confirm = useConfirm();
-  const { ws } = useHalfLabels();
+  const live = useHalfLabels().ws;
+  const ws = hoursOr(current, live); // their own hours on that day, when the day has a record
   const [status, setStatus] = useState<DayStatus>('present');
   const [time, setTime] = useState('09:00');
   const [half, setHalf] = useState<HalfOfDay>('first');
@@ -63,7 +64,7 @@ export const EditDayModal: React.FC<{
     setError(null);
     const ok = await confirm({
       title: `Edit ${person.name}'s day?`,
-      message: `${nice}: ${statusLabel(status, status === 'half_day' ? half : null)}${hasLogin ? `, login ${format(parseISO(`${date}T${time}`), 'h:mm a')}` : ''}. The day shows “Edited by admin” and ${person.name} is told.`,
+      message: `${nice}: ${statusLabel(status, status === 'half_day' ? half : null, current)}${hasLogin ? `, login ${format(parseISO(`${date}T${time}`), 'h:mm a')}` : ''}. The day shows “Edited by admin” and ${person.name} is told.`,
       confirmLabel: 'Save changes',
       action: async () => {
         await statusApi.editDay(person.id, date, {
@@ -128,7 +129,7 @@ export const EditDayModal: React.FC<{
               {current.edits.map((e) => (
                 <li key={e.at} className="text-[12.5px] text-[var(--tm-ink-soft)]">
                   <strong className="text-[var(--tm-ink)]">{e.by_name}</strong> · {format(parseISO(e.at), 'd MMM, h:mm a')}: was{' '}
-                  {e.from_status ? `${statusLabel(e.from_status, e.from_half)}, login ${clock(e.from_login_at)}` : 'not set'} → {statusLabel(e.to_status, e.to_half)}, login {clock(e.to_login_at)}
+                  {e.from_status ? `${statusLabel(e.from_status, e.from_half, current)}, login ${clock(e.from_login_at)}` : 'not set'} → {statusLabel(e.to_status, e.to_half, current)}, login {clock(e.to_login_at)}
                   {e.note && <span className="block text-[var(--tm-ink-muted)]">“{e.note}”</span>}
                 </li>
               ))}

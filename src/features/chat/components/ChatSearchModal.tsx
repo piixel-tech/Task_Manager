@@ -7,6 +7,7 @@ import { Select } from '../../../components/ui/Select';
 import { useChatStore } from '../../../store/useChatStore';
 import { chatApi, type ChatGroup, type SearchHit } from '../../../services/http/chatApi';
 import { listTime, previewOf } from '../chatUtils';
+import { useMessageUpdates } from '../useMessageUpdates';
 
 interface Props {
   isOpen: boolean;
@@ -15,6 +16,8 @@ interface Props {
   group?: ChatGroup;
   /** Start with "only messages that mention me" ticked. */
   mentionsOnly?: boolean;
+  /** Clients: only these chats (the selected project's). */
+  only?: Set<string>;
   /** A result was chosen: open that message. */
   onOpen: (groupId: string, messageId: string) => void;
 }
@@ -46,8 +49,9 @@ function Snippet({ text, q }: { text: string; q: string }) {
 }
 
 /** Search my chats (or one chat): words, who sent it, a date range, or messages that mention me. */
-export const ChatSearchModal: React.FC<Props> = ({ isOpen, onClose, group, mentionsOnly = false, onOpen }) => {
-  const groups = useChatStore((s) => s.groups);
+export const ChatSearchModal: React.FC<Props> = ({ isOpen, onClose, group, only, mentionsOnly = false, onOpen }) => {
+  const mine = useChatStore((s) => s.groups);
+  const groups = only ? mine.filter((g) => only.has(g.id)) : mine;
   const [q, setQ] = useState('');
   const [groupId, setGroupId] = useState('');
   const [senderId, setSenderId] = useState('');
@@ -84,6 +88,7 @@ export const ChatSearchModal: React.FC<Props> = ({ isOpen, onClose, group, menti
     [q, scope, senderId, from, to, mentions]
   );
   const anyFilter = Object.values(params).some(Boolean);
+  useMessageUpdates((m) => setHits((cur) => cur && cur.flatMap((h) => (h.message.id !== m.id ? [h] : m.deleted ? [] : [{ ...h, message: m }]))));
 
   // Search as they type, after a short pause.
   useEffect(() => {
@@ -149,11 +154,11 @@ export const ChatSearchModal: React.FC<Props> = ({ isOpen, onClose, group, menti
             <p className="py-6 text-center text-[13px] text-[var(--tm-ink-muted)]">Type something, or pick a person, a date or “mentions me”.</p>
           ) : hits === null ? (
             <p className="py-6 text-center text-[13px] text-[var(--tm-ink-muted)]">Searching…</p>
-          ) : hits.length === 0 ? (
+          ) : hits.filter((h) => !only || only.has(h.group_id)).length === 0 ? (
             <p className="py-6 text-center text-[13px] text-[var(--tm-ink-muted)]">Nothing found.</p>
           ) : (
             <ul className="max-h-[40vh] divide-y divide-[var(--tm-border)] overflow-y-auto rounded-[var(--tm-radius-md)] border border-[var(--tm-border)]">
-              {hits.map((h) => (
+              {hits.filter((h) => !only || only.has(h.group_id)).map((h) => (
                 <li key={h.message.id}>
                   <button type="button" onClick={() => onOpen(h.group_id, h.message.id)} className="block w-full px-3.5 py-2.5 text-left hover:bg-[var(--tm-card-muted)]">
                     <span className="flex items-baseline justify-between gap-2 text-[11.5px] text-[var(--tm-ink-muted)]">

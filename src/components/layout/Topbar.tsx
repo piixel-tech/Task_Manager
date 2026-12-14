@@ -100,12 +100,12 @@ export const Topbar: React.FC = () => {
       <header
         className="tm-topbar sticky top-0 z-30 bg-[color-mix(in_srgb,var(--tm-bg)_84%,transparent)] backdrop-blur-[12px]"
       >
-        <div className="relative mx-auto flex min-h-[76px] w-full max-w-[1600px] flex-wrap items-center justify-end gap-x-3 gap-y-1.5 px-4 py-2 max-md:min-h-[60px] max-md:flex-nowrap max-md:pt-[calc(env(safe-area-inset-top)+0.5rem)] sm:px-6 lg:pl-[108px] lg:pr-8">
+        <div className="relative mx-auto flex min-h-[76px] w-full max-w-[1600px] flex-wrap items-center justify-end gap-x-3 gap-y-1.5 px-4 py-2 max-md:min-h-[60px] max-md:flex-nowrap max-md:pt-[calc(env(safe-area-inset-top)+0.5rem)] sm:px-6 md:pl-[max(108px,calc(92px+env(safe-area-inset-left)))] lg:pr-8">
           {/* Left: menu toggle (phones) + logo */}
           <div className="mr-auto flex min-w-0 items-center gap-3">
             <button
               onClick={toggleSidebar}
-              className={`${ICON_BTN} lg:hidden`}
+              className={`${ICON_BTN} md:hidden`}
               aria-label="Toggle menu"
             >
               <Menu className="h-5 w-5" />
@@ -113,7 +113,7 @@ export const Topbar: React.FC = () => {
 
             <Link to="/" className="flex shrink-0 items-center gap-3" aria-label="Home">
               {/* On desktop the logo is centred over the 96px nav rail (fixed left-4) */}
-              <span className="grid shrink-0 place-items-center lg:fixed lg:left-4 lg:top-4 lg:z-30 lg:w-[72px]">
+              <span className="grid shrink-0 place-items-center md:fixed md:left-[max(1rem,env(safe-area-inset-left))] md:top-4 md:z-30 md:w-[72px]">
                 {workspace?.logo_url ? (
                   <AuthImage url={workspace.logo_url} thumb={96} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover shadow-soft-sm" />
                 ) : (
@@ -167,7 +167,7 @@ export const Topbar: React.FC = () => {
                 </span>
               </button>
             )}
-            {user && isClient && <ClientHeaderItems onSearch={() => setPaletteOpen(true)} />}
+            {user && isClient && <ClientHeaderItems />}
             <div className="flex shrink-0 items-center justify-end gap-2">
             {user && !isClient && (
               <span className="contents max-md:hidden">

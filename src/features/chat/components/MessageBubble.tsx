@@ -1,20 +1,22 @@
 import { useLongPress } from '../../../hooks/useLongPress';
-import React, { useEffect, useState } from 'react';
-import { Check, CheckSquare, Mic, Copy, CornerUpRight, ExternalLink, Eye, FileText, Forward, Info, ListPlus, MoreHorizontal, Pencil, Pin, PinOff, Reply, Star, Trash2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { FloatingMenu } from '../../../components/ui/FloatingMenu';
+import { Check, CheckSquare, Mic, Copy, CornerUpRight, ExternalLink, Eye, FileText, Forward, Info, ListPlus, MoreHorizontal, Pencil, Pin, PinOff, Reply, SmilePlus, Star, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../../store/authStore';
 import { Avatar } from '../../../components/ui/Avatar';
 import { PersonLink } from '../../../components/ui/PersonLink';
 import { AuthImage } from '../../../components/ui/AuthImage';
 import { RichText } from '../../../components/editor/RichText';
-import { Emojified, FluentEmoji } from '../../../utils/fluentEmoji';
+import { Emojified } from '../../../utils/fluentEmoji';
 import { StarButton } from './GifPicker';
 import { useGifPrefsStore } from '../../../store/useGifPrefsStore';
 import { focusEndLabel, useFocusOf } from '../../../store/useFocusStore';
 import { assetApi } from '../../../services/http/taskApi';
 import { toast } from '../../../store/useToastStore';
 import type { ChatGroup, ChatMessage } from '../../../services/http/chatApi';
-import { clock, playedByAll, REACTIONS, statusOf } from '../chatUtils';
+import { clock, playedByAll, statusOf } from '../chatUtils';
+import { myReaction, QuickReactions, ReactionList, ReactionPicker, ReactionPill } from './MessageReactions';
 import { useOutboxStore } from '../../../store/useOutboxStore';
 import { VoiceNote } from './VoiceNote';
 import { isMedia, openChatGallery } from '../chatGallery';
@@ -79,6 +81,12 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
   // Only clients answer approvals; everyone else just watches the status change.
   const isClient = group.members.find((u) => u.id === meId)?.role === 'client';
   const [menu, setMenu] = useState(false);
+  const bubble = useRef<HTMLDivElement>(null); // the menu opens beside it
+  const [picker, setPicker] = useState(false); // every emoji, for a reaction
+  const [who, setWho] = useState(false); // the list of who reacted
+  const pill = useRef<HTMLButtonElement>(null);
+  const myEmoji = myReaction(m.reactions, meId);
+  const failButton = useRef<HTMLButtonElement>(null);
   // A sticker or GIF from the picker can be starred right here (its GIPHY details travel with the file).
   const gif = m.type === 'image' && !m.deleted ? (m.gif ?? m.file?.giphy ?? null) : null;
   const gifFav = useGifPrefsStore((s) => !!gif && s.favourites.some((f) => f.kind === gif.kind && f.id === gif.id));
@@ -101,7 +109,6 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
   };
   const firstLink = !m.deleted && m.type === 'text' ? m.links[0] : undefined;
   const status = local ? local.state : statusOf(m, group);
-  const nameOf = (id: string) => (id === meId ? 'You' : (group.members.find((u) => u.id === id)?.name ?? 'Former member'));
 
   const act = (fn: () => void) => () => {
     setMenu(false);
@@ -117,6 +124,7 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
   };
 
   return (
+    <>
     <div
       id={`msg-${m.id}`}
       {...swipe.handlers}
@@ -144,6 +152,7 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
 
       <div {...press} className={`relative flex max-w-[82%] flex-col sm:max-w-[70%] ${mine ? 'items-end' : 'items-start'}`}>
         <div
+          ref={bubble}
           data-own={mine ? 'true' : undefined}
           className={`${animate ? 'tm-msg-in ' : ''}relative rounded-[18px] px-3.5 py-2 transition-shadow ${
             flash ? 'ring-2 ring-[var(--tm-ink)]' : mentionsMe ? 'ring-1 ring-[var(--tm-ink-muted)]' : ''
@@ -158,6 +167,9 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
           {showSender && !mine && !m.deleted && (
             <p className="mb-0.5 text-[12px] font-semibold text-[var(--tm-ink-soft)]">
               {m.sender?.name ?? 'Former member'}
+              {m.sender && group.client_companies?.[m.sender.id] && (
+                <span className="block text-[11px] font-medium text-[var(--tm-ink-muted)]">{group.client_companies[m.sender.id]}</span>
+              )}
               {senderFocus && <span className="ml-2 text-[11px] font-semibold text-[var(--tm-ink-muted)]">🌙 In focus until {focusEndLabel(senderFocus)}</span>}
             </p>
           )}
@@ -335,21 +347,19 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
               <Mic className={`h-3 w-3 ${playedByAll(m, group) ? 'text-sky-500' : ''}`} aria-label={playedByAll(m, group) ? 'Listened to' : 'Not listened to yet'} />
             )}
             {mine && !m.deleted && local?.state === 'failed' && (
-              <span className="relative">
-                <button type="button" onClick={() => setFailMenu((v) => !v)} aria-label="Not sent. Retry or delete" aria-expanded={failMenu} className="rounded-full">
+              <span>
+                <button ref={failButton} type="button" onClick={() => setFailMenu((v) => !v)} aria-label="Not sent. Retry or delete" aria-expanded={failMenu} className="rounded-full">
                   <Ticks status="failed" />
                 </button>
-                {failMenu && (
-                  <span role="menu" className="glass-strong absolute bottom-full right-0 z-30 mb-1 flex w-44 flex-col rounded-[var(--tm-radius-md)] p-1.5 text-left text-[12.5px] font-semibold text-[var(--tm-ink)]">
-                    {local.error && <span className="px-2.5 pb-1 pt-0.5 text-[11.5px] font-medium text-[var(--tm-danger)]">{local.error}</span>}
-                    <button type="button" role="menuitem" className="rounded-full px-2.5 py-1.5 text-left hover:bg-[var(--tm-bg-sunken)]" onClick={() => (setFailMenu(false), useOutboxStore.getState().retry(m.client_id!))}>
-                      Try again
-                    </button>
-                    <button type="button" role="menuitem" className="rounded-full px-2.5 py-1.5 text-left text-[var(--tm-danger)] hover:bg-[var(--tm-bg-sunken)]" onClick={() => (setFailMenu(false), useOutboxStore.getState().discard(m.client_id!))}>
-                      Delete
-                    </button>
-                  </span>
-                )}
+                <FloatingMenu open={failMenu} onClose={() => setFailMenu(false)} anchor={failButton} placement="above" width={176} className="flex flex-col text-[12.5px] font-semibold text-[var(--tm-ink)]">
+                  {local.error && <span className="block px-2.5 pb-1 pt-0.5 text-[11.5px] font-medium text-[var(--tm-danger)]">{local.error}</span>}
+                  <button type="button" role="menuitem" className="block w-full rounded-full px-2.5 py-1.5 text-left hover:bg-[var(--tm-bg-sunken)]" onClick={() => (setFailMenu(false), useOutboxStore.getState().retry(m.client_id!))}>
+                    Try again
+                  </button>
+                  <button type="button" role="menuitem" className="block w-full rounded-full px-2.5 py-1.5 text-left text-[var(--tm-danger)] hover:bg-[var(--tm-bg-sunken)]" onClick={() => (setFailMenu(false), useOutboxStore.getState().discard(m.client_id!))}>
+                    Delete
+                  </button>
+                </FloatingMenu>
               </span>
             )}
             {mine && !m.deleted && local?.state === 'sending' && <Ticks status="sending" />}
@@ -376,69 +386,60 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
         </div>
 
         {m.reactions.length > 0 && (
-          <div className={`relative z-10 -mt-2.5 flex flex-wrap gap-1 ${mine ? 'justify-end pr-2' : 'pl-2'}`}>
-            {m.reactions.map((r) => (
-              <button
-                key={r.emoji}
-                type="button"
-                onClick={() => onReact(m, r.emoji)}
-                title={r.user_ids.map(nameOf).join(', ')}
-                aria-pressed={r.user_ids.includes(meId)}
-                className={`inline-flex h-5 items-center gap-1 rounded-full border px-1.5 text-[11.5px] shadow-soft-xs ${
-                  r.user_ids.includes(meId) ? 'border-[var(--tm-ink)] bg-[var(--tc-other-bg)]' : 'border-[var(--tm-border)] bg-[var(--tm-card)]'
-                }`}
-              >
-                <FluentEmoji emoji={r.emoji} />
-                {r.user_ids.length > 1 && <span className="tabular-nums">{r.user_ids.length}</span>}
-              </button>
-            ))}
+          <div className={`relative z-10 -mt-2.5 flex ${mine ? 'justify-end pr-2' : 'pl-2'}`}>
+            <ReactionPill ref={pill} reactions={m.reactions} meId={meId} open={who} onClick={() => setWho((v) => !v)} />
           </div>
         )}
 
-        {menu && (
-          <>
-            <button type="button" aria-label="Close menu" className="fixed inset-0 z-30 cursor-default" onClick={() => setMenu(false)} />
-            <div
-              role="menu"
-              className={`absolute top-8 z-40 w-56 rounded-[var(--tm-radius-md)] glass-strong p-1.5 ${mine ? 'right-0' : 'left-0'}`}
-            >
-              <div className="flex justify-between px-1 pb-1.5" role="group" aria-label="React">
-                {REACTIONS.map((e) => (
-                  <button key={e} type="button" onClick={act(() => onReact(m, e))} className="rounded-full p-1 text-lg hover:scale-125 hover:bg-[var(--tm-bg-sunken)]">
-                    <FluentEmoji emoji={e} />
-                  </button>
-                ))}
-              </div>
-              <MenuItem icon={<Reply className="h-4 w-4" />} label="Reply" onClick={act(() => onReply(m))} />
-              {onSelect && <MenuItem icon={<CheckSquare className="h-4 w-4" />} label="Select" onClick={act(() => onSelect(m))} />}
-              {m.type !== 'approval' && (m.text || m.body) && <MenuItem icon={<Copy className="h-4 w-4" />} label="Copy" onClick={act(() => void copyText())} />}
-              {canEdit && <MenuItem icon={<Pencil className="h-4 w-4" />} label="Edit" onClick={act(() => onEdit!(m))} />}
-              {gif && (
-                <MenuItem
-                  icon={<Star className="h-4 w-4" fill={gifFav ? 'currentColor' : 'none'} />}
-                  label={gifFav ? 'Remove from favourites' : 'Add to favourites'}
-                  onClick={act(() => void useGifPrefsStore.getState().toggle(gif))}
-                />
-              )}
-              {onStar && <MenuItem icon={<Star className="h-4 w-4" fill={starred ? 'currentColor' : 'none'} />} label={starred ? 'Unstar' : 'Star'} onClick={act(() => onStar(m))} />}
-              {m.type !== 'approval' && m.type !== 'poll' && <MenuItem icon={<Forward className="h-4 w-4" />} label="Forward" onClick={act(() => onForward(m))} />}
-              {onCreateTask && !m.task && m.type !== 'approval' && (
-                <MenuItem icon={<ListPlus className="h-4 w-4" />} label="Create task" onClick={act(() => onCreateTask(m))} />
-              )}
-              {group.can_pin && (
-                <MenuItem icon={pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />} label={pinned ? 'Unpin' : 'Pin to top'} onClick={act(() => onPin(m))} />
-              )}
-              {mine && <MenuItem icon={<Info className="h-4 w-4" />} label="Message info" onClick={act(() => onInfo(m))} />}
-              <MenuItem icon={<Trash2 className="h-4 w-4" />} label="Delete for me" danger onClick={act(() => onDelete(m, 'me'))} />
-              {mine && <MenuItem icon={<Trash2 className="h-4 w-4" />} label="Delete for everyone" danger onClick={act(() => onDelete(m, 'everyone'))} />}
-            </div>
-          </>
-        )}
       </div>
 
       {m.type === 'file' && m.file?.drive && <DriveFileViewer file={previewDrive ? m.file : null} onClose={() => setPreviewDrive(false)} />}
 
     </div>
+    {/* Outside the row on purpose: touches in the menu must not reach the bubble's long-press and swipe handlers. */}
+    <FloatingMenu open={menu && !m.deleted && !selecting} onClose={() => setMenu(false)} anchor={bubble} placement={mine ? 'beside-left' : 'beside-right'}>
+      <QuickReactions mine={myEmoji} onPick={(e) => act(() => onReact(m, e))()} onMore={act(() => setPicker(true))} />
+      {myEmoji && <MenuItem icon={<SmilePlus className="h-4 w-4" />} label="Remove reaction" onClick={act(() => onReact(m, myEmoji))} />}
+      <MenuItem icon={<Reply className="h-4 w-4" />} label="Reply" onClick={act(() => onReply(m))} />
+      {onSelect && <MenuItem icon={<CheckSquare className="h-4 w-4" />} label="Select" onClick={act(() => onSelect(m))} />}
+      {m.type !== 'approval' && (m.text || m.body) && <MenuItem icon={<Copy className="h-4 w-4" />} label="Copy" onClick={act(() => void copyText())} />}
+      {canEdit && <MenuItem icon={<Pencil className="h-4 w-4" />} label="Edit" onClick={act(() => onEdit!(m))} />}
+      {gif && (
+        <MenuItem
+          icon={<Star className="h-4 w-4" fill={gifFav ? 'currentColor' : 'none'} />}
+          label={gifFav ? 'Remove from favourites' : 'Add to favourites'}
+          onClick={act(() => void useGifPrefsStore.getState().toggle(gif))}
+        />
+      )}
+      {onStar && <MenuItem icon={<Star className="h-4 w-4" fill={starred ? 'currentColor' : 'none'} />} label={starred ? 'Unstar' : 'Star'} onClick={act(() => onStar(m))} />}
+      {m.type !== 'approval' && m.type !== 'poll' && <MenuItem icon={<Forward className="h-4 w-4" />} label="Forward" onClick={act(() => onForward(m))} />}
+      {onCreateTask && !m.task && m.type !== 'approval' && <MenuItem icon={<ListPlus className="h-4 w-4" />} label="Create task" onClick={act(() => onCreateTask(m))} />}
+      {group.can_pin && <MenuItem icon={pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />} label={pinned ? 'Unpin' : 'Pin to top'} onClick={act(() => onPin(m))} />}
+      {mine && <MenuItem icon={<Info className="h-4 w-4" />} label="Message info" onClick={act(() => onInfo(m))} />}
+      <MenuItem icon={<Trash2 className="h-4 w-4" />} label="Delete for me" danger onClick={act(() => onDelete(m, 'me'))} />
+      {mine && <MenuItem icon={<Trash2 className="h-4 w-4" />} label="Delete for everyone" danger onClick={act(() => onDelete(m, 'everyone'))} />}
+    </FloatingMenu>
+    <FloatingMenu open={picker && !m.deleted && !selecting} onClose={() => setPicker(false)} anchor={bubble} placement={mine ? 'beside-left' : 'beside-right'} width={320} role="dialog" label="Pick a reaction">
+      {/* Picking the one already there keeps it: it is taken back from the list or the menu. */}
+      <ReactionPicker
+        onPick={(e) => {
+          setPicker(false);
+          if (e !== myEmoji) onReact(m, e);
+        }}
+      />
+    </FloatingMenu>
+    <FloatingMenu open={who && !m.deleted && !selecting && m.reactions.length > 0} onClose={() => setWho(false)} anchor={pill} width={248} role="dialog" label="Who reacted">
+      <ReactionList
+        reactions={m.reactions}
+        group={group}
+        meId={meId}
+        onRemove={(e) => {
+          setWho(false);
+          onReact(m, e);
+        }}
+      />
+    </FloatingMenu>
+    </>
   );
 };
 

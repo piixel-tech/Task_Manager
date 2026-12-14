@@ -64,7 +64,12 @@ export const GroupInfoModal: React.FC<Props> = ({ group, onClose }) => {
     setAdding(false);
     setPicked([]);
     setTab('info');
-    if (useAuthStore.getState().user?.role !== 'client') projectApi.directory().then(setDirectory).catch(() => {}); // clients can't browse the team
+    setDirectory([]);
+    if (useAuthStore.getState().user?.role !== 'client') {
+      // clients can't browse the team
+      projectApi.directory().then((team) => setDirectory((now) => [...team, ...now.filter((p) => p.role === 'client')])).catch(() => {});
+      chatApi.clients(group.id).then((clients) => setDirectory((now) => [...now.filter((p) => p.role !== 'client'), ...clients])).catch(() => {});
+    }
     // Reset only when a different group is opened, not on every live update of the same one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [group?.id]);
@@ -127,10 +132,25 @@ export const GroupInfoModal: React.FC<Props> = ({ group, onClose }) => {
       successTitle: on ? 'Admin added' : 'Admin removed'
     });
 
+  const rename = (next: string) =>
+    confirm({
+      title: next ? `Show this chat as “${next}”?` : 'Go back to their own name?',
+      message: 'Only you see this. Nobody is told.',
+      confirmLabel: next ? 'Rename' : 'Reset',
+      action: async () => {
+        const g = await chatApi.setNickname(group.id, next);
+        upsertGroup(g);
+        setName(g.name);
+      },
+      successTitle: next ? 'Renamed' : 'Name reset'
+    });
+
   const add = () =>
     confirm({
       title: `Add ${picked.length} ${picked.length === 1 ? 'person' : 'people'}?`,
-      message: 'They can read the earlier messages and are notified.',
+      message: directory.some((p) => p.role === 'client' && picked.includes(p.id))
+        ? 'You are adding a client. They can read all earlier messages in this chat, including team-only talk.'
+        : 'They can read the earlier messages and are notified.',
       confirmLabel: 'Add',
       action: async () => {
         upsertGroup(await chatApi.addMembers(group.id, picked));
@@ -262,6 +282,24 @@ export const GroupInfoModal: React.FC<Props> = ({ group, onClose }) => {
             )}
           </div>
         </div>
+        {group.direct && !isClient && (
+          <div className="space-y-2">
+            <Input label="Rename for yourself" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+            <p className="text-[12px] text-[var(--tm-ink-muted)]">
+              Only you see this name.{group.real_name ? ` Their name is ${group.real_name}.` : ''}
+            </p>
+            <div className="flex justify-end gap-2">
+              {group.real_name && (
+                <Button size="sm" variant="ghost" onClick={() => void rename('')}>
+                  Use their name
+                </Button>
+              )}
+              <Button size="sm" disabled={!name.trim() || name.trim() === group.name} onClick={() => void rename(name.trim())}>
+                Save name
+              </Button>
+            </div>
+          </div>
+        )}
         {group.can_manage ? (
           <div className="space-y-3">
             <Input label="Group name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />

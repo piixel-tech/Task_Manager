@@ -192,7 +192,7 @@ export const DailyTasksPage: React.FC = () => {
             <Card className="overflow-hidden p-0">
               {/* Scrolls both ways inside the card: the header row stays on top, and a phone scrolls sideways. */}
               <div className="max-h-[68vh] overflow-auto" tabIndex={0} aria-label="Daily tasks sheet">
-                <table className={`w-full ${all ? 'min-w-[1560px]' : 'min-w-[1360px]'} table-fixed border-separate border-spacing-0`}>
+                <table className={`tm-stack w-full ${all ? 'min-w-[1560px]' : 'min-w-[1360px]'} table-fixed border-separate border-spacing-0`}>
                   <thead>
                     <tr>
                       {columns.map((c) => {

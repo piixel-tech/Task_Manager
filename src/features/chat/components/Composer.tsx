@@ -4,6 +4,7 @@ import { SendFlight } from '../../../components/ui/SendButton';
 import { ArrowLeft, ArrowRight, ArrowUp, CalendarClock, FileText, Image as ImageIcon, Lock, Mic, Send, ShieldQuestion, Square, Trash2, Upload, X } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
+import { FloatingMenu } from '../../../components/ui/FloatingMenu';
 import { RichEditor, type MentionPerson, type RichEditorHandle } from '../../../components/editor/RichEditor';
 import { useConfirm } from '../../../hooks/useConfirm';
 import { toast } from '../../../store/useToastStore';
@@ -41,10 +42,12 @@ interface Props {
   onRequestApproval?: () => void;
   /** A message was scheduled (so the Scheduled count can refresh). */
   onScheduled?: () => void;
+  /** "Send later" (right-click or hold the send button). Off for clients. */
+  canSchedule?: boolean;
 }
 
 /** Message box: rich text with @mentions, files and photos, voice notes, and "send later". */
-export const Composer: React.FC<Props> = ({ group, meId, replyTo, onCancelReply, onRequestApproval, onScheduled }) => {
+export const Composer: React.FC<Props> = ({ group, meId, replyTo, onCancelReply, onRequestApproval, onScheduled, canSchedule = true }) => {
   const groupId = group.id;
   const confirm = useConfirm();
   const outbox = useOutboxStore.getState();
@@ -65,6 +68,7 @@ export const Composer: React.FC<Props> = ({ group, meId, replyTo, onCancelReply,
   const [menu, setMenu] = useState(false);
   const [polling, setPolling] = useState(false);
   const mediaInput = useRef<HTMLInputElement>(null);
+  const sendBox = useRef<HTMLDivElement>(null); // the "send later" menu opens above it
   const [custom, setCustom] = useState(false);
   const [customWhen, setCustomWhen] = useState('');
 
@@ -542,15 +546,15 @@ export const Composer: React.FC<Props> = ({ group, meId, replyTo, onCancelReply,
               </>
             }
             trailing={
-                <div className="relative flex items-center">
+                <div ref={sendBox} className="relative flex items-center">
                   <span className="relative">
                     <SendFlight fire={flights} />
                     <button
                       type="button"
                       aria-label="Send"
-                      title="Send (right-click or press and hold to send later)"
-                      aria-haspopup="menu"
-                      aria-expanded={menu}
+                      title={canSchedule ? 'Send (right-click or press and hold to send later)' : 'Send'}
+                      aria-haspopup={canSchedule ? 'menu' : undefined}
+                      aria-expanded={canSchedule ? menu : undefined}
                       disabled={busy}
                       onClick={() => {
                         if (longPressed.current) {
@@ -561,10 +565,11 @@ export const Composer: React.FC<Props> = ({ group, meId, replyTo, onCancelReply,
                       }}
                       onContextMenu={(e) => {
                         e.preventDefault();
-                        if (!busy) setMenu(true);
+                        if (canSchedule && !busy) setMenu(true);
                       }}
                       onPointerDown={() => {
                         longPressed.current = false;
+                        if (!canSchedule) return;
                         pressTimer.current = setTimeout(() => {
                           longPressed.current = true;
                           if (!busy) setMenu(true);
@@ -577,10 +582,7 @@ export const Composer: React.FC<Props> = ({ group, meId, replyTo, onCancelReply,
                       <Send className="h-4 w-4" />
                     </button>
                   </span>
-                  {menu && (
-                    <>
-                      <button type="button" aria-label="Close menu" className="fixed inset-0 z-30 cursor-default" onClick={() => setMenu(false)} />
-                      <div role="menu" className="glass-strong absolute bottom-full right-0 z-40 mb-2 w-64 rounded-[var(--tm-radius-md)] p-2">
+                  <FloatingMenu open={menu} onClose={() => setMenu(false)} anchor={sendBox} placement="above" width={256}>
                         <p className="px-3 pb-1 pt-1.5 text-[11px] font-extrabold uppercase tracking-wide text-[var(--tm-ink-muted)]">Send later</p>
                         {presets.map((p) => (
                           <button
@@ -609,9 +611,7 @@ export const Composer: React.FC<Props> = ({ group, meId, replyTo, onCancelReply,
                         >
                           <CalendarClock className="h-4 w-4" /> Custom date and time…
                         </button>
-                      </div>
-                    </>
-                  )}
+                  </FloatingMenu>
                 </div>
             }
             inside={

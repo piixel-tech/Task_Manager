@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Modal } from '../../../components/ui/Modal';
 import { SkeletonRows } from '../../../components/ui/Skeleton';
 import { requirementApi, type Requirement, type RequirementDetail } from '../../../services/http/requirementApi';
+import { RichBody } from '../../reviews/components/RichBody';
 import { Attachments } from './Attachments';
 
 const when = (iso: string) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -34,6 +35,7 @@ export const RequirementHistoryModal: React.FC<{ requirement: Requirement | null
               {v.subfolder && <span className="rounded-full bg-[var(--tm-primary-soft)] px-2 py-0.5 text-[10.5px] font-bold text-[var(--tm-primary-dark)]">{v.subfolder.name}</span>}
             </div>
             <p className="text-[14px] font-bold text-[var(--tm-ink)]">{v.title}</p>
+            {v.details && <RichBody text={v.details} html={v.details_html} className="mt-1 text-[13px] text-[var(--tm-ink-soft)]" />}
             <Attachments files={v.attachments} />
           </li>
         ))}

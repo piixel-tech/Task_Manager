@@ -47,7 +47,7 @@ export function useChatRealtime(): void {
         }
         const { activeId, loadGroups } = store.getState();
         void loadGroups();
-        if (activeId) {
+        if (activeId && store.getState().threads[activeId]) {
           store.setState((s) => ({ threads: { ...s.threads, [activeId]: { ...s.threads[activeId], loaded: false } } }));
           void store.getState().openThread(activeId);
         }
@@ -79,8 +79,10 @@ export function useChatRealtime(): void {
           }
         }
         upsertMessage(m);
+        // The echo of something I sent: it is on the server, so the waiting copy goes (even if the reply to the send was lost).
+        if (m.client_id && m.sender?.id === userId) useOutboxStore.getState().discard(m.client_id);
       }),
-      socket.on('chat:message_update', (m: ChatMessage) => store.getState().upsertMessage(m)),
+      socket.on('chat:message_update', (m: ChatMessage) => store.getState().updateMessage(m)),
       socket.on('chat:message_removed', (e: { group_id: string; message_id: string }) => store.getState().removeMessage(e.group_id, e.message_id)),
       socket.on('chat:presence', (e: { user_id: string; online: boolean; last_seen: string | null }) => store.getState().setPresence(e.user_id, e.online, e.last_seen)),
       socket.on('chat:receipts', (e) => store.getState().applyReceipts(e)),

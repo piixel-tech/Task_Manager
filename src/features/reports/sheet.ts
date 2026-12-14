@@ -28,6 +28,9 @@ export interface DayRow {
   seconds: number;
   /** A half day: the morning (first) or after lunch (second). */
   half?: 'first' | 'second' | null;
+  /** The person's own hours that day (missing in older snapshots). */
+  work_start?: string | null;
+  work_end?: string | null;
   /** An admin changed this day. */
   edited?: boolean;
   editedBy?: string | null;
@@ -129,6 +132,8 @@ export function buildSheet(report: MonthlyReport, today: Date = new Date(), show
         login: hasLogin ? clock12Exact(rec.login_time) : null,
         vs,
         half: rec.status === 'half_day' ? (rec.half ?? null) : null,
+        work_start: rec.work_start,
+        work_end: rec.work_end,
         edited: !!rec.edited,
         editedBy: rec.edited_by ?? null
       });

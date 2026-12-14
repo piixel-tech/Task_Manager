@@ -75,7 +75,7 @@ export const useVoicePlayerStore = create<PlayerState>((set, get) => {
       counted.add(item.id);
       chatApi
         .markPlayed(item.id)
-        .then((m) => useChatStore.getState().upsertMessage(m))
+        .then((m) => useChatStore.getState().updateMessage(m))
         .catch(() => counted.delete(item.id));
     }
   };

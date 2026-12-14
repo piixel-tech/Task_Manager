@@ -171,7 +171,7 @@ async def test_no_slots_on_leave_in_the_past_or_when_fully_booked(client, team):
     day = tomorrow()
     await DailyStatus(user_id=team.hana.user.id, date=day.isoformat(), status="leave", set_at=datetime.now(timezone.utc)).insert()
     data = await slots(client, team.cleo, team.hana, day)
-    assert data["slots"] == [] and "on leave" in data["note"]
+    assert data["slots"] == [] and data["note"] == "No free time that day"  # a client is never told why
 
     past = await slots(client, team.cleo, team.mia, today_local() - timedelta(days=1))
     assert past["slots"] == [] and "past" in past["note"]

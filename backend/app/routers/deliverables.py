@@ -8,24 +8,28 @@ from app.core.deps import get_current_user
 from app.core.permissions import can, require
 from app.core.timeutil import today_local
 from app.models import DeliverablePlan, Project, Subfolder, User
-from app.models.deliverable import DeliverableItem, StageDef, TypeStages
-from app.schemas.deliverable import MONTH_RE, CountsSet, DeliverablesOut, ItemsAdd, StageSet, StagesSet, StagesUsage
+from app.models.deliverable import DeliverableItem, FinalVersion, StageDef, TypeStages
+from app.schemas.deliverable import MONTH_RE, CountsSet, DateSet, DeliverablesOut, FinalFiles, ItemsAdd, StageSet, StagesSet, StagesUsage
 from app.services.checklist import (
     add_items,
     apply_counts,
     default_stages,
+    delete_files,
     deliverables_out,
     first_stage,
     get_or_create_plan,
     get_plan,
+    item_files,
     stages_for,
     stages_of,
     team_of,
+    tell_clients_about,
     type_key,
     type_stages_of,
 )
 from app.services.live import refresh
-from app.services.projects import get_subfolder_or_404, subfolders_of
+from app.services.projects import get_subfolder_or_404, subfolders_of, unique
+from app.services.tasks import check_assets
 
 router = APIRouter(prefix="/subfolders/{subfolder_id}/deliverables", tags=["deliverables"])
 
@@ -186,11 +190,14 @@ async def set_counts(
     sub = await get_subfolder_or_404(subfolder_id)
     require(user, "deliverable.add", sub)
     plan = await get_or_create_plan(sub.id, month)
+    before = item_files(plan.items)
     changes = await apply_counts(
         plan, body.counts, user, stages_of(sub)[0], lambda i: can(user, "deliverable.delete", sub, creator_id=i.created_by),
         first_of=lambda t: first_stage(sub, t), stages_of_new=lambda t: default_stages(sub, t),
     )
     if changes:
+        if before:
+            await delete_files(before)  # only the ones no item holds any more
         await _live(sub, user)
     return await deliverables_out(sub, month, await get_plan(sub.id, month), user)
 
@@ -210,10 +217,16 @@ async def set_stage(
     if body.stage not in labels:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown stage")
     if item.stage != body.stage:
+        now = datetime.now(timezone.utc)
+        delivered = body.stage == stages_for(sub, item)[-1].key
         await DeliverablePlan.find({"_id": plan.id, "items.id": item_id}).update(
-            {"$set": {"items.$.stage": body.stage, "items.$.updated_by": user.id, "items.$.updated_at": datetime.now(timezone.utc)}}
+            {"$set": {"items.$.stage": body.stage, "items.$.updated_by": user.id, "items.$.updated_at": now, "items.$.delivered_at": now if delivered else None}}
         )
         await _live(sub, user)
+        if delivered:
+            await tell_clients_about(
+                sub, month, item, user, type="deliverables_delivered", title=f"Delivered: {item.title}", body=f"{sub.name}: it is ready."
+            )
     return await deliverables_out(sub, month, await get_plan(sub.id, month), user)
 
 
@@ -243,6 +256,7 @@ async def delete_item(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Deliverable not found")
     require(user, "deliverable.delete", sub, creator_id=item.created_by)
     await DeliverablePlan.find({"_id": plan.id}).update({"$pull": {"items": {"id": item_id}}})
+    await delete_files(item_files([item]))
     await _live(sub, user)
     return await deliverables_out(sub, month, await get_plan(sub.id, month), user)
 
@@ -285,5 +299,68 @@ async def delete_type(
     for item in doomed:
         require(user, "deliverable.delete", sub, creator_id=item.created_by)
     await DeliverablePlan.find({"_id": plan.id}).update({"$pull": {"items": {"id": {"$in": [i.id for i in doomed]}}}})
+    await delete_files(item_files(doomed))
+    await _live(sub, user)
+    return await deliverables_out(sub, month, await get_plan(sub.id, month), user)
+
+
+# --- Expected date and final files -----------------------------------------------------------------------------------
+async def _item(subfolder_id: PydanticObjectId, month: str, item_id: str, user: User) -> tuple[Subfolder, DeliverablePlan, DeliverableItem]:
+    """One item, for someone who works on this subfolder's deliverables (members, heads, admins)."""
+    sub = await get_subfolder_or_404(subfolder_id)
+    require(user, "deliverable.stage", sub)
+    plan = await get_plan(sub.id, month)
+    item = next((i for i in plan.items if i.id == item_id), None) if plan else None
+    if item is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Deliverable not found")
+    return sub, plan, item
+
+
+@router.put("/{month}/items/{item_id}/date", response_model=DeliverablesOut)
+async def set_expected_date(
+    subfolder_id: PydanticObjectId, body: DateSet, item_id: str, month: str = Month, user: User = Depends(get_current_user)
+) -> DeliverablesOut:
+    """When it should be delivered. The client sees this on their deliverables and calendar."""
+    sub, plan, item = await _item(subfolder_id, month, item_id, user)
+    if item.expected_date != body.expected_date:
+        await DeliverablePlan.find({"_id": plan.id, "items.id": item_id}).update(
+            {"$set": {"items.$.expected_date": body.expected_date, "items.$.updated_by": user.id, "items.$.updated_at": datetime.now(timezone.utc)}}
+        )
+        await _live(sub, user)
+    return await deliverables_out(sub, month, await get_plan(sub.id, month), user)
+
+
+@router.post("/{month}/items/{item_id}/files", response_model=DeliverablesOut, status_code=status.HTTP_201_CREATED)
+async def add_final_files(
+    subfolder_id: PydanticObjectId, body: FinalFiles, item_id: str, month: str = Month, user: User = Depends(get_current_user)
+) -> DeliverablesOut:
+    """Upload the final files (or links): a new version, which the project's clients are told about."""
+    sub, plan, item = await _item(subfolder_id, month, item_id, user)
+    await check_assets(body.file_ids, user)
+    version = FinalVersion(id=uuid.uuid4().hex, file_ids=unique(body.file_ids), note=body.note.strip(), uploaded_by=user.id)
+    await DeliverablePlan.find({"_id": plan.id, "items.id": item_id}).update(
+        {"$push": {"items.$.versions": version.model_dump()}, "$set": {"items.$.updated_by": user.id, "items.$.updated_at": version.uploaded_at}}
+    )
+    await _live(sub, user)
+    again = " (new version)" if item.versions else ""
+    await tell_clients_about(
+        sub, month, item, user, type="deliverables_uploaded", title=f"Files ready: {item.title}", body=f"{user.name} uploaded files for {sub.name}{again}."
+    )
+    return await deliverables_out(sub, month, await get_plan(sub.id, month), user)
+
+
+@router.delete("/{month}/items/{item_id}/files/{version_id}", response_model=DeliverablesOut)
+async def delete_final_version(
+    subfolder_id: PydanticObjectId, item_id: str, version_id: str, month: str = Month, user: User = Depends(get_current_user)
+) -> DeliverablesOut:
+    """Take back an upload: heads and admins, or whoever uploaded it."""
+    sub, plan, item = await _item(subfolder_id, month, item_id, user)
+    version = next((v for v in item.versions if v.id == version_id), None)
+    if version is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Version not found")
+    if version.uploaded_by != user.id:
+        require(user, "deliverable.edit", sub)
+    await DeliverablePlan.find({"_id": plan.id, "items.id": item_id}).update({"$pull": {"items.$.versions": {"id": version_id}}})
+    await delete_files(list(version.file_ids))
     await _live(sub, user)
     return await deliverables_out(sub, month, await get_plan(sub.id, month), user)

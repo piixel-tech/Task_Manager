@@ -1,9 +1,11 @@
 from datetime import datetime, timedelta, timezone
 
 from beanie import PydanticObjectId
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.core import client_gate
+from app.core.readonly import INTERNAL_USER
 from app.core.security import decode_claims
 from app.core.timeutil import as_utc
 from app.models import Session, User
@@ -45,12 +47,18 @@ async def user_for_token(token: str | None, expected: str = "access") -> tuple[U
 
 
 async def get_current_user(
+    request: Request,
     creds: HTTPAuthorizationCredentials | None = Depends(bearer),
 ) -> User:
-    found = await user_for_token(creds.credentials if creds else None)
-    if found is None:
-        raise _unauthorized()
-    return found[0]
+    user = request.scope.get(INTERNAL_USER)  # an MCP read made inside this process, already signed in by its own token
+    if user is None:
+        found = await user_for_token(creds.credentials if creds else None)
+        if found is None:
+            raise _unauthorized()
+        user = found[0]
+    if user.role == "client":
+        client_gate.check(request)  # team routes are closed to clients
+    return user
 
 
 def require_role(*roles: str):

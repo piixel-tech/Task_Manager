@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { RichEditor, type RichEditorHandle } from '../../../components/editor/RichEditor';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { Modal } from '../../../components/ui/Modal';
@@ -7,26 +8,34 @@ import { useConfirm } from '../../../hooks/useConfirm';
 import { useFieldErrors } from '../../../hooks/useFieldErrors';
 import { FieldGroup } from '../../../components/ui/FieldError';
 import { assetApi, type Asset } from '../../../services/http/taskApi';
-import { requirementApi, type Requirement } from '../../../services/http/requirementApi';
+import { requirementApi, type Requirement, type RequirementPriority } from '../../../services/http/requirementApi';
 import { AssetPicker } from '../../tasks/components/AssetPicker';
+import { PRIORITIES } from './requirementBits';
+import { asHtml } from './requirementText';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   projectId: string;
   subfolders: { id: string; name: string }[];
+  /** May it have no subfolder ("General")? */
+  general?: boolean;
+  /** A new one starts tagged with this subfolder. */
+  defaultSubfolderId?: string;
   /** Present when editing. */
   requirement?: Requirement | null;
   onSaved: () => void;
 }
 
-/** Add a requirement, or edit your own. Edits keep the earlier version in the history. */
-export const RequirementFormModal: React.FC<Props> = ({ isOpen, onClose, projectId, subfolders, requirement, onSaved }) => {
+/** Add a requirement, or edit one. Edits keep the earlier version in the history. */
+export const RequirementFormModal: React.FC<Props> = ({ isOpen, onClose, projectId, subfolders, general = true, defaultSubfolderId, requirement, onSaved }) => {
   const confirm = useConfirm();
   const f = useFieldErrors<'title' | 'details'>();
   const [title, setTitle] = useState('');
   const [files, setFiles] = useState<Asset[]>([]);
   const [subfolderId, setSubfolderId] = useState('');
+  const [priority, setPriority] = useState<RequirementPriority>('normal');
+  const editor = useRef<RichEditorHandle>(null);
   const [error, setError] = useState<string | null>(null);
   const uploaded = useRef<Set<string>>(new Set()); // uploads made in this form: removable if it is cancelled
   const saved = useRef(false);
@@ -35,7 +44,8 @@ export const RequirementFormModal: React.FC<Props> = ({ isOpen, onClose, project
     if (!isOpen) return;
     setTitle(requirement?.title ?? '');
     setFiles(requirement?.attachments ?? []);
-    setSubfolderId(requirement?.subfolder?.id ?? '');
+    setSubfolderId(requirement ? (requirement.subfolder?.id ?? '') : (defaultSubfolderId ?? (general ? '' : (subfolders[0]?.id ?? ''))));
+    setPriority(requirement?.priority ?? 'normal');
     setError(null);
     f.reset();
     uploaded.current = new Set();
@@ -57,11 +67,19 @@ export const RequirementFormModal: React.FC<Props> = ({ isOpen, onClose, project
     e.preventDefault();
     const problems: Parameters<typeof f.fail>[0] = {};
     if (!title.trim()) problems.title = 'Enter a title for the requirement';
-    if (files.length === 0 && !requirement?.details.trim()) problems.details = 'Attach a file or link';
+    const written = !!editor.current && !editor.current.isEmpty();
+    if (files.length === 0 && !written) problems.details = 'Write a description or attach a file or link';
     if (Object.keys(problems).length > 0) return f.fail(problems);
     f.reset();
     setError(null);
-    const input = { title: title.trim(), details: requirement?.details ?? '', attachment_ids: files.map((f) => f.id), subfolder_id: subfolderId || null };
+    const input = {
+      title: title.trim(),
+      details: written ? editor.current!.html() : '',
+      details_html: true,
+      priority,
+      attachment_ids: files.map((f) => f.id),
+      subfolder_id: subfolderId || null
+    };
     const editing = !!requirement;
     const ok = await confirm({
       title: editing ? 'Save your changes?' : 'Add this requirement?',
@@ -100,6 +118,20 @@ export const RequirementFormModal: React.FC<Props> = ({ isOpen, onClose, project
           autoFocus
         />
         <FieldGroup name="details" error={f.errors.details} className="space-y-4">
+          <div>
+            <span className="mb-1.5 block text-[12.5px] font-bold text-[var(--tm-ink-soft)]">Description</span>
+            {isOpen && (
+              <RichEditor
+                key={requirement?.id ?? 'new'}
+                ref={editor}
+                initialHtml={requirement ? asHtml(requirement.details, requirement.details_html) : undefined}
+                placeholder="What is needed?"
+                label="Description"
+                maxHeightClass="max-h-64"
+                onChange={() => f.clear('details')}
+              />
+            )}
+          </div>
           <AssetPicker
             value={files}
             onChange={(next) => {
@@ -109,12 +141,20 @@ export const RequirementFormModal: React.FC<Props> = ({ isOpen, onClose, project
             onUploaded={(ids) => ids.forEach((id) => uploaded.current.add(id))}
           />
         </FieldGroup>
-        <Select
-          label="Subfolder (optional)"
-          value={subfolderId}
-          onChange={(e) => setSubfolderId(e.target.value)}
-          options={[{ value: '', label: 'Whole project' }, ...subfolders.map((s) => ({ value: s.id, label: s.name }))]}
-        />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Select
+            label="Subfolder"
+            value={subfolderId}
+            onChange={(e) => setSubfolderId(e.target.value)}
+            options={[...(general || (requirement && !requirement.subfolder) ? [{ value: '', label: 'General' }] : []), ...subfolders.map((s) => ({ value: s.id, label: s.name }))]}
+          />
+          <Select
+            label="Priority"
+            value={priority}
+            onChange={(e) => setPriority(e.target.value as RequirementPriority)}
+            options={PRIORITIES.map((p) => ({ value: p.value, label: p.label }))}
+          />
+        </div>
         <div className="flex justify-end gap-3 border-t border-[var(--tm-border)] pt-5">
           <Button type="button" variant="outline" onClick={close}>
             Cancel

@@ -7,7 +7,6 @@ import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { popoverVariants } from '../../components/ui/motion';
 import { useMotionPrefs } from '../../components/ui/useMotionPrefs';
-import { useAuthStore } from '../../store/authStore';
 import { toast } from '../../store/useToastStore';
 import { isJobCancelled, runJob } from '../../services/jobs';
 import { googleApi, type DriveFilter } from '../../services/http/googleApi';
@@ -38,12 +37,10 @@ type NewKind = 'document' | 'spreadsheet';
 /**
  * The one attach menu for the whole app (task assets, chat, checklist, mid-way changes, requirements, submissions):
  * Upload from device, Google Drive, Google Doc, Google Sheet, and Create new Doc / Sheet. Admins, employees and clients get
- * the same component; clients have no Google connection, so for them it is just the upload.
+ * the same menu (a client's Google connection is Drive only).
  */
 export const AttachMenu: React.FC<Props> = ({ onUpload, onAdded, variant = 'button', direction = 'down', disabled, busy, label = 'Attach', links, onPoll }) => {
   const { reduced } = useMotionPrefs();
-  const role = useAuthStore((s) => s.user?.role);
-  const google = role !== 'client';
   const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [browsing, setBrowsing] = useState<DriveFilter | null>(null);
@@ -150,16 +147,18 @@ export const AttachMenu: React.FC<Props> = ({ onUpload, onAdded, variant = 'butt
   };
 
   // Nothing but an upload to offer: skip the menu and open the file chooser directly.
-  const uploadOnly = !!onUpload && !showLinks && !google && !onPoll;
 
   const addLink = async (e: React.FormEvent) => {
     e.preventDefault();
+    // The menu is a portal, but React still passes its submit up to a form around the Attach button (New item, New task…),
+    // which would then try to save that whole thing.
+    e.stopPropagation();
     const raw = linkUrl.trim();
     if (!raw) return;
     const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
     setLinking(true);
     try {
-      const asset = await assetApi.addLink(linkTitle.trim() || url, url);
+      const asset = await assetApi.addLink(linkTitle.trim(), url);
       await onAdded([asset]);
       setLinkTitle('');
       setLinkUrl('');
@@ -179,10 +178,10 @@ export const AttachMenu: React.FC<Props> = ({ onUpload, onAdded, variant = 'butt
         size="sm"
         aria-label="Attach files, Drive files or create a Google Doc or Sheet"
         title="Attach"
-        aria-haspopup={uploadOnly ? undefined : 'menu'}
-        aria-expanded={uploadOnly ? undefined : open}
+        aria-haspopup="menu"
+        aria-expanded={open}
         disabled={disabled || busy}
-        onClick={() => (uploadOnly ? input.current?.click() : toggle())}
+        onClick={toggle}
       >
         <Plus className="h-5 w-5" />
       </Button>
@@ -191,13 +190,13 @@ export const AttachMenu: React.FC<Props> = ({ onUpload, onAdded, variant = 'butt
         type="button"
         variant="outline"
         size="sm"
-        aria-haspopup={uploadOnly ? undefined : 'menu'}
-        aria-expanded={uploadOnly ? undefined : open}
+        aria-haspopup="menu"
+        aria-expanded={open}
         disabled={disabled}
         isLoading={busy}
-        onClick={() => (uploadOnly ? input.current?.click() : toggle())}
+        onClick={toggle}
         leftIcon={<Paperclip className="h-4 w-4" />}
-        rightIcon={uploadOnly ? undefined : <ChevronDown className="h-4 w-4" />}
+        rightIcon={<ChevronDown className="h-4 w-4" />}
       >
         {label}
       </Button>
@@ -222,7 +221,7 @@ export const AttachMenu: React.FC<Props> = ({ onUpload, onAdded, variant = 'butt
 
       {createPortal(
       <AnimatePresence>
-        {open && !uploadOnly && (
+        {open && (
           <>
             <div className="fixed inset-0 z-[80]" onClick={close} aria-hidden />
             <motion.div
@@ -269,17 +268,13 @@ export const AttachMenu: React.FC<Props> = ({ onUpload, onAdded, variant = 'butt
                       <MenuRow label="Poll" onClick={choose(onPoll)} />
                     </>
                   )}
-                  {google && (
-                    <>
-                      <SectionLabel>From Google</SectionLabel>
-                      <MenuRow label="Google Drive file" onClick={choose(() => setBrowsing('any'))} />
-                      <MenuRow label="Google Doc" onClick={choose(() => setBrowsing('document'))} />
-                      <MenuRow label="Google Sheet" onClick={choose(() => setBrowsing('spreadsheet'))} />
-                      <SectionLabel>Create new</SectionLabel>
-                      <MenuRow plus label="New Google Doc" onClick={choose(() => { setTitle(''); setCreating('document'); })} />
-                      <MenuRow plus label="New Google Sheet" onClick={choose(() => { setTitle(''); setCreating('spreadsheet'); })} />
-                    </>
-                  )}
+                  <SectionLabel>From Google</SectionLabel>
+                  <MenuRow label="Google Drive file" onClick={choose(() => setBrowsing('any'))} />
+                  <MenuRow label="Google Doc" onClick={choose(() => setBrowsing('document'))} />
+                  <MenuRow label="Google Sheet" onClick={choose(() => setBrowsing('spreadsheet'))} />
+                  <SectionLabel>Create new</SectionLabel>
+                  <MenuRow plus label="New Google Doc" onClick={choose(() => { setTitle(''); setCreating('document'); })} />
+                  <MenuRow plus label="New Google Sheet" onClick={choose(() => { setTitle(''); setCreating('spreadsheet'); })} />
                 </>
               )}
             </motion.div>
@@ -289,9 +284,7 @@ export const AttachMenu: React.FC<Props> = ({ onUpload, onAdded, variant = 'butt
       document.body
       )}
 
-      {google && (
-        <DriveBrowserModal isOpen={browsing !== null} filter={browsing ?? 'any'} onClose={() => setBrowsing(null)} onAttached={onAdded} />
-      )}
+      <DriveBrowserModal isOpen={browsing !== null} filter={browsing ?? 'any'} onClose={() => setBrowsing(null)} onAttached={onAdded} />
 
       <Modal
         isOpen={creating !== null}
@@ -313,6 +306,7 @@ export const AttachMenu: React.FC<Props> = ({ onUpload, onAdded, variant = 'butt
         <form noValidate
           onSubmit={(e) => {
             e.preventDefault();
+            e.stopPropagation();
             void create();
           }}
         >

@@ -58,7 +58,12 @@ interface ChatState {
   /** Back to the newest messages. */
   showLatest: (id: string) => Promise<void>;
   markRead: (id: string) => Promise<void>;
+  /** A message that was sent (mine or someone else's). Delivered twice, it is still one message. */
   upsertMessage: (m: ChatMessage) => void;
+  /** A message that changed (edit, deletion, reaction, vote, answer): changed where it is, never added or counted as new. */
+  updateMessage: (m: ChatMessage) => void;
+  /** One reaction each, like WhatsApp: a new one replaces mine, the same one takes it back. Shown at once, put back if refused. */
+  toggleReaction: (m: ChatMessage, emoji: string) => Promise<void>;
   removeMessage: (groupId: string, messageId: string) => void;
   applyReceipts: (e: { group_id: string; user_id: string; kind: 'delivered' | 'seen'; message_ids: string[]; at: string }) => void;
   setTyping: (groupId: string, userId: string, name: string, avatar?: string | null) => void;
@@ -262,38 +267,72 @@ export const useChatStore = create<ChatState>((set, get) => ({
   upsertMessage: (m) => {
     const state = get();
     const thread = state.threads[m.group_id];
-    const existing = thread?.items.some((x) => x.id === m.id);
-
-    if (thread) {
-      // While reading an old stretch, newer messages are fetched when you scroll down, not spliced in here.
-      const items = existing ? thread.items.map((x) => (x.id === m.id ? m : x)) : thread.hasNewer ? thread.items : [...thread.items, m];
-      set((s) => ({ threads: { ...s.threads, [m.group_id]: { ...thread, items } } }));
-    }
-
     const group = state.groups.find((g) => g.id === m.group_id);
+    // Already known: on screen, or (in a chat that was never opened) the one the list shows.
+    if (thread?.items?.some((x) => x.id === m.id) || group?.last_message?.id === m.id) return get().updateMessage(m);
+
+    // While reading an old stretch, newer messages are fetched when you scroll down, not spliced in here.
+    if (thread?.items && !thread.hasNewer) set((s) => ({ threads: { ...s.threads, [m.group_id]: { ...thread, items: [...thread.items, m] } } }));
+
     if (!group) {
       void get().loadGroups(); // a group we haven't heard of yet
       return;
     }
-    if (existing) {
-      // An edit (reaction, deletion): only the preview can change, and only if this is the newest message.
-      const newest = thread && thread.items[thread.items.length - 1]?.id === m.id;
-      if (newest && (m.deleted || m.edited_at)) {
-        set((s) => ({ groups: s.groups.map((g) => (g.id === m.group_id && g.last_message ? { ...g, last_message: { ...g.last_message, preview: previewOf(m) } } : g)) }));
-      }
-      return;
-    }
-
     const mine = m.sender?.id === me();
     const watching = state.activeId === m.group_id && document.visibilityState === 'visible';
     const updated: ChatGroup = {
       ...group,
-      last_message: { preview: previewOf(m), sender: m.sender, at: m.created_at, mine },
+      last_message: { id: m.id, preview: previewOf(m), sender: m.sender, at: m.created_at, mine },
       // In Focus mode badges stay put; they are refreshed when Focus ends.
       unread_count: mine || watching || amFocused() ? group.unread_count : group.unread_count + 1
     };
     set((s) => ({ groups: [updated, ...s.groups.filter((g) => g.id !== m.group_id)].sort(byActivity) }));
     if (!mine && watching && !thread?.hasNewer) void get().markRead(m.group_id);
+  },
+
+  updateMessage: (m) =>
+    set((s) => {
+      const thread = s.threads[m.group_id];
+      const items = thread?.items?.map((x) => {
+        if (x.id === m.id) return m;
+        // A reply quoting it shows the new words too.
+        return x.reply?.id === m.id ? { ...x, reply: { ...x.reply, preview: previewOf(m), deleted: m.deleted } } : x;
+      });
+      const newest = items?.[items.length - 1]?.id === m.id && !thread?.hasNewer;
+      return {
+        threads: items ? { ...s.threads, [m.group_id]: { ...thread!, items } } : s.threads,
+        // Only the preview can change, and only for the newest message. A "reacted to" line is left alone.
+        groups: s.groups.map((g) => {
+          const last = g.last_message;
+          if (g.id !== m.group_id || !last || last.kind === 'reaction' || !(m.deleted || m.edited_at)) return g;
+          if (last.id ? last.id !== m.id : !newest) return g;
+          return { ...g, last_message: { ...last, preview: previewOf(m) } };
+        })
+      };
+    }),
+
+  toggleReaction: async (m, emoji) => {
+    const mineId = me();
+    if (!mineId) return;
+    /** The message with `target` as my only reaction (none when undefined). Other people's stay where they are. */
+    const withMine = (msg: ChatMessage, target?: string): ChatMessage => {
+      const reactions = msg.reactions.map((r) => ({ emoji: r.emoji, user_ids: r.user_ids.filter((id) => id !== mineId) }));
+      if (target) {
+        const row = reactions.find((r) => r.emoji === target);
+        if (row) row.user_ids.push(mineId);
+        else reactions.push({ emoji: target, user_ids: [mineId] });
+      }
+      return { ...msg, reactions: reactions.filter((r) => r.user_ids.length) };
+    };
+    const current = () => get().threads[m.group_id]?.items?.find((x) => x.id === m.id) ?? m;
+    const before = current().reactions.filter((r) => r.user_ids.includes(mineId)).map((r) => r.emoji);
+    get().updateMessage(withMine(current(), before.includes(emoji) ? undefined : emoji));
+    try {
+      get().updateMessage(await chatApi.react(m.id, emoji));
+    } catch (err) {
+      get().updateMessage(withMine(current(), before[0]));
+      toast.error(err instanceof Error ? err.message : 'Could not react');
+    }
   },
 
   removeMessage: (groupId, messageId) =>

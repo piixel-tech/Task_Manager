@@ -5,6 +5,8 @@ import type { Review } from '../../../services/http/reviewApi';
 import { formatDate } from '../../../utils/time';
 import { ago, FileTiles, RoundBadge } from './ReviewCard';
 import { RichBody } from './RichBody';
+import { WaitingBadges } from './ApprovalBadges';
+import { waitingText } from '../reviewData';
 
 const STEPS = ['Submitted', 'In review', 'Approved'];
 
@@ -57,6 +59,7 @@ export const SubmissionCard: React.FC<{
           </button>
         </h3>
         <RoundBadge round={r.round} />
+        <WaitingBadges waiting={r.decision === 'pending' ? r.waiting_for : undefined} />
       </header>
       <p className="mt-0.5 text-[12.5px] font-medium text-[var(--tm-ink-muted)]">
         {r.project_name} › {r.subfolder_name}
@@ -86,7 +89,7 @@ export const SubmissionCard: React.FC<{
               </>
             ) : (
               <>
-                With <strong className="text-[var(--tm-ink)]">{r.approver?.name ?? 'a head'}</strong> · submitted {ago(r.created_at)}
+                {r.approvers?.length ? waitingText(r) : <>With <strong className="text-[var(--tm-ink)]">{r.approver?.name ?? 'a head'}</strong></>} · submitted {ago(r.created_at)}
                 {r.edited_at && ` · edited ${ago(r.edited_at)}`}
               </>
             )}
@@ -114,7 +117,7 @@ export const SubmissionCard: React.FC<{
             Edit task
           </Button>
         )}
-        {r.decision === 'pending' && onEdit && (
+        {r.decision === 'pending' && onEdit && !r.approvers?.some((a) => a.status !== 'pending') && (
           <Button size="sm" onClick={onEdit}>
             Edit &amp; resubmit
           </Button>

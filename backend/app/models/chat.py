@@ -56,6 +56,7 @@ class ChatGroup(Document):
     admin_ids: list[PydanticObjectId] = Field(default_factory=list)  # empty on older groups: then the creator is the admin
     mentions_only_by: list[PydanticObjectId] = Field(default_factory=list)  # people who only want to hear about @mentions and approvals
     joined_at: dict[str, datetime] = Field(default_factory=dict)  # user id -> when they joined; unread counts start there
+    nicknames: dict[str, str] = Field(default_factory=dict)  # one-to-one: user id -> what they call the other person (only they see it)
     pins: list[Pin] = Field(default_factory=list)  # newest last
     pinned_by: list[PydanticObjectId] = Field(default_factory=list)  # people who pinned this chat to the top of their own list
     archived_by: list[PydanticObjectId] = Field(default_factory=list)  # people who archived it (it comes back when a new message arrives, unless they muted it)

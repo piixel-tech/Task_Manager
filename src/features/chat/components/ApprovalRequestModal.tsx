@@ -20,7 +20,7 @@ export const ApprovalRequestModal: React.FC<Props> = ({ group, onClose }) => {
   const [question, setQuestion] = useState('');
   const [files, setFiles] = useState<Asset[]>([]);
   const [approveLabel, setApproveLabel] = useState('Approve');
-  const [rejectLabel, setRejectLabel] = useState('Reject');
+  const [rejectLabel, setRejectLabel] = useState('Rework');
   const uploaded = useRef<Set<string>>(new Set());
   const sent = useRef(false);
 
@@ -29,7 +29,7 @@ export const ApprovalRequestModal: React.FC<Props> = ({ group, onClose }) => {
     setQuestion('');
     setFiles([]);
     setApproveLabel('Approve');
-    setRejectLabel('Reject');
+    setRejectLabel('Rework');
     uploaded.current = new Set();
     sent.current = false;
   }, [group?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -97,7 +97,7 @@ export const ApprovalRequestModal: React.FC<Props> = ({ group, onClose }) => {
         <AssetPicker value={files} onChange={changeFiles} onUploaded={(ids) => ids.forEach((id) => uploaded.current.add(id))} />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Input label="Approve button" value={approveLabel} maxLength={30} onChange={(e) => setApproveLabel(e.target.value)} />
-          <Input label="Reject button" value={rejectLabel} maxLength={30} onChange={(e) => setRejectLabel(e.target.value)} helperText="Rejecting asks the client for a reason." />
+          <Input label="Rework button" value={rejectLabel} maxLength={30} onChange={(e) => setRejectLabel(e.target.value)} helperText="Rework asks the client for a reason." />
         </div>
         <div className="flex justify-end gap-3 border-t border-[var(--tm-border)] pt-5">
           <Button type="button" variant="outline" onClick={close}>

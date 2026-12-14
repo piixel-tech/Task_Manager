@@ -13,7 +13,7 @@ import { useNow } from '../../../hooks/useNow';
 import { formatDate, getTodayDateString } from '../../../utils/time';
 import { DashboardCard, WidgetEmpty, WidgetSkeleton, timeOf } from './DashboardCard';
 import { useDailyStatusStore } from '../../../store/useDailyStatusStore';
-import { useHalfLabels } from '../../workspace/halfDay';
+import { halfTimes, hoursOr, useHalfLabels } from '../../workspace/halfDay';
 
 const PRIORITY_TONE: Record<ActiveTimer['task']['priority'], ChipTone> = { urgent: 'bad', high: 'warn', medium: 'info', low: 'neutral' };
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -55,7 +55,7 @@ const Row: React.FC<{ item: ActiveTimer; serverMs: number; fetchedAt: number; to
   const overdue = !!task.due_date && task.due_date < today;
   // Someone on a half day is only in for one half: say which, with its times (Settings > Workspace).
   const status = useDailyStatusStore((s) => s.overview.find((r) => r.user_id === user.id));
-  const { times } = useHalfLabels();
+  const { ws } = useHalfLabels();
   const half = status?.status === 'half_day' ? status.half : null;
   return (
     <li className="grid items-center gap-x-4 gap-y-2 rounded-[var(--tm-radius-md)] px-2 py-3 hover:bg-[var(--tm-bg-sunken)] md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.8fr)_auto_auto] xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.9fr)_minmax(0,1fr)_190px_64px_172px_84px]">
@@ -65,7 +65,7 @@ const Row: React.FC<{ item: ActiveTimer; serverMs: number; fetchedAt: number; to
           <span className="block truncate text-[13.5px] font-bold text-[var(--tm-ink)]">{user.name}</span>
           {half && (
             <span className="block truncate text-[11px] font-semibold text-[var(--tm-warning)]">
-              {half === 'first' ? 'First half' : 'Second half'} only · {times(half)}
+              {half === 'first' ? 'First half' : 'Second half'} only · {halfTimes(half, hoursOr(status, ws))}
             </span>
           )}
         </span>

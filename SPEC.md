@@ -72,6 +72,7 @@ In-house tool for ~15 people across two companies (Piixel, Unwork). Each user be
 
 ### 10c Tasks: rich text + Activity panel
 - Task description and comments use the same rich composer.
+- **Changed later:** the task page now shows only **Comments** (a full-width section). Mid-way changes and the activity log are no longer on the task page or its badge; mid-way changes remain at subfolder level. The two points below describe the original panel.
 - **Activity panel** on every task (right side, like ClickUp): 
   - **Mid-way changes** box: anyone with view access to the task can post a change request (rich text + files/URLs). Each shows author, time, reactions, replies, and a **Resolved** checkbox (assignee/head ticks it). Unresolved count shows as a badge on the task card.
   - **Comments** with @mentions, replies, reactions; a comment can be assigned to a person (shows "Assigned to X", Resolve).
@@ -405,9 +406,14 @@ The two halves are the workspace hours split in the middle (Settings > Workspace
 - **Stickers and GIFs are sent by their Giphy address** (`ChatMessage.gif`, an image message with no file): nothing is downloaded or uploaded, the message shows at once from the outbox, the picker and the message use Giphy's WebP renditions, images load lazily and the browser caches them. Only Giphy's own addresses are accepted.
 - **Ticks:** sent = one grey tick, delivered = two grey ticks, read = two bold blue ticks, on a card-coloured chip so they read on every palette and in dark mode; the tooltip says which.
 - **Chat list preview:** the newest reaction after the last message shows as "Rahul reacted 👍 to “…”" (`ChatGroup.last_reaction`); taking the reaction back removes it.
+- **Calendar hours (Settings, admins and employees):** sets of days, each with one or more time ranges (e.g. Mon-Wed 10-1 and 2-6, Thu-Fri 11-7). A day in no set is a day off. Gaps between ranges cannot be booked; half days still split between the first start and the last end.
+- **Assets Dump, Google:** "From Google" adds a Drive file, Doc or Sheet (picked or new) as a link; the file stays in Google and its sharing there decides who can open it.
+- **Calendar days:** the month shows each day's meetings under the status. Clicking a date opens it full screen as a scrolling timeline: all booked times, with title, people, note and Join only for those in the meeting (and admins); everyone else sees "Booked" and the time. A free time on the timeline can be booked from there.
+- **Reactions (like WhatsApp):** any emoji, one per person per message (a new one replaces the old). Six quick ones and "+" for the rest in the message menu, where mine can also be removed. Tapping the pill under a message lists who reacted; tapping your own row removes it.
 - **Typing:** the indicator shows the typers' avatars, bouncing dots and who (first names) in the chat header, the chat list and the quick-reply panel.
 - **Blocking (chat only; tasks and projects are never touched).** Block a person: you receive nothing from them (no live message, notification, list entry or unread count), and in a one-to-one chat neither of you can write. An admin cannot be blocked, and you cannot block yourself. Block a group: you leave it and nobody can add you back, or let you in with an invite, until you unblock it. Unblock both in Settings > Blocked. `PUT/DELETE /chat/blocks/users/{id}` and `/chat/blocks/groups/{id}`.
 - **Editing a message:** the sender, for 5 minutes (`EDIT_WINDOW` in the backend decides; the page only hides the button), marked "Edited", live for everyone.
+- **Unread numbers.** The Chats icon (rail, phone menu, floating button) counts **chats** with something unread, one each; each row in the chat list shows how many unread **messages** that chat has.
 - **Floating chat button** on every page except Chat, for every role: unread count, the latest chats, a quick reply and "Open full chat". On a phone it sits above the tab bar and the panel fills the width.
 
 ### Performance, one active tab, sign-in history (Batch E)
@@ -416,9 +422,14 @@ The two halves are the workspace hours split in the middle (Settings > Workspace
 - **One active tab per browser and person** (`BroadcastChannel`, `useActiveTabStore`). A tab that opens takes over; the tabs that were open show "Open in another tab" with **Use here**, and stop the live connection (so no notifications, sounds or popups), the one-second clocks and the tab title timer. Pressing Use here makes that tab the active one and the other waits.
 - **Security (Settings > Security, everyone's own).** Where I am signed in: browser and system logos, device kind, IP address and roughly where it is, when I signed in, last active, a "This device" tag; log out one device or all the others (`GET /auth/sessions`, `DELETE /auth/sessions/{id}`, `POST /auth/sessions/logout-others`). Every sign-in is recorded and kept (ending one only marks it ended); the last twenty ended ones are listed as recent sign-ins. Nobody sees another person's list here. Admins also get everyone's sign-ins below (Sign out / Everywhere, as before). The address is the real client's (Cloudflare / forwarded headers); its place is looked up with `GEOIP_URL` (empty = the address only; the lookup runs after the sign-in answers and never blocks it).
 
-### Assets Dump (Batch F)
+### Opening and downloading attachments
 
-A tab in every subfolder and in every project (the project's shows all the subfolders the viewer can open), separate from requirements and deliverables: raw files and links that may be needed later (old footage, shoot files, brand files, references), so laptops can be cleared.
+`GET /files/{id}/link` (same access rules as reading) gives a one-hour signed address, `/files/{id}/open`, that the browser loads by itself: pictures, PDFs, video and audio show as they arrive and downloads start at once. Only those types are ever shown in the page; everything else is saved. Like the Assets Dump address, it keeps working until it expires.
+
+### Assets Dump (Batch F)
+- **One place:** the Assets Dump tab is on the project only (not on subfolders). Each item still belongs to a subfolder, picked when adding. Tags can no longer be entered.
+
+A tab in every project (it shows all the subfolders the viewer can open), separate from requirements and deliverables: raw files and links that may be needed later (old footage, shoot files, brand files, references), so laptops can be cleared.
 
 - **What an item is** (`Asset`): name, type (video, image, audio, document, design, archive, link, other), tags, note, uploaded by, date, size, and the folder it came from when a whole folder was dropped. The database keeps these facts only.
 - **Where the bytes go.** To the uploader's Google Drive when it is connected, in folders made on the first upload: `Project / Subfolder / Assets Dump` (and the dropped folder's own sub-folders under it). When Drive is not connected they go to persistent storage (MongoDB, see Batch D), limited to `ASSET_STORAGE_MAX_MB` (200 MB) per file; the biggest file with Drive is `ASSET_MAX_MB` (5 GB). Links are kept as an address.
@@ -427,3 +438,31 @@ A tab in every subfolder and in every project (the project's shows all the subfo
 - **Who:** the subfolder's members and heads and admins upload and see (`asset.view`, `asset.add`); only the uploader, a head of the subfolder or an admin edits or deletes (`asset.delete`). Staff only.
 - **Delete** moves the item to the 30-day Trash (an admin restores it from Settings > Trash); when it is purged for good its stored file, and its Drive copy, are removed. Deleting a subfolder or project takes its assets with it into the same trash item.
 - **Screen:** grid or list, search (name, tag, note, folder), filters for type, tag and uploader, sorting, preview (image, video, audio, PDF), download, copy link, storage used and item count. It updates live when anyone adds, edits or deletes, and the team is told once per burst of uploads.
+Client portal: see CLIENT_SPEC.md
+
+### Client portal, phase C1 (access, invites, privacy, shell)
+- **Clients belong to no company of ours** (`client_company` is free text); both invite paths create them that way. Accounts made earlier are unchanged.
+- **Project invites:** Project > Clients tab (`client.manage`: admins and the heads of any subfolder). A link good for 7 days; only its hash is kept, so it is shown when made and on Resend. Not emailed yet. Admin > Clients lists every client and removes access.
+- **Access:** `Project.client_ids` is the live list; `project_clients` keeps status and history. Removing takes a client off the project and its linked chats at once, and an old chat link cannot undo it. `services/clients.py` is the only place that changes either.
+- **Privacy:** clients are refused (403) on every API route not listed in `core/client_gate.py`; what a listed route returns is filtered with `can_client_access` (core/permissions.py). A new client endpoint needs both.
+- **Hide from client:** `client_visible` on subfolders (admins and that subfolder's heads) and tasks (whoever may edit the task). `client_visible` is off for new subfolders and tasks ("Hide from client" starts on) until someone switches it; older records keep their setting.
+- **Shell:** rail order Overview, Approvals, Chats, Requirements, Deliverables, Work, Calendar, Subfolders, Settings (Book a meeting under More); project switcher when there is more than one project. Work, Calendar and Subfolders are empty until later phases.
+
+### Client portal, phase C2 (Overview, Subfolders, Work; read-only)
+- Endpoints (clients only, all filtered with `can_client_access`; another project or a hidden item is a 404): `GET /portal/projects/{id}/overview?subfolder_id=`, `/subfolders`, `/tasks`, `GET /portal/subfolders/{id}`, `GET /portal/tasks/{id}`. Their shapes (`schemas/client_work.py`) are separate from the team's and carry no timer, checklist, priority, review or comment fields; people are name and photo.
+- States: `todo` = Pending, `approved` = Completed, everything else = In progress. No "Overdue" for clients.
+- A task's deliverables are the files of its finally approved submission(s); those are the only task files a client can open. Earlier rounds, briefs and feedback files stay closed.
+- Until later phases: "Waiting for your approval" counts chat approvals (chats linked to this project, or to none); task approval history and the "Waiting for you" badge come with C3; requirement counts are read from linked tasks (statuses are C4); Calendar is C5.
+- Recent activity is built from tasks added/completed, requirements added and deliverables reaching their last stage; team logs and comments are never read into it.
+
+## AI apps (MCP), read only
+
+See MCP_SPEC.md. Built: the server (sections 1 and 2), the read-only tools (4), personal access tokens (3B) and the settings screens. Not built yet: OAuth sign-in (3A), so claude.ai and ChatGPT cannot connect.
+
+- `/mcp` (outside `/api/v1`), Streamable HTTP, stateless, `Authorization: Bearer tm_pat_...`. A token works only there. Code: `backend/app/mcp_server/`.
+- Each tool calls the app's own GET endpoints inside the server as that person, so permissions, the client gate and serializers are the app's own, and keeps only listed fields. Never signed file links.
+- MCP never changes app data: while a tool reads, nothing is filled in (Absent days, monthly report snapshots, the first workspace record). Only the access log and a token's "last used" are written.
+- "My time log" and "tracked today" show only sessions on tasks the person can still open.
+- Off until an admin turns it on (Settings > Workspace settings), with a switch per role. 60 tool calls a minute per person. The access log is kept 90 days; only admins see it.
+- Tokens: hashed, shown once, 30 / 90 days or no expiry, at most 20. All are revoked by a password change or reset, a temporary password, "sign out everywhere" (own or by an admin) and deactivating or deleting the account.
+- Settings > AI & MCP (all roles): server address, setup steps, tokens.

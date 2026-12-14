@@ -6,6 +6,7 @@ import { useIsPhone } from '../../hooks/useBreakpoint';
 import { AuthImage } from '../ui/AuthImage';
 import { CountBadge } from '../ui/CountBadge';
 import { WithNavItems, type NavItem } from './navItems';
+import { ProjectSwitcher, useHasProjectSwitcher } from './ProjectSwitcher';
 import { useScrollLock } from '../../hooks/useScrollLock';
 
 /** The rail's short names, so a label fits under its icon. */
@@ -19,8 +20,17 @@ const SHORT: Record<string, string> = {
   'Team Members': 'Team',
   'Book a meeting': 'Meetings',
   Deliverables: 'Deliver',
-  Requirements: 'Reqs'
+  Requirements: 'Reqs',
+  Subfolders: 'Folders'
 };
+
+/** The same round switcher as the desktop rail, above the places. */
+const PhoneSwitcher: React.FC = () =>
+  useHasProjectSwitcher() ? (
+    <div className="mb-2 shrink-0">
+      <ProjectSwitcher variant="rail" />
+    </div>
+  ) : null;
 
 /**
  * Phones only (under 768px): the menu button opens a slim dark pill on the left edge, with every place in one column (icon over a small
@@ -112,6 +122,7 @@ export const PhoneDrawer: React.FC = () => {
             </div>
           )}
         </div>
+        <PhoneSwitcher />
         <nav aria-label="Menu" className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto overscroll-contain scrollbar-none">
           <WithNavItems>
             {({ main, more }) => (

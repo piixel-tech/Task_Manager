@@ -49,7 +49,7 @@ export const CardHeader: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({
   ...props
 }) => (
   <div
-    className={`px-5 pt-5 pb-3 flex items-start justify-between gap-3 ${className}`}
+    className={`px-5 pt-5 pb-3 flex items-start justify-between gap-x-3 gap-y-1 max-md:flex-wrap ${className}`}
     {...props}
   >
     {children}

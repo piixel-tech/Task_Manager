@@ -80,6 +80,7 @@ _BY_PREFIX: list[tuple[str, str]] = [
     ("approval_", "chat"),
     ("office_", "office"),
     ("booking_", "bookings"),
+    ("meeting_", "bookings"),
     ("task_", "tasks"),
     ("change_request", "tasks"),
     ("client_change", "tasks"),

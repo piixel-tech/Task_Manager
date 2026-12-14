@@ -7,6 +7,8 @@ import { useFieldErrors } from '../../../hooks/useFieldErrors';
 import { FieldGroup } from '../../../components/ui/FieldError';
 import { projectApi, type Subfolder, type UserBrief } from '../../../services/http/projectApi';
 import { PeoplePicker } from './PeoplePicker';
+import { clientsApi } from '../../../services/http/clientsApi';
+import { HideFromClientRow } from '../../clients/HideFromClientRow';
 
 interface Props {
   isOpen: boolean;
@@ -26,6 +28,7 @@ export const SubfolderFormModal: React.FC<Props> = ({ isOpen, onClose, projectId
   const [name, setName] = useState('');
   const [heads, setHeads] = useState<string[]>([]);
   const [members, setMembers] = useState<string[]>([]);
+  const [hidden, setHidden] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -33,6 +36,7 @@ export const SubfolderFormModal: React.FC<Props> = ({ isOpen, onClose, projectId
     setError(null);
     f.reset();
     setName(subfolder?.name ?? '');
+    setHidden(subfolder ? subfolder.client_visible === false : true); // a new one starts hidden
     setHeads(subfolder?.heads.map((h) => h.id) ?? []);
     // Heads are listed separately, so keep only the other members here.
     const headIds = new Set(subfolder?.heads.map((h) => h.id));
@@ -61,12 +65,16 @@ export const SubfolderFormModal: React.FC<Props> = ({ isOpen, onClose, projectId
     let saved: Subfolder | undefined;
     const ok = await confirm({
       title: subfolder ? `Save changes to ${subfolder.name}?` : `Create subfolder “${input.name}”?`,
-      message: 'Everyone added, appointed or removed will be notified.',
+      message:
+        subfolder && hidden !== (subfolder.client_visible === false)
+          ? `Everyone added, appointed or removed will be notified. Clients will ${hidden ? 'no longer see' : 'be able to see'} this subfolder.`
+          : 'Everyone added, appointed or removed will be notified.',
       confirmLabel: subfolder ? 'Save' : 'Create',
       action: async () => {
+        if (subfolder && hidden !== (subfolder.client_visible === false)) await clientsApi.setSubfolderVisible(subfolder.id, !hidden);
         saved = subfolder
           ? await projectApi.updateSubfolder(subfolder.id, input)
-          : await projectApi.createSubfolder(projectId, input);
+          : await projectApi.createSubfolder(projectId, { ...input, client_visible: !hidden });
       },
       successTitle: subfolder ? 'Subfolder updated' : 'Subfolder created'
     });
@@ -116,6 +124,9 @@ export const SubfolderFormModal: React.FC<Props> = ({ isOpen, onClose, projectId
           />
         </FieldGroup>
         <PeoplePicker label="Members" people={people} value={members} onChange={setMembers} lockedIds={heads} />
+        {(!subfolder || subfolder.can_set_client_visibility) && (
+          <HideFromClientRow hidden={hidden} onChange={setHidden} text="The project’s clients see nothing of this subfolder." />
+        )}
         <div className="flex justify-end gap-3 border-t border-[var(--tm-border)] pt-5">
           <Button variant="outline" type="button" onClick={onClose}>
             Cancel

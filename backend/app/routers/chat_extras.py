@@ -29,16 +29,16 @@ from app.services import richtext
 from app.services.chat import (
     check_attachment,
     compose,
-    everyone,
-    groups_of,
     member_group,
+    audience,
+    my_groups,
     message_outs,
     plain_of,
     publish,
 )
 from app.services.checklist import delete_files
 from app.services.link_preview import fetch_title
-from app.services.projects import brief, load_users
+from app.services.projects import brief, load_users, public_brief
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -67,7 +67,7 @@ async def search(
 ) -> SearchPage:
     """Messages in the groups you are in. Everything given must match; with nothing given you get the newest messages."""
     require(user, "chat.list")
-    groups = {g.id: g for g in await ChatGroup.find(groups_of(user)).to_list()}
+    groups = {g.id: g for g in await my_groups(user)}
     if group_id:
         await member_group(group_id, user)  # 403 / 404 rather than an empty list for someone else's group
         groups = {group_id: groups[group_id]}
@@ -184,7 +184,7 @@ async def links(
             url=link.url,
             title=link.title,
             message_id=m.id,
-            sender=brief(people[m.sender_id]) if m.sender_id in people else None,
+            sender=(public_brief if group.client_ids else brief)(people[m.sender_id]) if m.sender_id in people else None,
             created_at=as_utc(m.created_at),
         )
         for m in rows
@@ -206,7 +206,7 @@ async def _pin_target(message_id: PydanticObjectId, user: User) -> tuple[ChatMes
 
 
 async def _group_changed(group: ChatGroup) -> None:
-    await publish(everyone(group), "chat:group", {"group_id": str(group.id)})
+    await publish(await audience(group), "chat:group", {"group_id": str(group.id)})
 
 
 @router.get("/groups/{group_id}/pins", response_model=list[PinOut])
@@ -220,7 +220,7 @@ async def pins(group_id: PydanticObjectId, user: User = Depends(get_current_user
     outs = {o.id: o for o in await message_outs(rows, {group.id: group})}
     people = await load_users(p.pinned_by for p in group.pins)
     return [
-        PinOut(message=outs[p.message_id], pinned_by=brief(people[p.pinned_by]) if p.pinned_by in people else None, pinned_at=as_utc(p.pinned_at))
+        PinOut(message=outs[p.message_id], pinned_by=(public_brief if group.client_ids else brief)(people[p.pinned_by]) if p.pinned_by in people else None, pinned_at=as_utc(p.pinned_at))
         for p in reversed(group.pins)
         if p.message_id in outs
     ]
@@ -290,7 +290,7 @@ async def _mine(scheduled_id: PydanticObjectId, user: User) -> ScheduledMessage:
     row = await ScheduledMessage.get(scheduled_id)
     if row is None or row.author_id != user.id or row.status != "scheduled":
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Scheduled message not found")
-    await member_group(row.group_id, user)
+    require(user, "chat.schedule", await member_group(row.group_id, user))
     return row
 
 
@@ -298,6 +298,7 @@ async def _mine(scheduled_id: PydanticObjectId, user: User) -> ScheduledMessage:
 async def list_scheduled(group_id: PydanticObjectId, user: User = Depends(get_current_user)) -> list[ScheduledOut]:
     """Your own messages in this group that are still waiting, soonest first."""
     group = await member_group(group_id, user)
+    require(user, "chat.schedule", group)
     rows = await ScheduledMessage.find({"group_id": group.id, "author_id": user.id, "status": "scheduled"}).sort("+send_at").to_list()
     return await _scheduled_outs(rows)
 
@@ -305,6 +306,7 @@ async def list_scheduled(group_id: PydanticObjectId, user: User = Depends(get_cu
 @router.post("/groups/{group_id}/scheduled", response_model=ScheduledOut, status_code=status.HTTP_201_CREATED)
 async def schedule(group_id: PydanticObjectId, body: ScheduledCreate, user: User = Depends(get_current_user)) -> ScheduledOut:
     group = await member_group(group_id, user)
+    require(user, "chat.schedule", group)
     when = await _check_when(body.send_at)
     html = await _check_content(body.body, body.file_ids, user)
     row = await ScheduledMessage(group_id=group.id, author_id=user.id, body=html, file_ids=body.file_ids, send_at=when).insert()

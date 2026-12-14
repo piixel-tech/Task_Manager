@@ -76,6 +76,7 @@ const AppCard: React.FC<{ app: ConnectedApp; confirm: ReturnType<typeof useConfi
   onChange
 }) => {
   const conn = app.connection;
+  const isClient = useAuthStore((s) => s.user?.role) === 'client'; // Drive only: no calendar, Meet or syncing
   const [selected, setSelected] = useState<string[]>([]);
   const [writeTo, setWriteTo] = useState('');
   const [syncing, setSyncing] = useState(false);
@@ -94,8 +95,7 @@ const AppCard: React.FC<{ app: ConnectedApp; confirm: ReturnType<typeof useConfi
     let url = '';
     const ok = await confirm({
       title: `${conn ? 'Reconnect' : 'Connect'} to ${app.name}?`,
-      message:
-        'You will go to Google to approve access to Calendar, Meet, Drive, Docs and Sheets in one step, then come straight back here. Please tick every box so everything works.',
+      message: `You will go to Google to approve access to ${isClient ? 'Drive, Docs and Sheets' : 'Calendar, Meet, Drive, Docs and Sheets in one step'}, then come straight back here. Please tick every box so everything works.`,
       confirmLabel: 'Continue to Google',
       action: async () => {
         url = await integrationApi.connect(app.key);
@@ -133,8 +133,9 @@ const AppCard: React.FC<{ app: ConnectedApp; confirm: ReturnType<typeof useConfi
   const disconnect = () =>
     confirm({
       title: `Disconnect ${app.name}?`,
-      message:
-        'Task Manager stops syncing and Google access is revoked. Google events disappear from your Task Manager calendar. Events Task Manager already added to Google stay there.',
+      message: isClient
+        ? 'Google access is revoked. Files you already attached stay as links.'
+        : 'Task Manager stops syncing and Google access is revoked. Google events disappear from your Task Manager calendar. Events Task Manager already added to Google stay there.',
       confirmLabel: 'Disconnect',
       danger: true,
       action: async () => {
@@ -179,9 +180,15 @@ const AppCard: React.FC<{ app: ConnectedApp; confirm: ReturnType<typeof useConfi
               </p>
             )}
             <ul className="list-disc space-y-1 pl-5 text-[13px] text-[var(--tm-ink-soft)]">
-              <li>Your Google events show on your Task Manager calendar. Teammates only see “Busy”.</li>
-              <li>Your bookings and task due dates are added to your Google Calendar, each booking with a Google Meet link and invites for guests.</li>
-              <li>Attach files from your Drive, and create Google Docs and Sheets from tasks and subfolders.</li>
+              {isClient ? (
+                <li>Attach files from your Drive, and create Google Docs and Sheets to share with the team.</li>
+              ) : (
+                <>
+                  <li>Your Google events show on your Task Manager calendar. Teammates only see “Busy”.</li>
+                  <li>Your bookings and task due dates are added to your Google Calendar, each booking with a Google Meet link and invites for guests.</li>
+                  <li>Attach files from your Drive, and create Google Docs and Sheets from tasks and subfolders.</li>
+                </>
+              )}
               <li>Disconnect any time. Only you can see your Google data.</li>
             </ul>
             {!app.configured && (
@@ -203,12 +210,14 @@ const AppCard: React.FC<{ app: ConnectedApp; confirm: ReturnType<typeof useConfi
                 <dt className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--tm-ink-muted)]">Account</dt>
                 <dd className="mt-0.5 font-semibold text-[var(--tm-ink)]">{conn.account || 'Google account'}</dd>
               </div>
-              <div>
-                <dt className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--tm-ink-muted)]">Last sync</dt>
-                <dd className="mt-0.5 font-semibold text-[var(--tm-ink)]">
-                  {conn.last_sync_at ? `${formatDistanceToNow(parseISO(conn.last_sync_at))} ago` : 'Not yet'}
-                </dd>
-              </div>
+              {!isClient && (
+                <div>
+                  <dt className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--tm-ink-muted)]">Last sync</dt>
+                  <dd className="mt-0.5 font-semibold text-[var(--tm-ink)]">
+                    {conn.last_sync_at ? `${formatDistanceToNow(parseISO(conn.last_sync_at))} ago` : 'Not yet'}
+                  </dd>
+                </div>
+              )}
             </dl>
 
             {conn.last_error && (
@@ -234,7 +243,7 @@ const AppCard: React.FC<{ app: ConnectedApp; confirm: ReturnType<typeof useConfi
               </div>
             )}
 
-            {conn.status === 'connected' && (
+            {conn.status === 'connected' && !isClient && (
               <section className="space-y-3">
                 <h4 className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-[var(--tm-ink-muted)]">Calendars to sync</h4>
                 <ul className="space-y-1.5">
@@ -275,7 +284,7 @@ const AppCard: React.FC<{ app: ConnectedApp; confirm: ReturnType<typeof useConfi
 
             <div className="flex flex-wrap gap-2 border-t border-[var(--tm-border)] pt-4">
               {conn.status === 'connected' ? (
-                <Button variant="outline" onClick={syncNow} disabled={syncing}>
+                !isClient && <Button variant="outline" onClick={syncNow} disabled={syncing}>
                   <RefreshCw className={`mr-2 h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
                   {syncing ? 'Syncing…' : 'Sync now'}
                 </Button>

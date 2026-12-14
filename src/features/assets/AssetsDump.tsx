@@ -3,6 +3,8 @@ import { format, parseISO } from 'date-fns';
 import { Archive, Copy, Download, File as FileIcon, FileText, Film, FolderUp, Image as ImageIcon, LayoutGrid, Link2, List, Music, Palette, Pencil, Search, Trash2, Upload, X } from 'lucide-react';
 import { Avatar } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
+import { DocumentPreview } from '../../components/ui/FilePreviewHost';
+import { kindOfFile } from '../../components/ui/filePreviewKinds';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Input, Textarea } from '../../components/ui/Input';
@@ -13,7 +15,12 @@ import { useConfirm } from '../../hooks/useConfirm';
 import { useAuthStore } from '../../store/authStore';
 import { toast } from '../../store/useToastStore';
 import { socket } from '../../services/socket';
-import { isJobCancelled } from '../../services/jobs';
+import { isJobCancelled, JobCancelled } from '../../services/jobs';
+import { assetApi as attachmentApi, type Asset as Attachment } from '../../services/http/taskApi';
+import type { DriveKind } from '../../services/http/googleApi';
+import { AttachMenu } from '../google/AttachMenu';
+import { DriveKindIcon } from '../google/DriveKindIcon';
+import { KIND_LABEL } from '../google/googleUtils';
 import { assetApi, assetUrl, collectDropped, type AssetGroup, type AssetsPage, type DumpAsset, type DumpFile } from '../../services/http/assetApi';
 
 const PAGE = 60;
@@ -45,12 +52,34 @@ export const bytesText = (n: number): string => {
   return `${v >= 100 || u === 0 ? Math.round(v) : v.toFixed(1)} ${units[u]}`;
 };
 
-const splitTags = (text: string) => text.split(',').map((t) => t.trim()).filter(Boolean);
+/** What a link to something in Google is, read from its address; null for any other link. */
+export const googleKind = (url: string | null): DriveKind | null => {
+  if (!url) return null;
+  if (/^https:\/\/docs\.google\.com\/document\//.test(url)) return 'document';
+  if (/^https:\/\/docs\.google\.com\/spreadsheets\//.test(url)) return 'spreadsheet';
+  if (/^https:\/\/docs\.google\.com\/presentation\//.test(url)) return 'presentation';
+  if (/^https:\/\/drive\.google\.com\/drive\/(u\/\d+\/)?folders\//.test(url)) return 'folder';
+  return /^https:\/\/(drive|docs)\.google\.com\//.test(url) ? 'other' : null;
+};
+
+/** "Google Doc", "Google Sheet"…, else "Link". */
+const linkLabel = (a: DumpAsset) => {
+  const kind = googleKind(a.url);
+  return kind ? KIND_LABEL[kind] : 'Link';
+};
 
 const Thumb: React.FC<{ a: DumpAsset; large?: boolean }> = ({ a, large }) => {
   const Icon = ICON[a.group] ?? FileIcon;
   if (a.group === 'image' && a.file_url) {
     return <img src={assetUrl(a.file_url)} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />;
+  }
+  const google = a.source === 'link' ? googleKind(a.url) : null;
+  if (google) {
+    return (
+      <span className="grid h-full w-full place-items-center bg-[var(--tm-primary-softer)]">
+        <DriveKindIcon kind={google} className={`${large ? 'h-10 w-10' : 'h-5 w-5'} text-[var(--tm-primary-dark)]`} />
+      </span>
+    );
   }
   return (
     <span className="grid h-full w-full place-items-center bg-[var(--tm-card-muted)] text-[var(--tm-ink-soft)]">
@@ -64,18 +93,18 @@ const PreviewModal: React.FC<{ asset: DumpAsset | null; onClose: () => void; onC
   const confirm = useConfirm();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState('');
-  const [tags, setTags] = useState('');
   const [note, setNote] = useState('');
   useEffect(() => {
     setEditing(false);
     if (asset) {
       setName(asset.name);
-      setTags(asset.tags.join(', '));
       setNote(asset.note);
     }
   }, [asset]);
   if (!asset) return null;
   const src = assetUrl(asset.file_url);
+  const kind = kindOfFile(asset);
+  const drawn = asset.file_url && (kind === 'docx' || kind === 'xlsx' || kind === 'csv' || kind === 'text') ? kind : null;
 
   const copy = async () => {
     try {
@@ -88,9 +117,9 @@ const PreviewModal: React.FC<{ asset: DumpAsset | null; onClose: () => void; onC
   const save = async () => {
     const ok = await confirm({
       title: `Save changes to “${asset.name}”?`,
-      message: 'The name, tags and note change for everyone who can open this subfolder.',
+      message: 'The name and note change for everyone who can open it.',
       confirmLabel: 'Save',
-      action: async () => void (await assetApi.edit(asset.id, { name: name.trim(), tags: splitTags(tags), note })),
+      action: async () => void (await assetApi.edit(asset.id, { name: name.trim(), note })),
       successTitle: 'Saved'
     });
     if (ok) {
@@ -125,6 +154,8 @@ const PreviewModal: React.FC<{ asset: DumpAsset | null; onClose: () => void; onC
             <audio src={src} controls className="w-full p-6" />
           ) : asset.mime === 'application/pdf' && asset.file_url ? (
             <iframe src={src} title={asset.name} className="h-[60vh] w-full" />
+          ) : drawn ? (
+            <DocumentPreview url={asset.file_url!} name={asset.name} kind={drawn} />
           ) : (
             <div className="p-10 text-center text-[13px] text-[var(--tm-ink-muted)]">
               <div className="mx-auto mb-3 h-14 w-14">
@@ -146,20 +177,19 @@ const PreviewModal: React.FC<{ asset: DumpAsset | null; onClose: () => void; onC
           <div>
             <dt className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--tm-ink-muted)]">Details</dt>
             <dd className="mt-0.5 font-semibold text-[var(--tm-ink)]">
-              {asset.source === 'link' ? 'Link' : `${bytesText(asset.size)} · ${asset.mime || 'file'}`} · {asset.subfolder_name}
+              {asset.source === 'link' ? linkLabel(asset) : `${bytesText(asset.size)} · ${asset.mime || 'file'}`} · {asset.subfolder_name}
               {asset.folder && ` · ${asset.folder}`}
             </dd>
           </div>
           <div>
             <dt className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--tm-ink-muted)]">Kept in</dt>
-            <dd className="mt-0.5 font-semibold text-[var(--tm-ink)]">{asset.source === 'drive' ? "Uploader's Google Drive" : asset.source === 'storage' ? 'Company storage' : asset.url}</dd>
+            <dd className="mt-0.5 break-all font-semibold text-[var(--tm-ink)]">{asset.source === 'drive' ? "Uploader's Google Drive" : asset.source === 'storage' ? 'Company storage' : asset.url}</dd>
           </div>
         </dl>
 
         {editing ? (
           <div className="space-y-3">
-            <Input label="Name" value={name} onChange={(e) => setName(e.target.value)} maxLength={200} />
-            <Input label="Tags (separate with commas)" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="raw footage, brand, reference" />
+            <Input label={asset.source === 'link' ? 'Title (optional)' : 'Name'} value={name} onChange={(e) => setName(e.target.value)} maxLength={200} />
             <Textarea label="Note" rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} />
           </div>
         ) : (
@@ -200,7 +230,7 @@ const PreviewModal: React.FC<{ asset: DumpAsset | null; onClose: () => void; onC
                 <Button variant="ghost" size="sm" onClick={() => setEditing(false)}>
                   Cancel
                 </Button>
-                <Button size="sm" onClick={() => void save()} disabled={!name.trim()}>
+                <Button size="sm" onClick={() => void save()} disabled={asset.source !== 'link' && !name.trim()}>
                   Save
                 </Button>
               </>
@@ -244,7 +274,7 @@ export const AssetsDump: React.FC<{ projectId: string; subfolderId?: string; sub
   const [target, setTarget] = useState(subfolderId ?? subfolders[0]?.id ?? '');
   const [open, setOpen] = useState<DumpAsset | null>(null);
   const [linking, setLinking] = useState(false);
-  const [link, setLink] = useState({ url: '', name: '', tags: '', note: '' });
+  const [link, setLink] = useState({ url: '', name: '', note: '' });
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const wanted = useRef(new URLSearchParams(window.location.search).get('asset'));
@@ -299,7 +329,7 @@ export const AssetsDump: React.FC<{ projectId: string; subfolderId?: string; sub
     }
   }, [items]);
 
-  const linkTo = (a: DumpAsset) => `${window.location.origin}${base}/projects/${a.project_id}/subfolders/${a.subfolder_id}?tab=assets&asset=${a.id}`;
+  const linkTo = (a: DumpAsset) => `${window.location.origin}${base}/projects/${a.project_id}?tab=assets&asset=${a.id}`;
   const targetName = subfolders.find((s) => s.id === target)?.name ?? 'this subfolder';
 
   const begin = async (files: DumpFile[]) => {
@@ -333,17 +363,35 @@ export const AssetsDump: React.FC<{ projectId: string; subfolderId?: string; sub
     void begin(files);
   };
 
+  /** Files picked or created in Google (see AttachMenu) join the dump as links: they stay in Google, nothing is copied. */
+  const addGoogle = async (files: Attachment[]) => {
+    const forget = () => files.forEach((f) => void attachmentApi.remove(f.id).catch(() => undefined)); // the picker's own records
+    const ok =
+      !!target &&
+      (await confirm({
+        title: files.length === 1 ? `Add “${files[0].name}” to the Assets Dump?` : `Add ${files.length} Google files to the Assets Dump?`,
+        message: `The team can find ${files.length === 1 ? 'it' : 'them'} in “${targetName}”. Who can open a file is still set by its sharing in Google Drive.`,
+        confirmLabel: 'Add',
+        action: async () => {
+          for (const f of files) await assetApi.addLink({ subfolder_id: target, url: f.url, name: f.name.slice(0, 200) });
+        }
+      }));
+    forget();
+    if (!ok) throw new JobCancelled(); // keeps the picker from saying it was added
+    void load(0);
+  };
+
   const addLink = async () => {
     const ok = await confirm({
       title: 'Add this link to the Assets Dump?',
       message: `The team can open it from “${targetName}”.`,
       confirmLabel: 'Add link',
-      action: async () => void (await assetApi.addLink({ subfolder_id: target, url: link.url.trim(), name: link.name.trim(), tags: splitTags(link.tags), note: link.note })),
+      action: async () => void (await assetApi.addLink({ subfolder_id: target, url: link.url.trim(), name: link.name.trim(), note: link.note })),
       successTitle: 'Link added'
     });
     if (ok) {
       setLinking(false);
-      setLink({ url: '', name: '', tags: '', note: '' });
+      setLink({ url: '', name: '', note: '' });
       void load(0);
     }
   };
@@ -389,6 +437,7 @@ export const AssetsDump: React.FC<{ projectId: string; subfolderId?: string; sub
                 <Button size="sm" variant="outline" onClick={() => setLinking(true)} leftIcon={<Link2 className="h-4 w-4" />}>
                   Add link
                 </Button>
+                <AttachMenu label="From Google" onAdded={addGoogle} />
               </div>
               <input ref={fileInput} type="file" multiple hidden onChange={(e) => (void begin(Array.from(e.target.files ?? []).map((file) => ({ file, folder: '' }))), (e.target.value = ''))} />
               <input
@@ -404,10 +453,11 @@ export const AssetsDump: React.FC<{ projectId: string; subfolderId?: string; sub
             </div>
           )}
 
-          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_repeat(4,150px)_auto]">
-            <Input aria-label="Search the Assets Dump" placeholder="Search name, tag or note" value={typed} onChange={(e) => setTyped(e.target.value)} leftIcon={<Search className="h-4 w-4" />} />
+          <div className={`grid gap-2 ${page?.tags.length ? 'sm:grid-cols-[minmax(0,1fr)_repeat(4,150px)_auto]' : 'sm:grid-cols-[minmax(0,1fr)_repeat(3,150px)_auto]'}`}>
+            <Input aria-label="Search the Assets Dump" placeholder="Search name or note" value={typed} onChange={(e) => setTyped(e.target.value)} leftIcon={<Search className="h-4 w-4" />} />
             <Select aria-label="Filter by type" value={type} onChange={(e) => setType(e.target.value)} options={GROUPS} />
-            <Select aria-label="Filter by tag" value={tag} onChange={(e) => setTag(e.target.value)} options={[{ value: '', label: 'Any tag' }, ...(page?.tags ?? []).map((t) => ({ value: t, label: t }))]} />
+            {/* Only older items have tags (they can no longer be added). */}
+            {!!page?.tags.length && <Select aria-label="Filter by tag" value={tag} onChange={(e) => setTag(e.target.value)} options={[{ value: '', label: 'Any tag' }, ...page.tags.map((t) => ({ value: t, label: t }))]} />}
             <Select aria-label="Filter by uploader" value={uploader} onChange={(e) => setUploader(e.target.value)} options={[{ value: '', label: 'Anyone' }, ...(page?.uploaders ?? []).map((u) => ({ value: u.id, label: u.name }))]} />
             <Select
               aria-label="Sort"
@@ -460,7 +510,7 @@ export const AssetsDump: React.FC<{ projectId: string; subfolderId?: string; sub
                         {a.name}
                       </span>
                       <span className="flex items-center justify-between gap-2 text-[11.5px] text-[var(--tm-ink-muted)]">
-                        <span>{a.source === 'link' ? 'Link' : bytesText(a.size)}</span>
+                        <span>{a.source === 'link' ? linkLabel(a) : bytesText(a.size)}</span>
                         <span>{format(parseISO(a.created_at), 'd MMM yyyy')}</span>
                       </span>
                       {a.tags.length > 0 && (
@@ -479,7 +529,7 @@ export const AssetsDump: React.FC<{ projectId: string; subfolderId?: string; sub
             </ul>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-[13px]">
+              <table className="tm-stack w-full min-w-[640px] text-left text-[13px]">
                 <thead>
                   <tr className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--tm-ink-muted)]">
                     <th className="py-2 pr-3 font-bold">Name</th>
@@ -504,7 +554,7 @@ export const AssetsDump: React.FC<{ projectId: string; subfolderId?: string; sub
                         <td className="py-2.5 pr-3 text-[12px] text-[var(--tm-ink-soft)]">{a.tags.join(', ') || '—'}</td>
                         <td className="py-2.5 pr-3">{a.uploaded_by?.name ?? '—'}</td>
                         <td className="whitespace-nowrap py-2.5 pr-3 tabular-nums text-[var(--tm-ink-soft)]">{format(parseISO(a.created_at), 'd MMM yyyy')}</td>
-                        <td className="whitespace-nowrap py-2.5 text-right tabular-nums text-[var(--tm-ink-soft)]">{a.source === 'link' ? 'Link' : bytesText(a.size)}</td>
+                        <td className="whitespace-nowrap py-2.5 text-right tabular-nums text-[var(--tm-ink-soft)]">{a.source === 'link' ? linkLabel(a) : bytesText(a.size)}</td>
                       </tr>
                     );
                   })}
@@ -543,8 +593,7 @@ export const AssetsDump: React.FC<{ projectId: string; subfolderId?: string; sub
         >
           {!subfolderId && subfolders.length > 1 && <Select label="Subfolder" value={target} onChange={(e) => setTarget(e.target.value)} options={subfolders.map((s) => ({ value: s.id, label: s.name }))} />}
           <Input label="Address" placeholder="https://…" value={link.url} onChange={(e) => setLink({ ...link, url: e.target.value })} autoFocus required />
-          <Input label="Name (optional)" value={link.name} onChange={(e) => setLink({ ...link, name: e.target.value })} maxLength={200} />
-          <Input label="Tags (separate with commas)" value={link.tags} onChange={(e) => setLink({ ...link, tags: e.target.value })} />
+          <Input label="Title (optional)" placeholder="Left empty, the site's name is shown" value={link.name} onChange={(e) => setLink({ ...link, name: e.target.value })} maxLength={200} />
           <Textarea label="Note" rows={2} value={link.note} onChange={(e) => setLink({ ...link, note: e.target.value })} maxLength={1000} />
           <div className="flex justify-end gap-3 border-t border-[var(--tm-border)] pt-4">
             <Button type="button" variant="outline" onClick={() => setLinking(false)}>

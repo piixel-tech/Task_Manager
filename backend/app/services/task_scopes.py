@@ -26,7 +26,9 @@ OPEN = ["todo", "in_progress", "changes_requested"]
 
 
 async def _review_task_ids(user: User) -> list[PydanticObjectId]:
-    rounds = await TaskReview.find({"decision": "pending", "$or": [{"approver_id": user.id}, {"submitted_by": user.id}]}).to_list()
+    rounds = await TaskReview.find(
+        {"decision": "pending", "$or": [{"approver_id": user.id}, {"submitted_by": user.id}, {"approvers": {"$elemMatch": {"user_id": user.id, "type": "admin"}}}]}
+    ).to_list()
     return [r.task_id for r in rounds]
 
 

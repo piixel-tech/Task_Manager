@@ -61,10 +61,22 @@ export function submissionStats(latest: Review[], all: Review[], now: Date = new
   };
 }
 
+const SIDE: Record<string, string> = { head: 'the head', admin: 'an admin', client: 'the client' };
+
+/** Who a pending submission is waiting on, as a sentence. */
+export function waitingText(r?: Pick<Review, 'approver' | 'approvers' | 'waiting_for' | 'approve_by'>): string {
+  if (r?.approvers?.length) {
+    const sides = (r.waiting_for ?? []).map((s) => SIDE[s]);
+    const by = r.approve_by && r.waiting_for?.includes('client') ? ` The client was asked to answer by ${r.approve_by}.` : '';
+    return sides.length ? `Waiting for ${sides.join(' and ')}.${by}` : 'An approver will decide soon.';
+  }
+  return r?.approver ? `${r.approver.name} was asked to approve it.` : 'An approver will decide soon.';
+}
+
 /** Plain text of a review note or comment, for one-line previews and notifications (older ones are plain already). */
 export const plainText = (text: string | null | undefined, html?: boolean): string => {
   if (!text) return '';
   if (!html) return text;
   const doc = new DOMParser().parseFromString(text.replace(/<\/(p|li|blockquote|pre)>|<br\s*\/?>/gi, '$&\n'), 'text/html');
-  return (doc.body.textContent ?? '').replace(/\n{3,}/g, '\n\n').trim();
+  return (doc.body.textContent ?? '').trim();
 };

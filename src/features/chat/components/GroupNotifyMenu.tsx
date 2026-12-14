@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { FloatingMenu } from '../../../components/ui/FloatingMenu';
 import { AtSign, Bell, BellOff, Check } from 'lucide-react';
 import { chatApi, type ChatGroup } from '../../../services/http/chatApi';
 import { isMutedKey, useMutesStore, type MuteDuration } from '../../../store/useMutesStore';
@@ -26,18 +27,6 @@ export const GroupNotifyMenu: React.FC<{ group: ChatGroup }> = ({ group }) => {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    document.addEventListener('mousedown', close);
-    document.addEventListener('keydown', esc);
-    return () => {
-      document.removeEventListener('mousedown', close);
-      document.removeEventListener('keydown', esc);
-    };
-  }, [open]);
-
   const until = mutes[key];
   const note = !muted ? null : until === 'always' ? 'Muted' : `Muted until ${new Date(until).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
 
@@ -62,8 +51,7 @@ export const GroupNotifyMenu: React.FC<{ group: ChatGroup }> = ({ group }) => {
       <button type="button" aria-label={label} title={note ?? label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="tc-ico grid place-items-center text-[var(--tm-ink-soft)] hover:bg-[var(--tm-bg-sunken)]">
         {muted ? <BellOff className="h-5 w-5 text-[var(--tm-primary-dark)]" /> : mentionsOnly ? <AtSign className="h-5 w-5 text-[var(--tm-primary-dark)]" /> : <Bell className="h-5 w-5" />}
       </button>
-      {open && (
-        <div role="menu" className="glass-strong absolute right-0 top-[calc(100%+6px)] z-50 w-56 rounded-[var(--tm-radius-md)] p-1.5">
+      <FloatingMenu open={open} onClose={() => setOpen(false)} anchor={ref}>
           {note && <p className="px-3 py-1.5 text-[11.5px] font-semibold text-[var(--tm-ink-muted)]">{note}</p>}
           <button role="menuitemradio" aria-checked={!mentionsOnly} type="button" className={item} onClick={() => void mode('all')}>
             <span className="w-4">{!mentionsOnly && <Check className="h-4 w-4" />}</span> All messages
@@ -82,8 +70,7 @@ export const GroupNotifyMenu: React.FC<{ group: ChatGroup }> = ({ group }) => {
               <span className="w-4" /> Unmute
             </button>
           )}
-        </div>
-      )}
+      </FloatingMenu>
     </div>
   );
 };

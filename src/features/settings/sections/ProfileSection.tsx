@@ -24,6 +24,8 @@ export const ProfileSection: React.FC = () => {
   const [title, setTitle] = useState(user.jobTitle === user.role ? '' : user.jobTitle);
   const [phone, setPhone] = useState(user.phone ?? '');
   const [bio, setBio] = useState(user.bio ?? '');
+  const isClient = user.role === 'client';
+  const [company, setCompany] = useState(user.clientCompany ?? '');
   const [birthday, setBirthday] = useState(user.birthday ?? '');
   const [birthYear, setBirthYear] = useState(user.birthYear ? String(user.birthYear) : '');
   const [joined, setJoined] = useState(user.joiningDate ?? '');
@@ -37,20 +39,24 @@ export const ProfileSection: React.FC = () => {
     setTitle(user.jobTitle === user.role ? '' : user.jobTitle);
     setPhone(user.phone ?? '');
     setBio(user.bio ?? '');
+    setCompany(user.clientCompany ?? '');
     setBirthday(user.birthday ?? '');
     setBirthYear(user.birthYear ? String(user.birthYear) : '');
     setJoined(user.joiningDate ?? '');
-  }, [user.name, user.jobTitle, user.role, user.phone, user.bio, user.birthday, user.birthYear, user.joiningDate]);
+  }, [user.name, user.jobTitle, user.role, user.phone, user.bio, user.birthday, user.birthYear, user.joiningDate, user.clientCompany]);
 
   const dirty = name.trim() !== user.name || title.trim() !== (user.jobTitle === user.role ? '' : user.jobTitle) || phone.trim() !== (user.phone ?? '') || bio.trim() !== (user.bio ?? '')
+    || company.trim() !== (user.clientCompany ?? '')
     || birthday !== (user.birthday ?? '') || birthYear !== (user.birthYear ? String(user.birthYear) : '') || joined !== (user.joiningDate ?? '');
   // A number only has to be valid when it is being changed (an old, odd one never blocks saving the rest).
   const parsedPhone = parsePhone(phone);
   const phoneInvalid = phone.trim() !== (user.phone ?? '') && !!phoneError(parsedPhone.country, parsedPhone.national);
   // Only an admin changes a job title (from Team); everyone else sees theirs.
   const canEditTitle = user.role === 'admin';
-  const yearInvalid = birthYear.length !== 4 || Number(birthYear) < 1900 || Number(birthYear) > new Date().getFullYear(); // the birth year is required
-  const birthdayMissing = !birthday;
+  // The birthday and birth year are required of the team; a client may leave both empty (but not give half).
+  const optional = isClient && !birthday && !birthYear;
+  const yearInvalid = !optional && (birthYear.length !== 4 || Number(birthYear) < 1900 || Number(birthYear) > new Date().getFullYear());
+  const birthdayMissing = !optional && !birthday;
   const joinedInFuture = joined !== '' && joined > new Date().toISOString().slice(0, 10);
 
   const submit = async (e: React.FormEvent) => {
@@ -66,6 +72,7 @@ export const ProfileSection: React.FC = () => {
           ...(canEditTitle ? { title: title.trim() } : {}),
           phone: phone.trim(),
           bio: bio.trim(),
+          ...(isClient ? { client_company: company.trim() } : {}),
           birthday,
           birth_year: birthday && birthYear ? Number(birthYear) : null,
           joined_on: joined
@@ -118,11 +125,12 @@ export const ProfileSection: React.FC = () => {
             <Input label="Job title" value={title} readOnly disabled placeholder="Not set yet" helperText="An admin changes this from Team." />
           )}
           <PhoneInput value={phone} onChange={setPhone} />
+          {isClient && <Input label="Company name" value={company} maxLength={100} onChange={(e) => setCompany(e.target.value)} />}
           <Input label="Email" value={user.loginId} disabled helperText="An admin changes this." />
           <div>
-            <BirthdayFields required value={birthday} year={birthYear} onChange={(b, y) => { setBirthday(b); setBirthYear(y); }} />
+            <BirthdayFields required={!isClient} value={birthday} year={birthYear} onChange={(b, y) => { setBirthday(b); setBirthYear(y); }} />
             <p className="mt-1.5 pl-1 text-[11.5px] text-[var(--tm-ink-muted)]">
-              {birthdayMissing || yearInvalid ? 'Pick your birthday and enter your 4-digit birth year (required).' : 'Your age is worked out from your birth year. Colleagues see your day and month, and your age on your birthday.'}
+              {isClient && optional ? 'Optional.' : birthdayMissing || yearInvalid ? 'Pick your birthday and enter your 4-digit birth year (required).' : 'Your age is worked out from your birth year. Colleagues see your day and month, and your age on your birthday.'}
             </p>
           </div>
           <Input

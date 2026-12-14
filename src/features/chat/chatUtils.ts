@@ -105,3 +105,6 @@ export function presenceLabel(p: { online: boolean; last_seen: string | null } |
   if (days === 1) return `last seen yesterday at ${clock(p.last_seen)}`;
   return `last seen ${new Date(p.last_seen).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
 }
+
+/** Does a client's chat belong under this project? One tied to no project shows under all of them. */
+export const inProject = (g: { project_ids?: string[] }, projectId?: string) => !projectId || !g.project_ids?.length || g.project_ids.includes(projectId);

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, CheckCircle2, ChevronLeft, ClipboardList, Download, History, Link2, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ChevronLeft, ClipboardList, Download, History, Link2, Pencil, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { Avatar } from '../../../components/ui/Avatar';
 import { AssetDownloadButton } from '../../../components/ui/AssetDownloadButton';
 import { AuthImage } from '../../../components/ui/AuthImage';
@@ -13,12 +13,24 @@ import { PillTabs } from '../../../components/ui/PillTabs';
 import { InfoTip } from '../../../components/ui/InfoTip';
 import { SkeletonCard, SkeletonRows } from '../../../components/ui/Skeleton';
 import { useConfirm } from '../../../hooks/useConfirm';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../../../store/authStore';
 import { toast } from '../../../store/useToastStore';
 import { socket } from '../../../services/socket';
 import { assetApi, type Asset } from '../../../services/http/taskApi';
-import { requirementApi, type Requirement, type RequirementBadge } from '../../../services/http/requirementApi';
+import {
+  requirementApi,
+  type Requirement,
+  type RequirementBadge,
+  type RequirementDetail,
+  type RequirementList,
+  type RequirementPriority,
+  type RequirementStatus
+} from '../../../services/http/requirementApi';
+import { RichBody } from '../../reviews/components/RichBody';
+import { RequirementComments, RequirementStatusControl } from './RequirementActivity';
+import { PRIORITIES, PriorityChip, RequirementStatusChip, STATUSES } from './requirementBits';
+import { asHtml } from './requirementText';
 import { TaskFormModal, type TaskPrefill } from '../../tasks/components/TaskFormModal';
 import { RequirementFormModal } from './RequirementFormModal';
 import { RequirementHistoryModal } from './RequirementHistoryModal';
@@ -83,23 +95,37 @@ const dashed =
 interface Props {
   projectId: string;
   subfolders: { id: string; name: string }[];
+  /** Inside one subfolder's page: only its requirements, and new ones are tagged with it. */
+  subfolderOnly?: string;
 }
 
+const GENERAL = 'general';
+const NOTHING: Omit<RequirementList, 'items' | 'total'> = { can_add: false, add_general: false, add_subfolders: [], can_see_archived: false, authors: [] };
+
 /** A project's running record of what the client asked for: a list on the left, the chosen requirement on the right. */
-export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders }) => {
+export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders, subfolderOnly }) => {
   const confirm = useConfirm();
   const navigate = useNavigate();
   const me = useAuthStore((s) => s.user);
   const prefix = me?.role === 'admin' ? '/admin' : '/app';
-  const canMakeTask = me?.role === 'admin' || me?.role === 'employee';
+  const isClient = me?.role === 'client';
+  const [params] = useSearchParams();
+  const asked = params.get('item') ?? ''; // a notification links straight to one
 
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
-  const [subfolderId, setSubfolderId] = useState('');
+  const [picked, setPicked] = useState('');
+  const [state, setState] = useState<RequirementStatus | ''>('');
+  const [priority, setPriority] = useState<RequirementPriority | ''>('');
+  const [addedBy, setAddedBy] = useState('');
+  const [archived, setArchived] = useState(false);
+  const [rights, setRights] = useState(NOTHING);
+  const [detailData, setDetailData] = useState<RequirementDetail | null>(null);
+  const [linked, setLinked] = useState<RequirementDetail | null>(null);
+  const [version, setVersion] = useState(0); // bumped on every reload, so the open one is read again
   const [kind, setKind] = useState<KindFilter>('all');
   const [items, setItems] = useState<Requirement[]>([]);
   const [total, setTotal] = useState(0);
-  const [canAdd, setCanAdd] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -117,21 +143,34 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders }) =>
   }, [search]);
 
   const latest = useRef(0); // ignore a slow older response that lands after a newer one
+  const query = useMemo(
+    () => ({
+      q,
+      subfolder_id: subfolderOnly ?? (picked === GENERAL ? '' : picked),
+      general: !subfolderOnly && picked === GENERAL,
+      status: state,
+      priority,
+      added_by: addedBy,
+      archived
+    }),
+    [q, subfolderOnly, picked, state, priority, addedBy, archived]
+  );
   const load = useCallback(async () => {
     const id = ++latest.current;
     try {
-      const res = await requirementApi.list(projectId, { q, subfolder_id: subfolderId, limit: PAGE });
+      const res = await requirementApi.list(projectId, { ...query, limit: PAGE });
       if (id !== latest.current) return;
       setItems(res.items);
       setTotal(res.total);
-      setCanAdd(res.can_add);
+      setRights(res);
+      setVersion((v) => v + 1);
       setError(null);
     } catch (err) {
       if (id === latest.current) setError(err instanceof Error ? err.message : 'Could not load the requirements');
     } finally {
       if (id === latest.current) setLoading(false);
     }
-  }, [projectId, q, subfolderId]);
+  }, [projectId, query]);
 
   useEffect(() => {
     setLoading(true);
@@ -139,18 +178,22 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders }) =>
   }, [load]);
 
   // Teammates' and the client's changes arrive live.
-  useEffect(
-    () =>
+  useEffect(() => {
+    const offs = [
       socket.on('subfolder:changed', (n: { area?: string; project_id?: string }) => {
         if (n?.area === 'requirements' && n.project_id === projectId) load();
       }),
-    [projectId, load]
-  );
+      socket.on('notification', (n: { type?: string }) => {
+        if (n?.type?.startsWith('requirement_')) load();
+      })
+    ];
+    return () => offs.forEach((off) => off());
+  }, [projectId, load]);
 
   const loadMore = async () => {
     setLoadingMore(true);
     try {
-      const res = await requirementApi.list(projectId, { q, subfolder_id: subfolderId, skip: items.length, limit: PAGE });
+      const res = await requirementApi.list(projectId, { ...query, skip: items.length, limit: PAGE });
       setItems((cur) => [...cur, ...res.items.filter((r) => !cur.some((c) => c.id === r.id))]);
       setTotal(res.total);
     } catch (err) {
@@ -163,7 +206,7 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders }) =>
   const remove = (r: Requirement) =>
     confirm({
       title: `Delete “${r.title}”?`,
-      message: 'The requirement, its history and all of its files are deleted for everyone, and the project heads and the author are notified. An admin can restore it from the Trash for 30 days.',
+      message: 'It is removed for everyone. Nothing is destroyed: an admin finds it under “Archived” and can restore it.',
       confirmLabel: 'Delete requirement',
       danger: true,
       action: () => requirementApi.remove(r.id),
@@ -172,11 +215,24 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders }) =>
       if (ok) load();
     });
 
+  const restore = (r: Requirement) =>
+    confirm({
+      title: `Restore “${r.title}”?`,
+      message: 'It comes back for everyone who could read it.',
+      confirmLabel: 'Restore',
+      action: async () => {
+        await requirementApi.restore(r.id);
+      },
+      successTitle: 'Requirement restored'
+    }).then((ok) => {
+      if (ok) load();
+    });
+
   // --- Adding to the open requirement (saved as an edit, so the earlier version stays in the history) ---
   const addAssets = async (r: Requirement, what: string, make: () => Promise<Asset[]>) => {
     const ok = await confirm({
       title: `Add to “${r.title}”?`,
-      message: `${what} will be added. The earlier version stays in the history and the project heads are notified.`,
+      message: `${what} will be added. The earlier version stays in the history.`,
       confirmLabel: 'Add',
       action: async () => {
         const assets = await make();
@@ -214,7 +270,7 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders }) =>
     const files = r.attachments.length;
     setTaskFrom({
       title: r.title.slice(0, 200),
-      description: '<p>See the attached files and links from the requirement.</p>',
+      description: r.details ? asHtml(r.details, r.details_html) : '<p>See the attached files and links from the requirement.</p>',
       projectId: r.project_id,
       subfolderId: r.subfolder?.id,
       requirementId: r.id,
@@ -223,13 +279,51 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders }) =>
     });
   };
 
-  const shown = useMemo(() => items.filter((r) => matchesKind(r, kind)), [items, kind]);
+  const shown = useMemo(() => {
+    const all = linked && !items.some((r) => r.id === linked.id) ? [linked, ...items] : items;
+    return all.filter((r) => matchesKind(r, kind));
+  }, [items, linked, kind]);
   const fromClient = useMemo(() => shown.filter((r) => r.author_badge === 'client'), [shown]);
   const fromTeam = useMemo(() => shown.filter((r) => r.author_badge !== 'client'), [shown]);
   const ordered = useMemo(() => [...fromClient, ...fromTeam], [fromClient, fromTeam]);
   const { selected, open, select, back } = useMasterSelection(ordered);
 
-  const filtered = q.trim() !== '' || subfolderId !== '' || kind !== 'all';
+  // The one a notification points at: opened once, even when it is older than the first page.
+  const followed = useRef('');
+  useEffect(() => {
+    if (!asked || loading || followed.current === asked) return;
+    followed.current = asked;
+    if (items.some((r) => r.id === asked)) {
+      select(asked);
+      return;
+    }
+    requirementApi
+      .get(asked)
+      .then((r) => {
+        if (r.project_id !== projectId) return;
+        setLinked(r);
+        select(asked);
+      })
+      .catch((err) => toast.error('Could not open the requirement', err.message));
+  }, [asked, loading, items, projectId, select]);
+
+  // Comments come with the single requirement.
+  const selectedId = selected?.id;
+  useEffect(() => {
+    if (!selectedId) return;
+    let wanted = true;
+    requirementApi
+      .get(selectedId)
+      .then((r) => wanted && setDetailData(r))
+      .catch(() => {});
+    return () => {
+      wanted = false;
+    };
+  }, [selectedId, version]);
+
+  const filtered = q.trim() !== '' || picked !== '' || state !== '' || priority !== '' || addedBy !== '' || archived || kind !== 'all';
+  const canAdd = rights.can_add && !archived && (!subfolderOnly || rights.add_subfolders.includes(subfolderOnly));
+  const addable = subfolders.filter((s) => rights.add_subfolders.includes(s.id));
 
   const row = (r: Requirement) => {
     const on = r.id === selected?.id;
@@ -249,7 +343,11 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders }) =>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13.5px] font-bold text-[var(--tm-ink)]">{r.title}</span>
             <span className="block truncate text-[11.5px] text-[var(--tm-ink-muted)]">
-              {[r.author?.name ?? 'Former member', r.subfolder?.name, shortDate(r.created_at)].filter(Boolean).join(' · ')}
+              {[r.author?.name ?? 'Former member', r.subfolder?.name ?? 'General', shortDate(r.created_at)].filter(Boolean).join(' · ')}
+            </span>
+            <span className="mt-1 flex flex-wrap gap-1.5">
+              <RequirementStatusChip status={r.status} />
+              {r.priority === 'urgent' && <PriorityChip priority={r.priority} />}
             </span>
           </span>
         </button>
@@ -275,7 +373,9 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders }) =>
       <article className="rounded-[var(--tm-radius-card)] border border-[var(--tm-border)] bg-[var(--tm-card)] p-5 shadow-soft-sm sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 text-[11.5px] font-bold">
-            <span className="rounded-full bg-[var(--tm-primary-soft)] px-2.5 py-0.5 text-[var(--tm-primary-dark)]">{r.subfolder?.name ?? 'Whole project'}</span>
+            <RequirementStatusChip status={r.status} />
+            <PriorityChip priority={r.priority} />
+            <span className="rounded-full bg-[var(--tm-primary-soft)] px-2.5 py-0.5 text-[var(--tm-primary-dark)]">{r.subfolder?.name ?? 'General'}</span>
             <span className="rounded-full bg-[var(--tm-card-muted)] px-2.5 py-0.5 text-[var(--tm-ink-soft)]">
               {files.length} {files.length === 1 ? 'file' : 'files'}
             </span>
@@ -284,7 +384,12 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders }) =>
             </span>
           </div>
           <div className="flex items-center gap-1">
-            {canMakeTask && (
+            {r.can_restore && (
+              <Button variant="outline" size="sm" onClick={() => restore(r)} leftIcon={<RotateCcw className="h-4 w-4" />}>
+                Restore
+              </Button>
+            )}
+            {r.can_convert && (
               <Button variant="outline" size="sm" onClick={() => makeTask(r)} rightIcon={<ArrowRight className="h-4 w-4" />}>
                 Make task
               </Button>
@@ -318,15 +423,39 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders }) =>
           {r.edited && <span title={`Last edited ${date(r.updated_at)}`}>· Edited</span>}
         </div>
 
-        {r.task && (
-          <button
-            type="button"
-            onClick={() => navigate(`${prefix}/tasks/${r.task!.id}`)}
-            className="mt-3 inline-flex max-w-full items-center gap-1.5 rounded-full bg-[var(--tm-success-bg)] px-3 py-1 text-[12px] font-bold text-[var(--tm-success)] hover:underline"
-          >
-            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">Task created · {r.task.title}</span>
-          </button>
+        {r.not_doing_reason && (
+          <p className="mt-3 whitespace-pre-wrap break-words rounded-[var(--tm-radius-md)] bg-[var(--tm-neutral-bg)] px-3 py-2 text-[13px] text-[var(--tm-ink)]">
+            <strong>Not doing:</strong> {r.not_doing_reason}
+          </p>
         )}
+
+        {r.tasks.length > 0 && (
+          <ul className="mt-3 flex flex-wrap gap-2" aria-label="Linked tasks">
+            {r.tasks.map((t) => (
+              <li key={t.id} className="max-w-full">
+                <button
+                  type="button"
+                  onClick={() => navigate(isClient ? `/client/work/${t.id}` : `${prefix}/tasks/${t.id}`)}
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-[var(--tm-success-bg)] px-3 py-1 text-[12px] font-bold text-[var(--tm-success)] hover:underline"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">
+                    Task · {t.title}
+                    {t.status ? ` · ${t.status === 'in_progress' ? 'In progress' : t.status === 'completed' ? 'Completed' : 'Pending'}` : ''}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {r.can_set_status && (
+          <div className="mt-4">
+            <RequirementStatusControl requirement={r} onChanged={load} />
+          </div>
+        )}
+
+        {r.details && <RichBody text={r.details} html={r.details_html} className="mt-4 break-words text-[14px] text-[var(--tm-ink)]" />}
 
         {files.length > 0 && (
           <section className="mt-6" aria-label="Files">
@@ -411,6 +540,8 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders }) =>
               </button>
             </div>
           ))}
+
+        <RequirementComments key={r.id} requirement={r} comments={detailData?.id === r.id ? detailData.comments : null} onChanged={load} />
       </article>
     );
   };
@@ -421,7 +552,7 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders }) =>
         <div>
           <h2 className="flex items-center gap-1.5 text-[15px] font-semibold text-[var(--tm-ink)]">
             Requirements <span className="tabular-nums text-[var(--tm-ink-muted)]">· {total}</span>
-            <InfoTip topic="sub-requirements">A running list of what the client asked for. Anyone on the project can read it, and every edit keeps the earlier version.</InfoTip>
+            <InfoTip topic="sub-requirements">A running list of what the client asked for. You see the general ones and those of your subfolders, and every edit keeps the earlier version.</InfoTip>
           </h2>
           <p data-hint className="mt-0.5 text-[13px] text-[var(--tm-ink-muted)]">What the client asked for, in one place.</p>
         </div>
@@ -473,13 +604,19 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders }) =>
                 { id: 'links', label: 'Links' }
               ]}
             />
-            {subfolders.length > 0 && (
+            {!subfolderOnly && subfolders.length > 0 && (
               <FilterPill
                 label="Subfolder"
-                value={subfolderId}
-                onChange={setSubfolderId}
-                options={[{ value: '', label: 'All subfolders' }, ...subfolders.map((s) => ({ value: s.id, label: s.name }))]}
+                value={picked}
+                onChange={setPicked}
+                options={[{ value: '', label: 'All subfolders' }, { value: GENERAL, label: 'General' }, ...subfolders.map((s) => ({ value: s.id, label: s.name }))]}
               />
+            )}
+            <FilterPill label="Status" value={state} onChange={(v) => setState(v as RequirementStatus | '')} options={[{ value: '', label: 'Any status' }, ...STATUSES]} />
+            <FilterPill label="Priority" value={priority} onChange={(v) => setPriority(v as RequirementPriority | '')} options={[{ value: '', label: 'Any priority' }, ...PRIORITIES]} />
+            <FilterPill label="Added by" value={addedBy} onChange={setAddedBy} options={[{ value: '', label: 'Anyone' }, ...rights.authors.map((a) => ({ value: a.id, label: a.name }))]} />
+            {rights.can_see_archived && (
+              <FilterPill label="Show" value={archived ? 'archived' : ''} onChange={(v) => setArchived(v === 'archived')} options={[{ value: '', label: 'Current' }, { value: 'archived', label: 'Archived' }]} />
             )}
           </div>
 
@@ -551,7 +688,9 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders }) =>
         isOpen={!!form}
         onClose={() => setForm(null)}
         projectId={projectId}
-        subfolders={subfolders}
+        subfolders={form?.requirement?.subfolder && !addable.some((s) => s.id === form.requirement!.subfolder!.id) ? [...addable, form.requirement.subfolder] : addable}
+        general={rights.add_general}
+        defaultSubfolderId={subfolderOnly}
         requirement={form?.requirement}
         onSaved={load}
       />

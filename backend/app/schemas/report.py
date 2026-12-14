@@ -24,6 +24,8 @@ class AttendanceDay(BaseModel):
     present_to: str | None = None
     present_minutes: int = 0
     late_minutes: int | None = None  # present / half day: minutes after (+) or before (-) the workspace start time
+    work_start: str | None = None  # the person's hours that day (None in older snapshots)
+    work_end: str | None = None
 
 
 class Attendance(BaseModel):

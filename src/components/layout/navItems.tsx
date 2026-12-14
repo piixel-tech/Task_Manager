@@ -1,21 +1,21 @@
 import React from 'react';
 import {
-  Briefcase,
+  FolderKanban,
   Calendar,
   PlaneTakeoff,
   CheckSquare,
   ClipboardCheck,
-  FileText,
-  FolderTree,
+  FileChartColumn,
+  FolderOpen,
   Handshake,
   Home,
-  Activity,
+  Inbox,
   LayoutDashboard,
   Megaphone,
   MessageCircleMore,
   Settings,
-  ShieldQuestion,
-  TableProperties,
+  BadgeCheck,
+  ListChecks,
   Users
 } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
@@ -51,14 +51,14 @@ const ClientSource: React.FC<{ children: Render }> = ({ children }) => {
       {children({
         main: [
           { label: 'Overview', icon: Home, path: '/client/home' },
-          { label: 'Approvals', icon: ShieldQuestion, path: '/client/approvals', count: pending.length },
+          { label: 'Approvals', icon: BadgeCheck, path: '/client/approvals', count: pending.length },
           { label: 'Chats', icon: MessageCircleMore, path: '/client/chats', count: counts.unreadChats },
           { label: 'Work', icon: CheckSquare, path: '/client/work' },
           { label: 'Calendar', icon: Calendar, path: '/client/calendar' },
-          { label: 'Subfolders', icon: FolderTree, path: '/client/projects' },
+          { label: 'Subfolders', icon: FolderOpen, path: '/client/projects' },
           { label: 'Settings', icon: Settings, path: '/client/settings/profile' }
         ],
-        more: [{ label: 'Inbox', icon: Activity, path: '/client/activity', count: unreadNotifications }],
+        more: [{ label: 'Inbox', icon: Inbox, path: '/client/activity', count: unreadNotifications }],
         ordered: true
       })}
     </>
@@ -76,21 +76,21 @@ const TeamSource: React.FC<{ children: Render }> = ({ children }) => {
 
   const main: NavItem[] = [
     { label: 'Home', icon: LayoutDashboard, path: `${prefix}/dashboard` },
-    { label: 'Projects', icon: Briefcase, path: `${prefix}/projects` },
+    { label: 'Projects', icon: FolderKanban, path: `${prefix}/projects` },
     { label: isAdmin ? 'Task Hub' : 'My Tasks', icon: CheckSquare, path: `${prefix}/tasks`, count: counts.tasksUnseen },
     { label: 'Chats', icon: MessageCircleMore, path: `${prefix}/chat`, count: counts.unreadChats },
     { label: 'Office board', icon: Megaphone, path: `${prefix}/office`, count: counts.officeUnseen }
   ];
 
   const more: NavItem[] = [
-    { label: 'Inbox', icon: Activity, path: `${prefix}/activity`, count: unreadNotifications },
+    { label: 'Inbox', icon: Inbox, path: `${prefix}/activity`, count: unreadNotifications },
     { label: 'Calendar', icon: Calendar, path: `${prefix}/calendar` },
     isAdmin
       ? { label: 'Leave requests', icon: PlaneTakeoff, path: `${prefix}/leave-requests`, count: leaveInbox.pending.length }
       : { label: 'Leave', icon: PlaneTakeoff, path: `${prefix}/leave-requests` },
     { label: 'Reviews', icon: ClipboardCheck, path: `${prefix}/reviews`, count: counts.pendingSubmissions },
-    { label: 'Daily tasks', icon: TableProperties, path: `${prefix}/daily-tasks` },
-    { label: 'Monthly Report', icon: FileText, path: `${prefix}/reports` },
+    { label: 'Daily tasks', icon: ListChecks, path: `${prefix}/daily-tasks` },
+    { label: 'Monthly Report', icon: FileChartColumn, path: `${prefix}/reports` },
     ...(isAdmin
       ? [
           { label: 'Team Members', icon: Users, path: `${prefix}/users` },

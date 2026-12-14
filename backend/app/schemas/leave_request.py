@@ -82,6 +82,8 @@ class LeaveRequestOut(BaseModel):
     cancelled_at: datetime | None = None
     cancelled_from: Literal["pending", "approved"] | None = None  # what it was when the employee cancelled it
     decision_seen_at: datetime | None = None  # when the employee was shown the decision popup
+    work_start: str | None = None  # the person's hours on the first day: where a half day splits
+    work_end: str | None = None
 
 
 class LeaveApprover(UserBrief):

@@ -332,12 +332,12 @@ async def _announce(asset: Asset, user: User) -> None:
     if sub is None:
         return
     await refresh("assets", team_of(sub), actor_id=user.id, subfolder_id=str(sub.id), project_id=str(asset.project_id))
-    link_tail = f"/projects/{asset.project_id}/subfolders/{sub.id}?tab=assets"
+    link_tail = f"/projects/{asset.project_id}?tab=assets&sub={sub.id}"
     others = [m for m in team_of(sub) if m != user.id]
     if not others:
         return
     recent = datetime.now(timezone.utc) - timedelta(minutes=10)
-    if await Notification.find_one({"type": "assets_added", "actor_id": user.id, "link": {"$regex": f"{sub.id}\\?tab=assets$"}, "created_at": {"$gte": recent}}):
+    if await Notification.find_one({"type": "assets_added", "actor_id": user.id, "link": {"$regex": f"sub={sub.id}$"}, "created_at": {"$gte": recent}}):
         return
     people = await load_users(others)
     for role, base in (("admin", "/admin"), ("employee", "/app")):
@@ -352,7 +352,7 @@ async def add_link(body: LinkAdd, user: User = Depends(get_current_user)) -> Ass
     sub, project = await _scope(body.subfolder_id, user, "asset.add")
     url = body.url.strip()
     parsed = urlparse(url if "://" in url else f"https://{url}")
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+    if parsed.scheme not in ("http", "https") or not parsed.netloc or " " in parsed.netloc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "That is not a web address")
     url = parsed.geturl()
     asset = await Asset(
@@ -368,7 +368,10 @@ async def edit_asset(asset_id: PydanticObjectId, body: AssetEdit, user: User = D
     """Rename, retag or change the note: the uploader, a head of the subfolder or an admin."""
     asset, sub = await _asset(asset_id, user, "asset.delete")
     changes = body.model_dump(exclude_unset=True)
-    if changes.get("name"):
+    if asset.source == "link" and changes.get("name") is not None:
+        # A link's title is only words: "/", ":" and "?" stay (a file name would lose them).
+        asset.name = (changes["name"].strip() or urlparse(asset.url or "").netloc)[:200]
+    elif changes.get("name"):
         asset.name = _clean_name(changes["name"])
         asset.group = group_of(asset.name, asset.mime, asset.source)
     if changes.get("tags") is not None:
@@ -388,7 +391,7 @@ async def delete_asset(asset_id: PydanticObjectId, user: User = Depends(get_curr
     await refresh("assets", team_of(sub), actor_id=user.id, subfolder_id=str(sub.id), project_id=str(asset.project_id))
     others = {asset.uploaded_by, *sub.head_ids} - {user.id}
     if others:
-        await notify(list(others), type="assets_deleted", title=f"Removed from Assets Dump: {sub.name}", body=f"{user.name} removed {asset.name}.", link=f"/app/projects/{asset.project_id}/subfolders/{sub.id}?tab=assets", actor_id=user.id, mute_key=f"subfolder:{sub.id}")
+        await notify(list(others), type="assets_deleted", title=f"Removed from Assets Dump: {sub.name}", body=f"{user.name} removed {asset.name}.", link=f"/app/projects/{asset.project_id}?tab=assets", actor_id=user.id, mute_key=f"subfolder:{sub.id}")
 
 
 # --- Opening a file ------------------------------------------------------------------------------------------------------

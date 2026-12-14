@@ -4,17 +4,19 @@ from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.routing import Route
 
 from app.core.config import settings
 from app.core.db import close_db, init_db
 from app.integrations import rotation
 from app.integrations.google import credentials as google_credentials
+from app.mcp_server import endpoint as mcp_endpoint
 from app.models import Company
 from app.services.bootstrap import bootstrap_admin
 from app.services.scheduler import start_scheduler, stop_scheduler
 from app.services.uploads import migrate_uploads
 from app.routers import email as email_router
-from app.routers import activity, approvals, assets, auth, bookings, chat, chat_blocks, chat_extras, chat_gifs, celebrations, checklist, companies, daily_status, daily_tasks, dashboard, deliverables, export, external_events, files, google_workspace, festival, focus, frameio, health, integrations, integrations_google, invites, leave_requests, team_invites, me, notifications, office, portal, projects, push, reports, requirements, reviews, security, sidebar, subfolders, tasks, themes, timer, trash, users, workspace, ws
+from app.routers import activity, ai, approvals, assets, auth, bookings, chat, chat_blocks, chat_extras, chat_gifs, celebrations, checklist, client_invites, clients, companies, daily_status, daily_tasks, dashboard, deliverables, export, external_events, files, google_workspace, festival, focus, frameio, health, integrations, integrations_google, invites, leave_requests, team_invites, me, meetings, notifications, office, portal, projects, push, reports, requirements, reviews, security, sidebar, subfolders, tasks, themes, timer, trash, users, workspace, ws
 
 
 log = logging.getLogger(__name__)
@@ -47,7 +49,8 @@ async def lifespan(app: FastAPI):
     await rotation.reencrypt_with_primary()
     move = asyncio.create_task(_move_uploads())  # in the background: the app is up while old files are copied over
     start_scheduler()
-    yield
+    async with mcp_endpoint.running():  # AI apps (MCP) at /mcp
+        yield
     stop_scheduler()
     move.cancel()
     await close_db()
@@ -78,6 +81,7 @@ api_v1.include_router(trash.router)
 api_v1.include_router(export.router)
 api_v1.include_router(companies.router)
 api_v1.include_router(files.router)
+api_v1.include_router(files.public_router)
 api_v1.include_router(notifications.router)
 api_v1.include_router(leave_requests.router)
 api_v1.include_router(push.router)
@@ -112,5 +116,10 @@ api_v1.include_router(invites.router)
 api_v1.include_router(team_invites.router)
 api_v1.include_router(requirements.router)
 api_v1.include_router(portal.router)
+api_v1.include_router(meetings.router)
+api_v1.include_router(client_invites.router)
+api_v1.include_router(clients.router)
+api_v1.include_router(ai.router)
 api_v1.include_router(ws.router)
 app.include_router(api_v1)
+app.router.routes.append(Route("/mcp", endpoint=mcp_endpoint, methods=["GET", "POST", "DELETE"]))

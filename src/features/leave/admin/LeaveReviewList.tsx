@@ -50,7 +50,7 @@ export const LeaveReviewList: React.FC<{ requests: LeaveRequest[]; onChanged: ()
                 <div className="mt-0.5 text-[13px] font-semibold text-[var(--tm-ink)]">
                   {TYPE_LABEL[r.type]} <span className="font-medium text-[var(--tm-ink-soft)]">· {datesText(r)} · {calendarDays(r.start_date, r.end_date, r.duration)} {calendarDays(r.start_date, r.end_date, r.duration) === 1 ? 'day' : 'days'}</span>
                 </div>
-                <p className="mt-0.5 line-clamp-2 text-[12.5px] text-[var(--tm-ink-soft)]">{r.reason}</p>
+                <p className="mt-0.5 line-clamp-2 whitespace-pre-line break-words text-[12.5px] text-[var(--tm-ink-soft)]">{r.reason}</p>
                 <p className="mt-0.5 text-[11.5px] text-[var(--tm-ink-muted)]" title={format(parseISO(r.created_at), 'd MMM yyyy, h:mm a')}>
                   Sent {formatDistanceToNow(parseISO(r.created_at), { addSuffix: true })}
                   {r.decided_at && r.decided_by && ` · ${STATUS_LABEL[r.status]} by ${r.decided_by.name} ${formatDistanceToNow(parseISO(r.decided_at), { addSuffix: true })}`}

@@ -47,6 +47,10 @@ export interface Subfolder {
   can_set_visibility: boolean;
   /** False when the person can only read it (not a member). */
   can_work: boolean;
+  /** False when it is hidden from the project's clients. */
+  client_visible?: boolean;
+  /** Admins and the heads of this subfolder. */
+  can_set_client_visibility?: boolean;
 }
 
 export interface Project {
@@ -68,6 +72,8 @@ export interface Project {
 }
 
 export interface ProjectDetail extends Project {
+  /** Admins and the heads of any of its subfolders: the Clients tab. */
+  can_manage_clients?: boolean;
   clients: UserBrief[];
   subfolders: Subfolder[];
 }
@@ -76,6 +82,8 @@ export interface SubfolderInput {
   name: string;
   head_ids: string[];
   member_ids: string[];
+  /** Only when creating; left out, the clients don't see it. */
+  client_visible?: boolean;
 }
 
 export interface ProjectInput {

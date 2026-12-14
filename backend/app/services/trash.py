@@ -74,6 +74,10 @@ def _files_of(payload: dict) -> list[PydanticObjectId]:
             ids += d.get("file_ids", [])
     for d in payload.get("checklist_items", []):
         ids += d.get("attachment_ids", [])
+    for d in payload.get("deliverable_plans", []):
+        for i in d.get("items", []):
+            for v in i.get("versions", []):
+                ids += v.get("file_ids", [])
     for d in payload.get("assets", []):
         if d.get("file_id"):
             ids.append(d["file_id"])
@@ -226,22 +230,6 @@ async def trash_message(msg: ChatMessage, actor: User, context: str = "") -> Tra
         deleted_by=actor.id,
         payload={"message": raw},
     ).insert()
-
-
-async def trash_requirement(req: Requirement, actor: User) -> TrashItem:
-    """One requirement (with its history and files) waits in the Trash; its files stay on disk."""
-    payload = {"requirements": await _raw(Requirement, {"_id": req.id})}
-    item = await TrashItem(
-        kind="requirement",
-        title=req.title,
-        context=await _names(req.project_id, req.subfolder_id),
-        original_id=req.id,
-        deleted_by=actor.id,
-        payload=payload,
-        file_ids=_files_of(payload),
-    ).insert()
-    await _drop(Requirement, {"_id": req.id})
-    return item
 
 
 async def trash_asset(asset: Asset, actor: User) -> TrashItem:

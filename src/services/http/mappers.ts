@@ -11,6 +11,7 @@ export interface ApiUser {
   avatar_url: string | null;
   title?: string;
   phone?: string;
+  client_company?: string;
   bio?: string;
   birthday?: string;
   birth_year?: number | null;
@@ -42,6 +43,7 @@ export function toUser(u: ApiUser, companies: ApiCompany[]): User {
     name: u.name,
     jobTitle: u.title || u.role,
     phone: u.phone || undefined,
+    clientCompany: u.client_company || undefined,
     bio: u.bio || undefined,
     birthday: u.birthday || undefined,
     birthYear: u.birth_year ?? undefined,

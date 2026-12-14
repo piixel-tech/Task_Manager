@@ -22,6 +22,7 @@ from app.schemas.user import UserOut
 from app.schemas.session import MySession, MySessions, SignedOut
 from app.core.timeutil import as_utc
 from app.services.ws_manager import manager
+from app.services import mcp_tokens
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -152,6 +153,7 @@ async def end_my_session(session_id: PydanticObjectId, user: User = Depends(get_
 async def end_my_other_sessions(user: User = Depends(get_current_user), creds: HTTPAuthorizationCredentials | None = Depends(bearer)) -> SignedOut:
     """Sign out everywhere except the device I am using now."""
     current = await _current_sid(creds)
+    await mcp_tokens.revoke_all(user.id)  # "everywhere" includes connected AI apps
     scope: dict = {"user_id": user.id, "revoked": False}
     if current:
         scope["_id"] = {"$ne": current}

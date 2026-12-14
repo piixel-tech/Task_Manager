@@ -83,7 +83,7 @@ export const Modal: React.FC<ModalProps> = ({
               ${widthClasses[maxWidth]} max-h-[calc(100vh-3rem)] max-md:max-h-[92dvh] max-md:max-w-none max-md:rounded-b-none max-md:pb-[env(safe-area-inset-bottom)]`}
           >
             {(title || !hideClose) && (
-              <div className="flex items-start justify-between gap-4 px-7 pt-7 pb-4">
+              <div className="flex items-start justify-between gap-4 px-7 pt-7 pb-4 max-md:px-5 max-md:pt-5">
                 <div className="min-w-0">
                   {title && (
                     <h3 className="text-[19px] font-bold tracking-[-0.02em] text-[var(--tm-ink)]">
@@ -110,10 +110,11 @@ export const Modal: React.FC<ModalProps> = ({
               </div>
             )}
 
-            <div ref={body} className="min-h-0 flex-1 overflow-y-auto px-7 pb-7">{children}</div>
+            {/* With no header the body keeps its own top padding, so nothing at the top (a success icon) sits on the rounded edge. */}
+            <div ref={body} className={`min-h-0 flex-1 overflow-y-auto px-7 pb-7 max-md:overflow-x-hidden max-md:px-5 max-md:pb-5 ${title || !hideClose ? '' : 'pt-7 max-md:pt-5'}`}>{children}</div>
 
             {footer && (
-              <div className="flex items-center justify-end gap-3 border-t border-[var(--tm-border)] px-7 py-4">
+              <div className="flex items-center justify-end gap-3 border-t border-[var(--tm-border)] px-7 py-4 max-md:flex-wrap max-md:px-5">
                 {footer}
               </div>
             )}

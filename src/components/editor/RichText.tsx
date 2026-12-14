@@ -15,7 +15,9 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
 
 /** Clean HTML for display (the server already cleans it; this is the second lock on the door). */
 export function safeHtml(html: string, meId?: string): string {
-  const clean = DOMPurify.sanitize(html, { ALLOWED_TAGS: TAGS, ALLOWED_ATTR: ATTRS, ALLOW_DATA_ATTR: false });
+  const clean = DOMPurify.sanitize(html, { ALLOWED_TAGS: TAGS, ALLOWED_ATTR: ATTRS, ALLOW_DATA_ATTR: false })
+    // A line break at the very end of a paragraph draws nothing by itself; the editor showed an empty line there.
+    .replace(/(?<!<p>)<br>(?=<\/p>)/g, '<br><br>');
   // Mark mentions of the viewer so they can stand out.
   return meId && /^[0-9a-f]{24}$/.test(meId) ? clean.split(`data-id="${meId}"`).join(`data-id="${meId}" data-me="true"`) : clean;
 }

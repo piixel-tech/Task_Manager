@@ -72,7 +72,7 @@ export const ChatInfoPanel: React.FC<{ group: ChatGroup; meId: string; onClose?:
           {group.members.length > 2 ? 'Group' : 'Chat'} · {group.members.length} members
         </p>
         <button type="button" onClick={onManage} className="text-[12.5px] font-semibold text-[var(--tm-ink-soft)] underline-offset-2 hover:text-[var(--tm-ink)] hover:underline">
-          Group info
+          {group.direct && !isClient ? 'Rename or manage' : 'Group info'}
         </button>
       </div>
 

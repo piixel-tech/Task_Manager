@@ -1,9 +1,7 @@
 import React, { useEffect } from 'react';
 import { Topbar } from './Topbar';
-import { NavDrawer } from './NavDrawer';
 import { SideNav } from './SideNav';
 import { ProjectsPanel } from './ProjectsPanel';
-import { BottomTabBar } from './BottomTabBar';
 import { PhoneDrawer } from './PhoneDrawer';
 import { RouteTransition } from './RouteTransition';
 import { FestivalBanner } from '../../features/festival/FestivalBanner';
@@ -29,6 +27,7 @@ interface AppShellProps {
 export const AppShell: React.FC<AppShellProps> = ({ extras, banner }) => {
   // This person's own tree layout (open nodes, their order) follows them to any device.
   const userId = useAuthStore((s) => s.user?.id);
+  const role = useAuthStore((s) => s.user?.role);
   useFestivalSync();
   // Fetch the editor's code while the app is idle, so the first message box or task form opens without waiting.
   useEffect(() => {
@@ -42,16 +41,15 @@ export const AppShell: React.FC<AppShellProps> = ({ extras, banner }) => {
   }, [userId]);
 
   return (
-    <div className="relative isolate min-h-screen bg-[var(--tm-bg)] pb-24 max-md:pb-[calc(1.5rem+env(safe-area-inset-bottom))] lg:pb-0">
-      <TimerTitle />
+    <div className="relative isolate min-h-screen bg-[var(--tm-bg)] pb-24 max-md:pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-0">
+      {role !== 'client' && <TimerTitle />}
       <AmbientEffects />
       {extras}
       <LeaveDecisionHost />
       <TourHost />
       <Topbar />
-      <NavDrawer />
       <SideNav />
-      <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-5 px-4 pb-6 pt-2 sm:px-6 lg:flex-row lg:items-start lg:gap-7 lg:pb-8 lg:pl-[108px] lg:pr-8">
+      <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-5 px-4 pb-6 pt-2 sm:px-6 lg:flex-row lg:items-start lg:gap-7 lg:pb-8 md:pl-[max(108px,calc(92px+env(safe-area-inset-left)))] lg:pr-8">
         <ProjectsPanel />
         <main className="min-w-0 flex-1">
           <FestivalBanner />
@@ -59,7 +57,6 @@ export const AppShell: React.FC<AppShellProps> = ({ extras, banner }) => {
           <RouteTransition className="space-y-6 lg:space-y-7" />
         </main>
       </div>
-      <BottomTabBar />
       <PhoneDrawer />
       <FloatingChat />
       <InactiveTabOverlay />

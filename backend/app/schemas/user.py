@@ -15,6 +15,7 @@ class UserOut(BaseModel):
     company_id: PydanticObjectId | None
     avatar_url: str | None
     title: str = ""
+    client_company: str = ""
     phone: str = ""
     bio: str = ""
     birthday: str = ""

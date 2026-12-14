@@ -129,8 +129,8 @@ export const FrameioLinkCard: React.FC<{ task: ApiTask; canEdit: boolean; onChan
                   <Unlink className="mr-1.5 h-4 w-4" /> Unlink
                 </Button>
               )}
-              <Button size="sm" variant="outline" onClick={() => setAdding((v) => !v)}>
-                <Link2 className="mr-1.5 h-4 w-4" /> {link ? 'Change video' : 'Link Frame.io video'}
+              <Button size="sm" variant="outline" leftIcon={<Link2 className="h-4 w-4" />} onClick={() => setAdding((v) => !v)}>
+                {link ? 'Change video' : 'Link Frame.io video'}
               </Button>
             </div>
           )}

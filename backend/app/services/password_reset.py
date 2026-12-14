@@ -15,6 +15,7 @@ from app.core.security import hash_password, verify_password
 from app.core.timeutil import as_utc
 from app.models import PasswordReset, ResetAttempt, Session, User
 from app.services import email as mail
+from app.services import mcp_tokens
 
 log = logging.getLogger(__name__)
 
@@ -104,6 +105,7 @@ async def revoke_all_sessions(user: User) -> None:
     The caller saves `user`."""
     await Session.find({"user_id": user.id, "revoked": False}).update({"$set": {"revoked": True, "ended_at": datetime.now(timezone.utc)}})
     user.sessions_revoked_before = datetime.now(timezone.utc)
+    await mcp_tokens.revoke_all(user.id)
 
 
 class ResetFailed(Exception):

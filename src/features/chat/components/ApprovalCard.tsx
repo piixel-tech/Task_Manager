@@ -5,15 +5,17 @@ import { Modal } from '../../../components/ui/Modal';
 import { useConfirm } from '../../../hooks/useConfirm';
 import { toast } from '../../../store/useToastStore';
 import { useChatStore } from '../../../store/useChatStore';
+import { useAuthStore } from '../../../store/authStore';
 import { assetApi } from '../../../services/http/taskApi';
 import { chatApi, type Approval } from '../../../services/http/chatApi';
+import { reworkLabel } from '../../client/format';
 
 const when = (iso: string) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 const STATUS = {
   pending: { label: 'Waiting for an answer', icon: Clock, tone: 'text-[var(--tm-warning)] bg-[var(--tm-warning-bg)]' },
   approved: { label: 'Approved', icon: CheckCircle2, tone: 'text-[var(--tm-success)] bg-[var(--tm-success-bg)]' },
-  rejected: { label: 'Rejected', icon: XCircle, tone: 'text-[var(--tm-danger)] bg-[var(--tm-danger-bg)]' },
+  rejected: { label: 'Rework', icon: XCircle, tone: 'text-[var(--tm-danger)] bg-[var(--tm-danger-bg)]' },
   cancelled: { label: 'Withdrawn', icon: XCircle, tone: 'text-[var(--tm-ink-muted)] bg-[var(--tm-card-muted)]' }
 } as const;
 
@@ -28,26 +30,29 @@ interface Props {
 }
 
 /** An approval request: the question, any files, a live status, and for clients the two answer buttons. */
-export const ApprovalCard: React.FC<Props> = ({ reminder, approval: a, canAnswer, onAnswered }) => {
+export const ApprovalCard: React.FC<Props> = ({ reminder, approval: a, canAnswer: mayAnswer, onAnswered }) => {
+  const me = useAuthStore((s) => s.user?.id);
+  // A task submission's card is answered only by the clients who were asked.
+  const canAnswer = mayAnswer && (!a.answerable_by || (!!me && a.answerable_by.includes(me)));
   const confirm = useConfirm();
-  const upsertMessage = useChatStore((s) => s.upsertMessage);
+  const updateMessage = useChatStore((s) => s.updateMessage);
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
   const status = STATUS[a.status];
   const Icon = status.icon;
 
   const answer = async (decision: 'approved' | 'rejected', why?: string) => {
-    const label = decision === 'approved' ? a.approve_label : a.reject_label;
+    const label = decision === 'approved' ? a.approve_label : reworkLabel(a.reject_label);
     return confirm({
       title: `${label}?`,
       message: `Your answer is sent to the team straight away and can't be changed.${why ? `\n\nReason: ${why}` : ''}`,
       confirmLabel: label,
       danger: decision === 'rejected',
       action: async () => {
-        upsertMessage(await chatApi.answerApproval(a.id, decision, why));
+        updateMessage(await chatApi.answerApproval(a.id, decision, why));
         onAnswered?.();
       },
-      successTitle: decision === 'approved' ? 'Approved' : 'Rejected'
+      successTitle: decision === 'approved' ? 'Approved' : 'Sent for rework'
     });
   };
 
@@ -93,7 +98,7 @@ export const ApprovalCard: React.FC<Props> = ({ reminder, approval: a, canAnswer
         <div className="min-w-0">
           <p>
             {a.status === 'approved' && `${a.approve_label} · `}
-            {a.status === 'rejected' && `${a.reject_label} · `}
+            {a.status === 'rejected' && `${reworkLabel(a.reject_label)} · `}
             {status.label}
           </p>
           {a.answered_by && a.answered_at && (
@@ -114,12 +119,12 @@ export const ApprovalCard: React.FC<Props> = ({ reminder, approval: a, canAnswer
             {a.approve_label}
           </Button>
           <Button size="sm" variant="outline" onClick={() => setRejecting(true)}>
-            {a.reject_label}
+            {reworkLabel(a.reject_label)}
           </Button>
         </div>
       )}
 
-      <Modal isOpen={rejecting} onClose={() => setRejecting(false)} title={a.reject_label} description="Tell the team what needs to change." maxWidth="md">
+      <Modal isOpen={rejecting} onClose={() => setRejecting(false)} title={reworkLabel(a.reject_label)} description="Tell the team what needs to change." maxWidth="md">
         <form noValidate onSubmit={submitRejection} className="space-y-4">
           <p className="rounded-[var(--tm-radius-sm)] bg-[var(--tm-card-muted)] p-3.5 text-[13px] text-[var(--tm-ink-soft)]">{a.question}</p>
           <div>
@@ -141,7 +146,7 @@ export const ApprovalCard: React.FC<Props> = ({ reminder, approval: a, canAnswer
               Cancel
             </Button>
             <Button type="submit" variant="danger" disabled={!reason.trim()}>
-              {a.reject_label}
+              {reworkLabel(a.reject_label)}
             </Button>
           </div>
         </form>

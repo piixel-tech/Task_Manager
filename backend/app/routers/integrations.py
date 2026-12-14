@@ -93,13 +93,17 @@ def _out(provider: Provider, conn: IntegrationConnection) -> ConnectionOut:
     )
 
 
+def _area(user: User | None) -> str:
+    return {"admin": "/admin", "client": "/client"}.get(user.role if user else "", "/app")
+
+
 def _home(user: User | None) -> str:
-    return f"{settings.FRONTEND_URL.rstrip('/')}{'/admin' if user and user.role == 'admin' else '/app'}/settings/connected-apps"
+    return f"{settings.FRONTEND_URL.rstrip('/')}{_area(user)}/settings/connected-apps"
 
 
 @router.get("", response_model=list[ProviderOut])
 async def list_apps(user: User = Depends(get_current_user)) -> list[ProviderOut]:
-    require(user, "integration.manage")
+    require(user, "google.drive")
     mine = {c.provider: c for c in await IntegrationConnection.find(IntegrationConnection.user_id == user.id).to_list()}
     out = []
     for p in registry.all_providers():
@@ -114,7 +118,7 @@ async def list_apps(user: User = Depends(get_current_user)) -> list[ProviderOut]
             ProviderOut(
                 key=p.key,
                 name=p.name,
-                description=p.description,
+                description="Drive, Docs and Sheets: attach your own files." if user.role == "client" else p.description,
                 configured=problem is None,
                 setup_problem=problem,
                 extras=p.public_extras(),
@@ -134,7 +138,7 @@ async def client_config(provider_key: str, user: User = Depends(get_current_user
 @router.post("/{provider_key}/connect", response_model=ConnectOut)
 async def connect(provider_key: str, user: User = Depends(get_current_user)) -> ConnectOut:
     """Start OAuth: the browser is sent to the returned address and comes back through the callback below."""
-    require(user, "integration.manage")
+    require(user, "google.drive")
     provider = _provider(provider_key, user)
     problem = await provider.setup_problem(user)
     if problem:
@@ -181,7 +185,7 @@ async def callback(
     if error or not code:
         return back("denied" if error == "access_denied" else "error", "" if error == "access_denied" else (error or f"No code from {provider.name}"))
     try:
-        require(user, "integration.manage")
+        require(user, "google.drive")
         async with _connect_locks[(provider.key, user.id)]:
             conn = await provider.complete_connect(user, code, scope)
     except IntegrationError as exc:
@@ -194,8 +198,10 @@ async def callback(
         [user.id],
         type="integration_connected",
         title=f"{provider.name} connected",
-        body=gap or provider.connected_note or "Calendar, Meet, Drive, Docs and Sheets are ready. Your calendars will sync in the background.",
-        link="/admin/settings/connected-apps" if user.role == "admin" else "/app/settings/connected-apps",
+        body=gap
+        or provider.connected_note
+        or ("Drive, Docs and Sheets are ready." if user.role == "client" else "Calendar, Meet, Drive, Docs and Sheets are ready. Your calendars will sync in the background."),
+        link=f"{_area(user)}/settings/connected-apps",
     )
     # Connected, but they unticked part of what we asked for: say so instead of showing a plain success.
     return back("partial", gap) if gap else back("connected")
@@ -203,7 +209,7 @@ async def callback(
 
 @router.delete("/{provider_key}", response_model=DisconnectOut)
 async def disconnect(provider_key: str, user: User = Depends(get_current_user)) -> DisconnectOut:
-    require(user, "integration.manage")
+    require(user, "google.drive")
     provider = _provider(provider_key, user)
     conn = await _mine(provider, user)
     if conn is None:

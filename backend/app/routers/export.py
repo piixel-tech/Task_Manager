@@ -9,6 +9,7 @@ from fastapi.responses import Response
 
 from app.core.deps import require_role
 from app.core.timeutil import as_utc, today_local, tz
+from app.services.attendance import apply_requests
 from app.models import DailyStatus, DeliverablePlan, Project, Subfolder, Task, User
 from app.services.checklist import stages_for
 
@@ -100,6 +101,7 @@ async def export_status(
     query: dict = {}
     if start or end:
         query["date"] = {**({"$gte": start} if start else {}), **({"$lte": end} if end else {})}
+    await apply_requests(date.fromisoformat(start) if start else date(2000, 1, 1), date.fromisoformat(end) if end else date(2100, 1, 1))
     rows_in = await DailyStatus.find(query).sort("+date").to_list()
     people = {u.id: u for u in await User.find_all().to_list()}
     rows = [

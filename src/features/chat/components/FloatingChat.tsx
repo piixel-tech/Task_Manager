@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ExternalLink, MessageCircle, Send, X } from 'lucide-react';
+import { ArrowLeft, ExternalLink, MessageCircleMore, Send, X } from 'lucide-react';
 import { Avatar } from '../../../components/ui/Avatar';
 import { useAuthStore } from '../../../store/authStore';
 import { useChatStore } from '../../../store/useChatStore';
@@ -50,7 +50,10 @@ const MiniThread: React.FC<{ group: ChatGroup; meId: string; onBack: () => void 
     const waiting = outbox.filter((e) => e.groupId === group.id && !known.has(e.clientId)).map((e) => ({ ...e.message, local: { state: e.state, error: e.error } }));
     return [...real, ...waiting].slice(-RECENT_MESSAGES);
   }, [thread?.items, outbox, group.id]);
-  useEffect(() => end.current?.scrollIntoView({ block: 'end' }), [items.length, typing]);
+  // A block body on purpose: newer Chrome returns a Promise from scrollIntoView, which React would try to call as the clean-up.
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'end' });
+  }, [items.length, typing]);
 
   const send = () => {
     const body = text.trim();
@@ -133,7 +136,7 @@ export const FloatingChat: React.FC = () => {
     () => [...groups].filter((g) => !g.archived).sort((a, b) => Date.parse(b.last_message?.at ?? b.created_at) - Date.parse(a.last_message?.at ?? a.created_at)).slice(0, SHOWN),
     [groups]
   );
-  const unread = groups.filter((g) => !g.archived).reduce((n, g) => n + g.unread_count, 0);
+  const unread = groups.filter((g) => !g.archived && g.unread_count > 0).length; // chats with something new, one each
   const current = groups.find((g) => g.id === openId) ?? null;
 
   // The panel closes when you move to another page, and Esc closes it.
@@ -210,11 +213,11 @@ export const FloatingChat: React.FC = () => {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        aria-label={unread ? `Chats, ${unread} unread` : 'Chats'}
+        aria-label={unread ? `Chats, ${unread} unread ${unread === 1 ? 'chat' : 'chats'}` : 'Chats'}
         aria-expanded={open}
         className="fixed z-[60] grid h-14 w-14 place-items-center rounded-full bg-[var(--tm-solid)] text-[var(--tm-solid-ink)] shadow-soft-lg transition-transform hover:scale-105 max-lg:bottom-[calc(5.25rem+env(safe-area-inset-bottom))] max-lg:right-4 lg:bottom-6 lg:right-6"
       >
-        {open ? <X className="h-6 w-6" /> : <MessageCircle className="h-6 w-6" />}
+        {open ? <X className="h-6 w-6" /> : <MessageCircleMore className="h-6 w-6" />}
         {!open && unread > 0 && (
           <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-[var(--tm-danger)] px-1.5 text-[11px] font-bold text-white ring-2 ring-[var(--tm-bg)]">{unread > 99 ? '99+' : unread}</span>
         )}

@@ -319,7 +319,7 @@ export const ARTICLES: HelpArticle[] = [
     q: 'How do I answer an approval from the team?',
     steps: [
       'Open Approvals. Waiting for you lists the questions that need an answer.',
-      'Open one and press the approve or the reject button. Rejecting asks for a reason.',
+      'Open one and press the approve or the rework button. Rework asks for a reason.',
       'Answered ones move to History.'
     ],
     note: 'You are reminded every 24 hours until you answer. You can also answer from the chat itself.',
@@ -364,7 +364,7 @@ export const ARTICLES: HelpArticle[] = [
     for: ['client'],
     q: 'How do I book a meeting with the team?',
     steps: ['Open Calendar, or press Book a meeting next to a team member.', 'Pick one or more people from your project, a day and a free slot.', 'Confirm. The booking is on both calendars, with a Meet link when the host has Google connected.'],
-    note: 'You can add team members of your project. Each is told and can accept, decline or suggest another time.',
+    note: 'You can add team members of your project. Each of them is told.',
     goTo: at('/calendar', 'Open the Calendar'),
     related: ['cl-chat']
   }

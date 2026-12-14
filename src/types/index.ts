@@ -16,6 +16,8 @@ export interface User {
   leftJobDate?: string; // YYYY-MM-DD
   avatarUrl?: string;
   phone?: string;
+  /** Clients only: the business they are from. */
+  clientCompany?: string;
   bio?: string;
   /** Appearance, sound and notification preferences (saved on the account). */
   settings?: import('../services/http/accountApi').UserSettings;

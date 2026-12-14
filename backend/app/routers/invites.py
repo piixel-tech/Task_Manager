@@ -12,6 +12,7 @@ from app.core.timeutil import as_utc
 from app.models import Invite, Project, Subfolder, User
 from app.models.chat import ChatGroup
 from app.schemas.invite import InviteOut, InvitePreview, JoinOut, SignupBody, SignupOut
+from app.services import clients
 from app.services.chat import everyone, member_group, notify_members, publish
 from app.services.projects import brief, load_users
 
@@ -98,6 +99,9 @@ async def join_group(group: ChatGroup, invite: Invite, client: User) -> None:
     """Put a client in the group (once), and on the project if the group is linked to a subfolder."""
     if group.id in client.blocked_group_ids:  # they blocked it: only they can undo that, in Settings
         raise HTTPException(status.HTTP_409_CONFLICT, "You blocked this group. Unblock it in Settings > Blocked to join again.")
+    linked = await _project_of(group)
+    if linked and await clients.was_removed(linked.id, client.id):  # an old link can't undo a removal
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Your access to this project was removed. Ask the team for a new invitation.")
     already = client.id in group.client_ids
     if not already:
         await ChatGroup.find({"_id": group.id}).update(
@@ -106,7 +110,7 @@ async def join_group(group: ChatGroup, invite: Invite, client: User) -> None:
     await Invite.find({"_id": invite.id}).update({"$addToSet": {"used_by": client.id}})
     project = await _project_of(group)
     if project:
-        await Project.find({"_id": project.id}).update({"$addToSet": {"client_ids": client.id}})
+        await clients.grant(project, client.id, invite.created_by)
     if not already:
         group = await ChatGroup.get(group.id)
         await notify_members(
@@ -141,8 +145,7 @@ async def signup_with_invite(token: str, body: SignupBody) -> SignupOut:
     email = body.email.lower()
     if await User.find_one(User.email == email):
         raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists. Log in instead.")
-    project = await _project_of(group)
-    user = User(name=body.name, email=email, password_hash=hash_password(body.password), role="client", company_id=project.company_id if project else None)
+    user = User(name=body.name, email=email, password_hash=hash_password(body.password), role="client")  # clients belong to no company of ours
     try:
         await user.insert()
     except DuplicateKeyError:

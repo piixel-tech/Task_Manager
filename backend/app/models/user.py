@@ -15,6 +15,8 @@ class User(Document):
     company_id: PydanticObjectId | None = None
     avatar_url: str | None = None
     title: str = ""
+    deliverables_seen_at: datetime | None = None  # clients: their last visit to Deliverables (drives the "New" badge)
+    client_company: str = ""  # clients only: the business they are from (they belong to no company of ours)
     phone: str = ""
     bio: str = ""
     birthday: str = ""  # "MM-DD"; shown to the team
@@ -29,6 +31,7 @@ class User(Document):
     focus_until: datetime | None = None  # Focus mode: quiet until then
     custom_themes: list[dict] = Field(default_factory=list)  # up to 5 themes this person built (routers/themes.py)
     mutes: dict[str, str] = Field(default_factory=dict)  # "chat:<id>" / "subfolder:<id>" -> ISO time it ends, or "always"
+    working_hours: list[dict] | None = None  # own hours, Monday first: {start, end, off}; None = the workspace's
     sidebar_state: dict = Field(default_factory=dict)  # which sidebar nodes are open, and their order
     blocked_user_ids: list[PydanticObjectId] = Field(default_factory=list)  # chat: people whose messages this person does not receive
     blocked_group_ids: list[PydanticObjectId] = Field(default_factory=list)  # chat: groups this person left and cannot be added to again

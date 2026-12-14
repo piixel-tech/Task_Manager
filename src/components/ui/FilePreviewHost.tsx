@@ -26,8 +26,8 @@ const KIND_ICON: Record<PreviewKind, React.ElementType> = {
   none: FileIcon
 };
 
-/** What the preview holds once the bytes have arrived. */
-type Loaded = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; blob: Blob; url: string };
+/** What the preview holds: an address the browser loads by itself, or (for what the page draws) the downloaded bytes. */
+type Loaded = { status: 'loading'; percent?: number } | { status: 'error'; message: string } | { status: 'ready'; blob: Blob | null; url: string };
 
 const readText = (blob: Blob): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -187,6 +187,32 @@ const TextView: React.FC<{ blob: Blob; csv: boolean; onFail: (m: string) => void
   );
 };
 
+/** Word, Excel, CSV and text drawn inside another window (the Assets Dump's), with the same viewers as the full preview. */
+export const DocumentPreview: React.FC<{ url: string; name: string; kind: 'docx' | 'xlsx' | 'csv' | 'text' }> = ({ url, name, kind }) => {
+  const [blob, setBlob] = useState<Blob | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const fail = useCallback((m: string) => setFailure(m), []);
+  useEffect(() => {
+    let live = true;
+    setBlob(null);
+    setFailure(null);
+    api
+      .get<Blob>(url.replace(/^\/api\/v1/, ''), { responseType: 'blob' })
+      .then(({ data }) => live && setBlob(data))
+      .catch(() => live && setFailure('This file could not be opened here. You can still download it.'));
+    return () => {
+      live = false;
+    };
+  }, [url]);
+  if (failure) return <Message>{failure}</Message>;
+  if (!blob) return <Message>Opening {name}…</Message>;
+  return (
+    <div className="max-h-[60vh] w-full self-stretch overflow-auto text-left">
+      {kind === 'docx' ? <DocxView blob={blob} onFail={fail} /> : kind === 'xlsx' ? <XlsxView blob={blob} onFail={fail} /> : <TextView blob={blob} csv={kind === 'csv'} onFail={fail} />}
+    </div>
+  );
+};
+
 /**
  * The one file preview for the whole app (mounted once). Clicking a file anywhere opens it here: name, size, who uploaded it and when;
  * Download (the only thing that saves a file), Open in new tab, previous / next when there are several files, Esc or a click outside to close.
@@ -204,7 +230,7 @@ export const FilePreviewHost: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const fail = useCallback((m: string) => setFailure(m), []);
 
-  // Fetch the bytes with the login token whenever the file changes.
+  // Whenever the file changes: pictures, PDFs, video and audio get a direct address (they appear as they arrive); the rest is fetched.
   useEffect(() => {
     if (!file) return;
     let live = true;
@@ -212,15 +238,23 @@ export const FilePreviewHost: React.FC = () => {
     setLoaded({ status: 'loading' });
     setFailure(null);
     setZoom(1);
-    api
-      .get<Blob>(file.url.replace(/^\/api\/v1/, ''), { responseType: 'blob' })
-      .then(({ data }) => {
+    const load = async () => {
+      if (kind === 'none') return setLoaded({ status: 'ready', blob: null, url: '' }); // nothing to show, so nothing to wait for
+      if (kind === 'image' || kind === 'pdf' || kind === 'video' || kind === 'audio') {
+        const direct = await assetApi.directUrl(file.url);
         if (!live) return;
-        const blob = new Blob([data], { type: mimeFor(file, kind) });
-        objectUrl = URL.createObjectURL(blob);
-        setLoaded({ status: 'ready', blob, url: objectUrl });
-      })
-      .catch((err) => live && setLoaded({ status: 'error', message: err instanceof Error ? err.message : 'Could not open the file' }));
+        if (direct) return setLoaded({ status: 'ready', blob: null, url: direct });
+      }
+      const { data } = await api.get<Blob>(file.url.replace(/^\/api\/v1/, ''), {
+        responseType: 'blob',
+        onDownloadProgress: (e) => live && e.total && setLoaded({ status: 'loading', percent: Math.round((100 * e.loaded) / e.total) })
+      });
+      if (!live) return;
+      const blob = new Blob([data], { type: mimeFor(file, kind) });
+      objectUrl = URL.createObjectURL(blob);
+      setLoaded({ status: 'ready', blob, url: objectUrl });
+    };
+    load().catch((err) => live && setLoaded({ status: 'error', message: err instanceof Error ? err.message : 'Could not open the file' }));
     return () => {
       live = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
@@ -309,7 +343,7 @@ export const FilePreviewHost: React.FC = () => {
   const sub = [formatBytes(file.size), file.owner?.name ? `Uploaded by ${file.owner.name}` : null, file.created_at ? formatDate(file.created_at, 'MMM d, yyyy, h:mm a') : null].filter(Boolean).join(' · ');
 
   const body = (() => {
-    if (loaded.status === 'loading') return <Message>Opening {file.name}…</Message>;
+    if (loaded.status === 'loading') return <Message>Opening {file.name}…{loaded.percent ? ` ${loaded.percent}%` : ''}</Message>;
     if (loaded.status === 'error') return <FileCard file={file} kind="none" reason={`${loaded.message}. You can still download it.`} onDownload={download} busy={busy} />;
     if (failure) return <FileCard file={file} kind={kind} reason={failure} onDownload={download} busy={busy} />;
     switch (kind) {
@@ -336,11 +370,11 @@ export const FilePreviewHost: React.FC = () => {
         );
       case 'text':
       case 'csv':
-        return <TextView blob={loaded.blob} csv={kind === 'csv'} onFail={fail} />;
+        return <TextView blob={loaded.blob!} csv={kind === 'csv'} onFail={fail} />;
       case 'docx':
-        return <DocxView blob={loaded.blob} onFail={fail} />;
+        return <DocxView blob={loaded.blob!} onFail={fail} />;
       case 'xlsx':
-        return <XlsxView blob={loaded.blob} onFail={fail} />;
+        return <XlsxView blob={loaded.blob!} onFail={fail} />;
       default:
         return (
           <FileCard

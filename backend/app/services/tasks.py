@@ -195,16 +195,19 @@ async def _requirement_refs(tasks: list[Task], projects: dict, viewer: User) -> 
     if not ids or viewer.role == "client":
         return {}
     reqs = {r.id: r for r in await Requirement.find({"_id": {"$in": ids}}).to_list()}
-    visible: dict[PydanticObjectId, bool] = {}
+    tags: dict[PydanticObjectId, list] = {}
     out: dict[PydanticObjectId, RequirementRef] = {}
     for t in tasks:
         req = reqs.get(t.requirement_id) if t.requirement_id else None
+        if req is not None and req.deleted_at is not None:
+            req = None
         project = projects.get(req.project_id) if req else None
         if req is None or project is None:
             continue
-        if req.project_id not in visible:
-            visible[req.project_id] = can(viewer, "requirement.view", siblings=await subfolders_of(project.id), project=project)
-        if visible[req.project_id]:
+        if req.project_id not in tags:
+            tags[req.project_id] = await subfolders_of(project.id)
+        tag = next((s for s in tags[req.project_id] if s.id == req.subfolder_id), None)
+        if can(viewer, "requirement.view", tag, siblings=tags[req.project_id], project=project):
             out[t.id] = RequirementRef(id=req.id, title=req.title, project_id=req.project_id)
     return out
 
@@ -243,6 +246,8 @@ async def task_outs(tasks: list[Task], viewer: User) -> list[TaskOut]:
     for r in reviews:
         rounds[r.task_id] = rounds.get(r.task_id, 0) + 1
 
+    from app.services import signoff  # late: signoff uses this module
+
     groups = {g.id: g for g in group_rows}
     # Both need the answers above, not each other: asked together
     requirements, on_task = await asyncio.gather(_requirement_refs(tasks, projects, viewer), participants_of(tasks))
@@ -261,7 +266,7 @@ async def task_outs(tasks: list[Task], viewer: User) -> list[TaskOut]:
         my_progress = t.progress_of(viewer.id) if mine_on else t.progress
         open_task = my_status in OPEN_STATUSES
         waiting = pending.get(t.id, [])
-        review = next((r for r in waiting if r.approver_id == viewer.id), None) or (waiting[0] if waiting else None)
+        review = next((r for r in waiting if signoff.can_decide(viewer, r, sub)), None) or (waiting[0] if waiting else None)
         done_n = sum(1 for uid in t.assignee_ids if t.status_of(uid) == "approved")
         out.append(
             TaskOut(
@@ -306,11 +311,14 @@ async def task_outs(tasks: list[Task], viewer: User) -> list[TaskOut]:
                 timer_started_at=as_utc(log.started_at) if log else None,
                 created_at=t.created_at,
                 can_edit=can(viewer, "task.edit", sub, creator_id=t.created_by) and t.status != "approved",
+                client_visible=t.client_visible,
+                can_set_client_visibility=can(viewer, "task.edit", sub, creator_id=t.created_by),
                 can_edit_details=can(viewer, "task.edit_details", sub, creator_id=t.created_by, target_id=t.target_for(viewer.id)) and t.status != "approved",
                 can_work=open_task and can(viewer, "task.work", sub, target_id=t.target_for(viewer.id)),
                 pending_review_id=review.id if review else None,
-                can_review=bool(review) and can(viewer, "task.review", sub, approver_id=review.approver_id),
+                can_review=bool(review) and signoff.can_decide(viewer, review, sub),
                 review_rounds=rounds.get(t.id, 0),
+                approval_badges=signoff.badges([r for r in reviews if r.task_id == t.id], opens) if viewer.role != "client" else [],
                 can_open=opens,
             )
         )

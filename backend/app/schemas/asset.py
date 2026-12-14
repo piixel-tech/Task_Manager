@@ -93,7 +93,7 @@ class LinkAdd(BaseModel):
 
 
 class AssetEdit(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=255)
+    name: str | None = Field(default=None, max_length=255)  # a link's title may be emptied: its site name is shown
     tags: list[str] | None = Field(default=None, max_length=MAX_TAGS)
     note: str | None = Field(default=None, max_length=1000)
 

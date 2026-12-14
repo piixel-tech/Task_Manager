@@ -34,6 +34,7 @@ class TaskCreate(BaseModel):
     due_date: str | None = None
     priority: Priority = "medium"
     asset_ids: list[PydanticObjectId] = Field(default_factory=list, max_length=MAX_ASSETS)
+    client_visible: bool = False  # "Hide from client" starts on
 
     @model_validator(mode="after")
     def _someone(self) -> "TaskCreate":
@@ -115,6 +116,13 @@ class AssigneeOut(BaseModel):
     timer_running: bool = False
 
 
+class ApprovalBadge(BaseModel):
+    """Where a task's sign-off stands: "Waiting for client", "Client rejected" (+ reason)..."""
+
+    kind: Literal["waiting_head", "waiting_admin", "waiting_client", "client_approved", "client_rejected"]
+    reason: str | None = None
+
+
 class TaskOut(BaseModel):
     id: PydanticObjectId
     project_id: PydanticObjectId
@@ -150,10 +158,13 @@ class TaskOut(BaseModel):
     created_at: datetime
     can_edit: bool  # details, assets, reassign, delete
     can_edit_details: bool = False  # details and assets: also the creator and the assignee
+    client_visible: bool = True  # false: hidden from the project's clients
+    can_set_client_visibility: bool = False  # whoever may edit the task
     can_work: bool  # progress and timer (the assignee, while the task is open)
     pending_review_id: PydanticObjectId | None = None  # the submission awaiting a decision
     can_review: bool = False  # the viewer may approve / request changes on it
     review_rounds: int = 0
+    approval_badges: list[ApprovalBadge] = Field(default_factory=list)
     can_open: bool = True  # on the task (created it, assigned to it or picked to review it): only they can open its details
 
 

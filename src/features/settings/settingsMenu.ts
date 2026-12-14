@@ -1,5 +1,5 @@
 import type React from 'react';
-import { Ban, Bell, Building2, Gift, HelpCircle, Mail, Keyboard, KeyRound, Palette, PartyPopper, Plug, Settings2, Goal, ShieldCheck, Trash2, User, Users } from 'lucide-react';
+import { Ban, Bell, Bot, Building2, CalendarClock, Gift, HelpCircle, Mail, Keyboard, KeyRound, Palette, PartyPopper, Plug, Settings2, Goal, ShieldCheck, Trash2, User, Users } from 'lucide-react';
 import type { UserRole } from '../../types';
 
 export interface SettingsItem {
@@ -13,17 +13,19 @@ export interface SettingsItem {
 const EVERYONE: UserRole[] = ['admin', 'employee', 'client'];
 const TEAM: UserRole[] = ['admin', 'employee'];
 
-/** "Me": the same list for admins and employees; clients get a shorter one (no Focus mode, Connected apps or shortcuts). */
+/** "Me": the same list for admins and employees; clients get a shorter one (no Focus mode or calendar hours). */
 export const ME_ITEMS: SettingsItem[] = [
   { id: 'profile', label: 'My profile', icon: User, roles: EVERYONE },
   { id: 'password', label: 'Change password', icon: KeyRound, roles: EVERYONE },
   { id: 'security', label: 'Security', icon: ShieldCheck, roles: EVERYONE },
   { id: 'notifications', label: 'Notifications and sound', icon: Bell, roles: EVERYONE },
   { id: 'focus', label: 'Focus mode', icon: Goal, roles: TEAM },
+  { id: 'working-hours', label: 'Calendar hours', icon: CalendarClock, roles: TEAM },
   { id: 'appearance', label: 'Appearance', icon: Palette, roles: EVERYONE },
   { id: 'blocked', label: 'Blocked', icon: Ban, roles: EVERYONE },
-  { id: 'connected-apps', label: 'Connected apps', icon: Plug, roles: TEAM },
-  { id: 'shortcuts', label: 'Keyboard shortcuts', icon: Keyboard, roles: TEAM },
+  { id: 'connected-apps', label: 'Connected apps', icon: Plug, roles: EVERYONE },
+  { id: 'ai', label: 'AI & MCP', icon: Bot, roles: EVERYONE },
+  { id: 'shortcuts', label: 'Keyboard shortcuts', icon: Keyboard, roles: EVERYONE },
   { id: 'help', label: 'Help', icon: HelpCircle, roles: EVERYONE }
 ];
 

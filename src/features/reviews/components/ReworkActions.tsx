@@ -7,7 +7,7 @@ import { useConfirm } from '../../../hooks/useConfirm';
 import { reviewApi, type Review } from '../../../services/http/reviewApi';
 
 /**
- * On a decided review: "Send for re-work" (approved work goes back to In progress, with a reason the assignee is told) and, once it
+ * On a decided review: "Send for rework" (approved work goes back to In progress, with a reason the assignee is told) and, once it
  * has been sent back, "Change back to Approved" until the assignee submits again. Only the reviewer gets them: the server says so
  * through `can_rework` / `can_undo_rework`.
  */
@@ -27,17 +27,17 @@ export const ReworkActions: React.FC<{ review: Review; onDone: () => void }> = (
 
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!reason.trim()) return setError('Say why it needs re-work');
+    if (!reason.trim()) return setError('Say why it needs rework');
     setError(null);
     const ok = await confirm({
-      title: `Send “${r.task_title}” for re-work?`,
+      title: `Send “${r.task_title}” for rework?`,
       message: `It goes back to In progress and ${who} is told why. The approval stays in the history.`,
-      confirmLabel: 'Send for re-work',
+      confirmLabel: 'Send for rework',
       danger: true,
       action: async () => {
         await reviewApi.rework(r.id, reason.trim());
       },
-      successTitle: 'Sent for re-work'
+      successTitle: 'Sent for rework'
     });
     if (ok) {
       close();
@@ -62,7 +62,7 @@ export const ReworkActions: React.FC<{ review: Review; onDone: () => void }> = (
     <>
       {r.can_rework && (
         <Button size="sm" variant="outline" onClick={() => setAsking(true)} leftIcon={<RotateCcw className="h-4 w-4" />}>
-          Send for re-work
+          Send for rework
         </Button>
       )}
       {r.can_undo_rework && (
@@ -70,7 +70,7 @@ export const ReworkActions: React.FC<{ review: Review; onDone: () => void }> = (
           Change back to Approved
         </Button>
       )}
-      <Modal isOpen={asking} onClose={close} title="Send for re-work" description={`${who} gets this task back In progress, with your reason.`} maxWidth="lg">
+      <Modal isOpen={asking} onClose={close} title="Send for rework" description={`${who} gets this task back In progress, with your reason.`} maxWidth="lg">
         <form noValidate onSubmit={send} className="space-y-4">
           {error && <div className="tm-error px-4 py-3 text-xs font-semibold">{error}</div>}
           <Textarea id="rework-reason" label="Reason (required)" rows={4} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={2000} placeholder="What needs to be redone?" autoFocus />
@@ -79,7 +79,7 @@ export const ReworkActions: React.FC<{ review: Review; onDone: () => void }> = (
               Cancel
             </Button>
             <Button type="submit" variant="danger">
-              Send for re-work
+              Send for rework
             </Button>
           </div>
         </form>

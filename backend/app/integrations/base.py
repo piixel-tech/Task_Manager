@@ -51,8 +51,8 @@ class Provider(ABC):
     disconnect_note: str | None = None  # likewise for "disconnected"
 
     def allowed(self, user: User) -> bool:
-        """May this person see and manage the app at all? Default: anyone who may manage integrations."""
-        return True
+        """May this person see and manage the app at all? Default: the team."""
+        return user.role != "client"
 
     @abstractmethod
     async def setup_problem(self, user: User) -> str | None:

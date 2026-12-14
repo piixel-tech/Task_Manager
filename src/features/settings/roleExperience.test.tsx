@@ -31,8 +31,8 @@ vi.mock('./sections/AdminSections', () => ({
   WorkspaceSection: () => <p>workspace-body</p>
 }));
 
-const ME_TEAM = ['My profile', 'Change password', 'Security', 'Notifications and sound', 'Focus mode', 'Appearance', 'Blocked', 'Connected apps', 'Keyboard shortcuts', 'Help'];
-const ME_CLIENT = ['My profile', 'Change password', 'Security', 'Notifications and sound', 'Appearance', 'Blocked', 'Help'];
+const ME_TEAM = ['My profile', 'Change password', 'Security', 'Notifications and sound', 'Focus mode', 'Calendar hours', 'Appearance', 'Blocked', 'Connected apps', 'AI & MCP', 'Keyboard shortcuts', 'Help'];
+const ME_CLIENT = ['My profile', 'Change password', 'Security', 'Notifications and sound', 'Appearance', 'Blocked', 'Connected apps', 'AI & MCP', 'Keyboard shortcuts', 'Help'];
 const ADMIN_ONLY = ['People', 'Companies', 'Workspace settings', 'Festival theme', 'Festival greetings', 'Email', 'Trash'];
 
 const person = (role: UserRole, id = `${role}-1`): User =>
@@ -58,7 +58,7 @@ describe('what each role gets', () => {
     expect(labels(admin[1].items)).toEqual(ADMIN_ONLY);
   });
 
-  it('clients get a shorter list: no Focus mode, no Connected apps, no Admin', () => {
+  it('clients get a shorter list: no Focus mode, no Admin', () => {
     const client = settingsGroupsFor('client');
     expect(client.map((g) => g.title)).toEqual(['Me']);
     expect(labels(client[0].items)).toEqual(ME_CLIENT);
@@ -116,8 +116,8 @@ describe('the settings page', () => {
     }
   });
 
-  it('a client cannot open Connected apps, Focus mode or Keyboard shortcuts, or any admin section', () => {
-    for (const id of ['connected-apps', 'focus', 'shortcuts', 'people']) {
+  it('a client cannot open Focus mode or any admin section', () => {
+    for (const id of ['focus', 'people']) {
       cleanup();
       settingsAt('client', `/client/settings/${id}`);
       expect(where()).toBe('/client/settings/profile');
@@ -230,7 +230,7 @@ describe('the avatar menu', () => {
   it('links into the role\'s own settings and its own profile view', () => {
     open('client');
     const hrefs = screen.getAllByRole('menuitem').map((m) => m.getAttribute('href'));
-    expect(hrefs.slice(0, 7)).toEqual(['profile', 'password', 'security', 'notifications', 'appearance', 'blocked', 'help'].map((id) => `/client/settings/${id}`));
+    expect(hrefs.slice(0, 10)).toEqual(['profile', 'password', 'security', 'notifications', 'appearance', 'blocked', 'connected-apps', 'ai', 'shortcuts', 'help'].map((id) => `/client/settings/${id}`));
     expect(screen.queryAllByRole('link').some((a) => a.getAttribute('href') === '/client/people/client-1')).toBe(false);
   });
 });

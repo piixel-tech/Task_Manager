@@ -5,8 +5,7 @@ import { Select } from '../../../components/ui/Select';
 import { ApproverPicker } from './ApproverPicker';
 import { Textarea } from '../../../components/ui/Input';
 import type { LeaveDuration, LeaveType } from '../../../services/http/leaveApi';
-import { useWorkspaceStore } from '../../../store/useWorkspaceStore';
-import { datesText, DURATION_LABEL, durationText, TYPE_LABEL } from '../leaveUtils';
+import { datesText, DURATION_LABEL, TYPE_LABEL } from '../leaveUtils';
 import { useLeaveForm } from './useLeaveForm';
 
 interface Props {
@@ -30,7 +29,6 @@ export const LeaveRequestModal: React.FC<Props> = ({ isOpen, onClose, start, end
     }
   });
   const { admins } = f;
-  useWorkspaceStore((s) => s.workspace); // the half labels carry the workspace hours: follow them when they change
 
   return (
     <Modal
@@ -51,7 +49,7 @@ export const LeaveRequestModal: React.FC<Props> = ({ isOpen, onClose, start, end
             label="Duration"
             value={f.duration}
             onChange={(e) => f.setDuration(e.target.value as LeaveDuration)}
-            options={(Object.keys(DURATION_LABEL) as LeaveDuration[]).map((v) => ({ value: v, label: durationText(v) }))}
+            options={(Object.keys(DURATION_LABEL) as LeaveDuration[]).map((v) => ({ value: v, label: DURATION_LABEL[v] }))}
           />
         )}
         <Textarea label="Reason" rows={3} value={f.reason} onChange={(e) => f.setReason(e.target.value)} maxLength={500} placeholder="Why do you need it?" required />

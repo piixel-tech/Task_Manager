@@ -8,9 +8,6 @@ export const isOverdue = (t: Pick<ApiTask, 'due_date' | 'status'>): boolean =>
   ['todo', 'in_progress', 'changes_requested'].includes(t.status) &&
   isBefore(parseISO(t.due_date), startOfDay(new Date()));
 
-export const progressTone = (t: Pick<ApiTask, 'progress' | 'status'>): 'primary' | 'ok' | 'warn' =>
-  t.status === 'approved' ? 'ok' : t.status === 'changes_requested' ? 'warn' : 'primary';
-
 /** Label for the task status, in the words used on screen. */
 export const STATUS_LABEL: Record<ApiTask['status'], string> = {
   todo: 'To do',

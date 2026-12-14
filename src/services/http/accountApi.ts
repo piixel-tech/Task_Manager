@@ -82,6 +82,8 @@ export interface ProfileInput {
   title?: string;
   phone?: string;
   bio?: string;
+  /** Clients only. */
+  client_company?: string;
   /** "MM-DD", or "" to clear. */
   birthday?: string;
   /** Optional and private; "null" clears it. */

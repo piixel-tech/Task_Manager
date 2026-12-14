@@ -250,6 +250,12 @@ async def stop_channel(token: str, channel_id: str, resource_id: str) -> None:
 DRIVE_FILE_FIELDS = "id,name,mimeType,size,webViewLink,iconLink,modifiedTime,trashed"
 
 
+async def drive_email(token: str) -> str | None:
+    """The address of the signed-in Google account, as far as Drive access shows it."""
+    data = await _api("GET", "/about", token, base=DRIVE_API, params={"fields": "user(emailAddress)"})
+    return (data.get("user") or {}).get("emailAddress")
+
+
 async def get_drive_file(token: str, file_id: str) -> dict:
     return await _api("GET", f"/files/{_q(file_id)}", token, base=DRIVE_API, params={"fields": DRIVE_FILE_FIELDS, "supportsAllDrives": "true"})
 

@@ -89,6 +89,8 @@ Always use the variables (`bg-[var(--tm-card)]`), never hex, so dark mode keeps 
 
 **Contrast (known gaps).** The palette values are the spec's. Two combinations fall below WCAG AA for small text: muted `#7b7986` on the canvas `#f3f1f6` is about 3.7:1, and `--tm-primary-dark` `#8f7fbf` on white is about 3.6:1 (on the tint about 2.9:1). Both pass for large or bold text and UI components (3:1) but not 4.5:1 body-size text. If this matters, darken them to `#6f6c7c` and `#7461ad` in `theme.css`; nothing else needs to change. Charcoal on lavender (`#2a2933` on `#c4b5e0`) is about 8:1, white on charcoal 12:1+.
 
+**Project colours.** `--tm-proj-1`…`8` (`projectColor(id)`) mark which project something belongs to on Tasks, as a bar or dot next to the name (no icon tiles). They identify, never signal status.
+
 ## Shape, depth, glass
 
 - Radii: `--tm-radius-sm 14`, `-md 20`, `-lg 28`, `-xl 32`, `-card 20`, `-pill 999`.

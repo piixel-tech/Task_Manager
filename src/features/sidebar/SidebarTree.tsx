@@ -3,12 +3,11 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowDown,
   ArrowUp,
-  Briefcase,
+  FolderKanban,
   CheckSquare,
   ChevronRight,
   ClipboardList,
   Folder,
-  FolderOpen,
   FolderPlus,
   ListChecks,
   MessageSquarePlus,
@@ -222,7 +221,7 @@ export const SidebarTree: React.FC<Props> = ({ prefix, onNavigate }) => {
                 <div className="group/row flex items-center">
                   {chevron(`p:${p.id}`, p.name)}
                   <NavLink to={projectPath(p)} end onClick={onNavigate} className={({ isActive }) => `flex min-w-0 flex-1 items-center gap-2 rounded-full py-2 pl-2 pr-2 text-[13px] font-semibold ${linkTone(isActive)}`}>
-                    {expanded ? <FolderOpen className={ICON} strokeWidth={2.1} /> : <Briefcase className={ICON} strokeWidth={2.1} />}
+                    <FolderKanban className={ICON} strokeWidth={2.1} />
                     <span className="flex-1 truncate">{p.name}</span>
                     {badge(p.open_tasks)}
                     <span className="inline-flex min-w-[22px] shrink-0 items-center justify-center rounded-full bg-[var(--tm-bg-sunken)] px-1.5 py-0.5 text-[10.5px] font-bold tabular-nums text-[var(--tm-ink-soft)]" aria-label={`${subs.length} subfolders`}>

@@ -60,7 +60,7 @@ async def month_summary(month: str) -> MonthSummary:
         row.working_days, _ = await _schedule(u, first, last, today)
         minutes: list[int] = []
         for r in sorted(by_user.get(u.id, []), key=lambda r: r.date):
-            login = None if r.status in ("absent", "leave") else as_utc(r.first_set_at or r.set_at)
+            login = None if r.status == "leave" else att.login_of(r)
             late = att.late_by(r.status, login, start)
             setattr(row, r.status, getattr(row, r.status) + 1)
             if late is not None and late > 0:

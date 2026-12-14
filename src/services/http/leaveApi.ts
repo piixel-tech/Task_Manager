@@ -29,6 +29,9 @@ export interface LeaveRequest {
   decided_by: UserBrief | null;
   /** What it was when it was cancelled. */
   cancelled_from?: 'pending' | 'approved' | null;
+  /** The person's hours on the first day: where a half day splits. */
+  work_start?: string | null;
+  work_end?: string | null;
   /** When the employee was shown the decision popup (set once, so no device shows it again). */
   decision_seen_at?: string | null;
 }

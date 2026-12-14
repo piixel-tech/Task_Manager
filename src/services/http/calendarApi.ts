@@ -125,6 +125,10 @@ export interface Booking {
   host_user_id: string;
   /** null when I am not in the meeting. */
   booked_by: string | null;
+  /** A client booked it: confirmed, nobody is asked to answer. */
+  by_client?: boolean;
+  /** The client's name, when one booked it. */
+  booked_by_name?: string;
   start: string;
   end: string;
   title: string;

@@ -63,7 +63,7 @@ export const TimePicker: React.FC<TimePickerProps> = ({ label, value, onChange, 
   const shown = (field: 'hour' | 'minute') => (draft?.field === field ? draft.text : p ? pad(field === 'hour' ? p.hour : p.minute) : '');
   const arrow = 'grid h-5 w-8 place-items-center rounded-full text-[var(--tm-ink-muted)] hover:bg-[var(--tm-bg-sunken)] hover:text-[var(--tm-ink)] disabled:opacity-40 max-md:h-7';
   const num =
-    'h-8 w-10 rounded-full bg-transparent text-center text-[16px] font-semibold tabular-nums text-[var(--tm-ink)] outline-none placeholder:text-[var(--tm-ink-muted)] focus:bg-[var(--tm-primary-soft)] disabled:opacity-60';
+    'h-8 w-10 max-lg:min-w-11 rounded-full bg-transparent text-center text-[16px] font-semibold tabular-nums text-[var(--tm-ink)] outline-none placeholder:text-[var(--tm-ink-muted)] focus:bg-[var(--tm-primary-soft)] disabled:opacity-60';
 
   const column = (field: 'hour' | 'minute', label: string) => (
     <div className="flex flex-col items-center">
@@ -121,7 +121,7 @@ export const TimePicker: React.FC<TimePickerProps> = ({ label, value, onChange, 
                 aria-checked={on}
                 disabled={disabled}
                 onClick={() => set(current.hour, current.minute, half === 'PM')}
-                className={`h-6 min-w-10 rounded-full px-2 text-[12px] font-bold transition-colors max-md:h-7 ${
+                className={`h-6 min-w-10 max-lg:min-w-11 rounded-full px-2 text-[12px] font-bold transition-colors max-md:h-7 ${
                   on ? 'bg-[var(--tm-solid)] text-[var(--tm-solid-ink)]' : 'text-[var(--tm-ink-soft)] hover:bg-[var(--tm-bg-sunken)]'
                 }`}
               >

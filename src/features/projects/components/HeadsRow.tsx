@@ -44,7 +44,7 @@ export const HeadsRow: React.FC<{ heads: UserBrief[] }> = ({ heads }) => {
           setOpen((o) => !o);
         }}
         onKeyDown={(e) => e.stopPropagation()}
-        className="flex min-w-0 items-center gap-2 rounded-full outline-none focus-visible:shadow-glow"
+        className="flex min-w-0 max-w-full items-center gap-2 rounded-full outline-none focus-visible:shadow-glow"
       >
         <AvatarStack people={heads.map((h) => ({ id: h.id, name: h.name, avatarUrl: h.avatar_url ?? undefined }))} max={3} size="xs" spreadOnHover={false} />
         <span className="truncate text-[12px] font-semibold text-[var(--tm-ink)]">{text}</span>

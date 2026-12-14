@@ -29,7 +29,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
 
   return (
     <StaggerItem className={`flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between ${className}`}>
-      <div className="flex min-w-0 items-center gap-4">
+      <div className="flex min-w-0 items-start gap-4 sm:items-center">
         {backTo && (!backPhoneOnly || phone) && <BackButton fallback={backTo} />}
         <div className="min-w-0">
           <h1 className="text-[30px] font-extrabold leading-[1.1] tracking-[-0.035em] text-[var(--tm-ink)] sm:text-[40px]">

@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   addMinutes,
   addMonths,
@@ -47,7 +47,6 @@ import { Modal } from '../../../components/ui/Modal';
 import { BookingConfirmedModal } from '../components/BookingConfirmedModal';
 import { BookingAnswer, BookingResponses } from '../components/BookingAnswer';
 import { EmailInvite, guestPayload, MemberSelect, type GuestPerson } from '../components/GuestFields';
-import { MeetingRequests } from '../components/MeetingRequests';
 import { directoryApi } from '../../../services/http/directoryApi';
 import { KIND_META, type DayKind } from '../dayStatusMeta';
 
@@ -92,6 +91,17 @@ export const CalendarPage: React.FC = () => {
 
   const hostId = params.userId ?? me?.id ?? '';
   const isOwn = hostId === me?.id;
+  // Meeting a client: picked under "Clients", the time is booked on my own calendar with them as a guest.
+  const [search] = useSearchParams();
+  const [clients, setClients] = useState<{ id: string; name: string; avatar_url: string | null }[]>([]);
+  const client = isOwn ? clients.find((c) => c.id === search.get('client')) : undefined;
+  useEffect(() => {
+    if (!me || me.role === 'client') return;
+    directoryApi
+      .team({ includeClients: true })
+      .then((rows) => setClients(rows.filter((r) => r.role === 'client')))
+      .catch(() => {});
+  }, [me?.id, me?.role]); // eslint-disable-line react-hooks/exhaustive-deps
   const prefix = me?.role === 'admin' ? '/admin' : '/app';
 
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
@@ -227,7 +237,7 @@ export const CalendarPage: React.FC = () => {
     const st = statusByDate.get(ymd(day));
     return off?.kind === 'weekoff' && (st === 'present' || st === 'wfh') ? null : off;
   };
-  const canBook = !isOwn && me?.role !== 'client' && !isPastDay && !onLeave;
+  const canBook = (!isOwn || !!client) && me?.role !== 'client' && !isPastDay && !onLeave;
 
   const approvedLeaveOn = (day: Date) => !!statuses.find((s) => s.date === ymd(day))?.approved_leave;
   /** What a day is, for the mini month's tooltip and summary line. */
@@ -368,7 +378,7 @@ export const CalendarPage: React.FC = () => {
     const saved: { booking: Booking | null } = { booking: null };
     await confirm({
       title: `Book ${label}?`,
-      message: `${host?.name ?? 'This person'} will be notified.`,
+      message: `${client ? client.name : (host?.name ?? 'This person')} will be notified.`,
       confirmLabel: 'Book slot', send: true,
       action: async () => {
         saved.booking = await bookingApi.create({
@@ -382,7 +392,7 @@ export const CalendarPage: React.FC = () => {
       },
       successTitle: 'Slot booked',
       successMessage:
-        memberIds.length + emails.length
+        !client && memberIds.length + emails.length
           ? `${label}. Google is emailing ${memberIds.length + emails.length} guest${memberIds.length + emails.length === 1 ? '' : 's'}.`
           : label
     }).then((ok) => {
@@ -394,6 +404,7 @@ export const CalendarPage: React.FC = () => {
         setEmails([]);
         load();
         if (saved.booking) setConfirmed(saved.booking);
+        if (client) navigate(`${prefix}/calendar`, { replace: true });
       }
     });
   };
@@ -413,6 +424,10 @@ export const CalendarPage: React.FC = () => {
   // The guest picker needs everyone (admins, employees and clients of every company, no paging), so it comes from its own endpoint,
   // fetched each time the dialog opens: people added since the page loaded show up too.
   const dialogOpen = !!slotStart && canBook;
+  useEffect(() => {
+    if (client) setMemberIds((ids) => (ids.includes(client.id) ? ids : [client.id]));
+    else setMemberIds([]);
+  }, [client?.id, dialogOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!dialogOpen) return;
     directoryApi
@@ -540,7 +555,6 @@ export const CalendarPage: React.FC = () => {
         </div>
       )}
 
-      {isOwn && <MeetingRequests openOnly />}
 
       {/* break-words: a long link in a booking, note or Google event must wrap, never push the page sideways. */}
       <div className="grid grid-cols-1 gap-6 break-words xl:grid-cols-[300px_minmax(0,1fr)]">
@@ -619,6 +633,40 @@ export const CalendarPage: React.FC = () => {
                     );
                   })}
                 </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {clients.length > 0 && (
+            <Card>
+              <CardContent className="pt-6">
+                <h4 className={`mb-3 ${eyebrow}`}>Clients</h4>
+                <ul className="max-h-64 space-y-1 overflow-y-auto">
+                  {clients.map((c) => (
+                    <li key={c.id}>
+                      <button
+                        type="button"
+                        aria-label={`Book a meeting with ${c.name}`}
+                        aria-pressed={client?.id === c.id}
+                        onClick={() => {
+                          navigate(`${prefix}/calendar?client=${c.id}`);
+                          setSlotStart(null);
+                          setFlash(true);
+                          clearTimeout(flashTimer.current);
+                          flashTimer.current = setTimeout(() => setFlash(false), 1600);
+                          requestAnimationFrame(() => slotsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+                        }}
+                        className={`flex w-full items-center gap-2.5 rounded-[var(--tm-radius-md)] px-1.5 py-1.5 text-left hover:bg-[var(--tm-bg-sunken)] ${
+                          client?.id === c.id ? 'bg-[var(--tm-bg-sunken)]' : ''
+                        }`}
+                      >
+                        <Avatar name={c.name} src={c.avatar_url ?? undefined} size="sm" />
+                        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-[var(--tm-ink)]">{c.name}</span>
+                        <CalendarPlus aria-hidden className="h-4 w-4 shrink-0 text-[var(--tm-ink-muted)]" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               </CardContent>
             </Card>
           )}
@@ -721,13 +769,14 @@ export const CalendarPage: React.FC = () => {
                               {b.note && <p className="mt-0.5 whitespace-pre-wrap break-words text-[12px] leading-snug text-[var(--tm-ink-soft)]">{b.note}</p>}
                               {b.title !== 'Busy' && (
                                 <p className="mt-1 text-[11.5px] text-[var(--tm-ink-soft)]">
-                                  Booked by {b.booked_by === me?.id ? 'you' : (people.get(b.booked_by ?? '')?.name ?? 'a teammate')}
+                                  Booked by {b.booked_by === me?.id ? 'you' : (b.booked_by_name || (people.get(b.booked_by ?? '')?.name ?? 'a teammate'))}
+                                  {b.by_client && <span className="ml-1.5 rounded-full bg-[var(--tm-info-bg)] px-2 py-0.5 text-[10.5px] font-bold text-[var(--tm-info)]">Client</span>}
                                   {b.host_user_id !== hostId && ` · with ${people.get(b.host_user_id)?.name ?? 'a teammate'}`}
                                 </p>
                               )}
                               <MeetLink url={b.meet_url} className="mt-2 inline-block" />
                               {b.title !== 'Busy' && <BookingResponses bookingId={b.id} />}
-                              {b.title !== 'Busy' && me?.role !== 'client' && b.booked_by !== me?.id && (b.host_user_id === me?.id || !!b.attendees?.some((a) => a.user_id === me?.id)) && (
+                              {b.title !== 'Busy' && !b.by_client && me?.role !== 'client' && b.booked_by !== me?.id && (b.host_user_id === me?.id || !!b.attendees?.some((a) => a.user_id === me?.id)) && (
                                 <BookingAnswer booking={b} onAnswered={load} />
                               )}
                             </div>
@@ -775,13 +824,13 @@ export const CalendarPage: React.FC = () => {
               <CardHeader>
                 <div className="min-w-0">
 <CardTitle className="text-base font-extrabold">Book a slot</CardTitle>
-<CardDescription>Pick a free time to book.</CardDescription>
+<CardDescription>{client ? `Pick one of your free times to meet ${client.name}.` : 'Pick a free time to book.'}</CardDescription>
 </div>
               </CardHeader>
               <CardContent>
-                {isOwn ? (
+                {isOwn && !client ? (
                   <p className="text-[13px] text-[var(--tm-ink-muted)]">
-                    This is your calendar. Teammates book your free slots from here.
+                    This is your calendar. Teammates book your free slots from here. To meet a client, pick one under Clients.
                   </p>
                 ) : me?.role === 'client' ? (
                   <p className="text-[13px] text-[var(--tm-ink-muted)]">Booking isn’t available for your account yet.</p>
@@ -859,7 +908,7 @@ export const CalendarPage: React.FC = () => {
               title="New booking"
               description={
                 slotStart
-                  ? `${host?.name ?? 'This person'} · ${format(slotStart, 'EEE d MMM')}, ${format(slotStart, 'HH:mm')} - ${format(addMinutes(slotStart, duration), 'HH:mm')}`
+                  ? `${client ? `With ${client.name}` : (host?.name ?? 'This person')} · ${format(slotStart, 'EEE d MMM')}, ${format(slotStart, 'HH:mm')} - ${format(addMinutes(slotStart, duration), 'HH:mm')}`
                   : undefined
               }
               maxWidth="lg"

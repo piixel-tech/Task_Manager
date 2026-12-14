@@ -12,7 +12,9 @@ from app.models import File, Project, Requirement, Subfolder, Task, TaskReview, 
 from app.models.chat import ChatMessage
 from app.models.task import Assignment, Priority, TaskStatus
 from app.schemas.task import FilterPerson, FilterProject, FilterSubfolder, MyTaskFilterOptions, ProgressSet, ReminderRun, TaskCreate, TaskOut, TaskUpdate, TimeLogOut, TimerResult
+from app.schemas.project import ClientVisibility
 from app.services import richtext
+from app.services.clients import ping_clients
 from app.services.activity import log_task
 from app.services.chat import member_group, publish_message
 from app.services.projects import get_project_or_404, get_subfolder_or_404, subfolders_of, visible_subfolder_ids
@@ -156,7 +158,10 @@ async def create_task(body: TaskCreate, user: User = Depends(get_current_user)) 
         if req is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Requirement not found")
         project = await get_project_or_404(req.project_id)
-        require(user, "requirement.view", siblings=await subfolders_of(project.id), project=project)
+        if req.deleted_at is not None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Requirement not found")
+        tags = await subfolders_of(project.id)
+        require(user, "requirement.convert", next((s for s in tags if s.id == req.subfolder_id), None), siblings=tags, project=project)
     # The requirement's own files and links can be attached as they are: the task points at the same stored files.
     await check_assets(body.asset_ids, user, shared=req.attachment_ids if req else ())
     description, is_html = _description(body.description, body.html)
@@ -195,6 +200,7 @@ async def create_task(body: TaskCreate, user: User = Depends(get_current_user)) 
         source_message_id=source.id if source else None,
         requirement_id=req.id if req else None,
         assignee_seen=body.assignee_ids[0] == user.id,
+        client_visible=body.client_visible,
     )
     await task.insert()
 
@@ -339,6 +345,28 @@ async def update_task(task_id: PydanticObjectId, body: TaskUpdate, user: User = 
             body=f"{user.name} changed the {', '.join(changed)}.",
             task=task,
             actor=user,
+        )
+    return await _one(task, user)
+
+
+@router.patch("/{task_id}/client-visibility", response_model=TaskOut)
+async def set_client_visibility(task_id: PydanticObjectId, body: ClientVisibility, user: User = Depends(get_current_user)) -> TaskOut:
+    """Hide from client: whoever may edit the task. Allowed on an approved task too."""
+    task = await get_task_or_404(task_id)
+    sub = await Subfolder.get(task.subfolder_id)
+    require(user, "task.edit", sub, creator_id=task.created_by)
+    if task.client_visible != body.client_visible:
+        await Task.find({"_id": task.id}).update({"$set": {"client_visible": body.client_visible}})
+        task.client_visible = body.client_visible
+        project = await get_project_or_404(task.project_id)
+        await ping_clients(project.client_ids)
+        await notify_task(
+            [task.created_by, *task.assignee_ids],
+            actor=user,
+            type="task_client_visibility",
+            title=f"“{task.title}” is now {'visible to' if body.client_visible else 'hidden from'} clients",
+            body=f"{user.name} changed it.",
+            task=task,
         )
     return await _one(task, user)
 

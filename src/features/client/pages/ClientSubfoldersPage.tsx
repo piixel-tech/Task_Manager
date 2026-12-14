@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { FolderTree } from 'lucide-react';
 import { EmptyState } from '../../../components/ui/EmptyState';
@@ -9,19 +9,19 @@ import { clientWorkApi } from '../../../services/http/clientWorkApi';
 import type { PortalProject } from '../../../services/http/portalApi';
 import { useClientProjectStore, useSelectedClientProject } from '../../../store/useClientProjectStore';
 import { ProjectGate } from '../components/ProjectGate';
-import { SubfolderChips } from '../components/SubfolderChips';
 import { SubfolderFolders } from '../components/SubfolderFolders';
 import { useClientData } from '../useClientData';
 import { ClientRequirementsTab } from './ClientRequirementsPage';
 
 const ProjectSubfolders: React.FC<{ project: PortalProject }> = ({ project }) => {
-  const [picked, setPicked] = useState('');
-  const value = project.subfolders.some((s) => s.id === picked) ? picked : '';
   const { data, error } = useClientData(project.id, () => clientWorkApi.subfolders(project.id));
-  const shown = (data ?? []).filter((s) => !value || s.id === value);
+  const shown = data ?? [];
   return (
     <div className="space-y-6">
-      <SubfolderChips subfolders={project.subfolders} value={value} onChange={setPicked} />
+      <div>
+        <h2 className="text-[20px] font-bold text-[var(--tm-ink)]">Subfolder</h2>
+        <p data-hint className="mt-0.5 text-[13px] text-[var(--tm-ink-muted)]">The parts of this project. Open one to see its work, deliverables and mid-way changes.</p>
+      </div>
       {error && <div className="tm-error px-4 py-3 text-xs font-semibold">{error}</div>}
       {!data ? (
         error ? null : <SkeletonGrid count={3} />

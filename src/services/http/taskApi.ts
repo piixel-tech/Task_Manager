@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { api, getErrorMessage, NetworkError } from '../api';
+import { api, API_URL, getErrorMessage, NetworkError, tokenStore } from '../api';
 import { runJob } from '../jobs';
 import { usePreviewStore } from '../../store/usePreviewStore';
 import type { UserBrief } from './projectApi';
@@ -7,6 +7,12 @@ import type { DriveMeta } from './googleApi';
 
 export type ApiTaskStatus = 'todo' | 'in_progress' | 'submitted' | 'changes_requested' | 'approved';
 export type ApiPriority = 'low' | 'medium' | 'high' | 'urgent';
+
+export interface ApprovalBadge {
+  kind: 'waiting_head' | 'waiting_admin' | 'waiting_client' | 'client_approved' | 'client_rejected';
+  /** Why the client rejected it. */
+  reason: string | null;
+}
 
 export interface Asset {
   id: string;
@@ -72,6 +78,9 @@ export interface ApiTask {
   can_edit: boolean;
   /** Details and assets: also the task's creator and its assignee. Deleting and reassigning stay with `can_edit`. */
   can_edit_details?: boolean;
+  /** False when the task is hidden from the project's clients; whoever may edit it can change that. */
+  client_visible?: boolean;
+  can_set_client_visibility?: boolean;
   can_work: boolean;
   /** The submission awaiting a decision, and whether the viewer may decide it. */
   pending_review_id: string | null;
@@ -79,6 +88,8 @@ export interface ApiTask {
   review_rounds: number;
   /** On the task (created it, assigned to it, or picked to review it): only they can open its details. Others see the card only. */
   can_open: boolean;
+  /** Where its sign-off stands. */
+  approval_badges?: ApprovalBadge[];
 }
 
 export interface TaskInput {
@@ -161,6 +172,8 @@ export const taskApi = {
     window.dispatchEvent(new Event('tm:nav-counts'));
   },
   remove: (id: string) => call<void>(() => api.delete(`/tasks/${id}`), 'Could not delete the task'),
+  setClientVisible: (id: string, visible: boolean) =>
+    call<ApiTask>(() => api.patch(`/tasks/${id}/client-visibility`, { client_visible: visible }), 'Could not change what clients see'),
 
   setProgress: (id: string, progress: number) =>
     call<ApiTask>(() => api.patch(`/tasks/${id}/progress`, { progress }), 'Could not save the progress'),
@@ -170,6 +183,8 @@ export const taskApi = {
 };
 
 // --- Attachments (the shared file service) -----------------------------------------------------------
+const directLinks = new Map<string, { url: string; until: number }>();
+
 export const assetApi = {
   /**
    * Uploads one file at a time so the progress card can show each (percent, time left, pause, cancel, retry). Resolves when all
@@ -229,10 +244,39 @@ export const assetApi = {
     else usePreviewStore.getState().show(files, at);
   },
 
+  /**
+   * A one-hour address of an upload that the browser can load by itself (it shows or saves as it arrives). Null when there is none, and
+   * the caller then fetches the bytes the slow way. Remembered for a while, so opening the same file again does not wait.
+   */
+  directUrl: async (url: string): Promise<string | null> => {
+    const id = /^\/api\/v1\/files\/([^/?]+)\/download$/.exec(url)?.[1];
+    if (!id) return null;
+    const key = `${tokenStore.access}:${id}`; // never reused by another sign-in
+    const known = directLinks.get(key);
+    if (known && known.until > Date.now()) return known.url;
+    try {
+      const { data } = await api.get<{ url?: string }>(`/files/${id}/link`);
+      if (!data?.url) return null;
+      const full = `${API_URL}${data.url}`;
+      directLinks.set(key, { url: full, until: Date.now() + 45 * 60_000 });
+      return full;
+    } catch {
+      return null;
+    }
+  },
+
   /** Save an upload to the computer. Only the Download buttons call this. A link opens in a new tab. */
   download: async (asset: Pick<Asset, 'url' | 'name'> & { kind?: Asset['kind'] }, onProgress?: (percent: number | null) => void): Promise<void> => {
     if (asset.kind === 'link') {
       window.open(asset.url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    const direct = await assetApi.directUrl(asset.url);
+    if (direct) {
+      const link = document.createElement('a'); // the browser starts saving at once and shows its own progress
+      link.href = `${direct}&download=true`;
+      link.download = asset.name;
+      link.click();
       return;
     }
     const { data } = await api.get<Blob>(asset.url.replace(/^\/api\/v1/, ''), {

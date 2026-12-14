@@ -23,7 +23,7 @@ export const EditMessageModal: React.FC<{ message: ChatMessage | null; onClose: 
     setBusy(true);
     setError(null);
     try {
-      useChatStore.getState().upsertMessage(await chatApi.edit(message.id, empty ? '' : html, true));
+      useChatStore.getState().updateMessage(await chatApi.edit(message.id, empty ? '' : html, true));
       toast.success('Message edited');
       onClose();
     } catch (err) {

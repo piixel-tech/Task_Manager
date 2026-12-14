@@ -51,7 +51,9 @@ describe('the detail panel', () => {
     expect(screen.getByText('Assigned to me by Hal Head')).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toBe('Overdue by 2d — was due Tue 10 Nov. Finish and submit for review.');
     expect(screen.getByText('In progress', { selector: 'li span' }).closest('li')?.getAttribute('aria-current')).toBe('step');
-    expect(screen.getByRole('img', { name: '40% done' }).textContent).toBe('40%'); // the number sits inside the ring
+    expect(screen.queryByText('40%')).toBeNull(); // no progress figure
+    expect(screen.getByRole('group', { name: 'Given by' }).textContent).toContain('Hal Head');
+    expect(screen.getByRole('group', { name: 'To be done by' }).textContent).toContain('(you)');
     expect(screen.getByText('53h 00m')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Start timer' }));
     expect(toggle).toHaveBeenCalled();

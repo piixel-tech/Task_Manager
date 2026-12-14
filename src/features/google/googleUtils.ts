@@ -1,3 +1,4 @@
+import { basePath } from '../settings/settingsMenu';
 import { toast } from '../../store/useToastStore';
 import { useAuthStore } from '../../store/authStore';
 import { GoogleAccessError, type DriveMeta } from '../../services/http/googleApi';
@@ -65,7 +66,7 @@ export const KIND_LABEL: Record<DriveMeta['kind'], string> = {
 /** A toast that says what went wrong and, when Google needs setting up or renewing, takes them to Connected apps. */
 export function reportGoogleError(err: unknown, title: string): void {
   const role = useAuthStore.getState().user?.role;
-  const settings = `${role === 'admin' ? '/admin' : '/app'}/settings/connected-apps`;
+  const settings = `${basePath(role)}/settings/connected-apps`;
   if (err instanceof GoogleAccessError) {
     const heading =
       err.code === 'not_connected' ? 'Connect Google first' : err.code === 'reconnect' ? 'Reconnect Google' : 'Reconnect Google to continue';

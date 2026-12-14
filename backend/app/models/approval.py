@@ -21,7 +21,7 @@ class ClientApproval(Document):
     question: str
     file_ids: list[PydanticObjectId] = Field(default_factory=list)
     approve_label: str = "Approve"
-    reject_label: str = "Reject"
+    reject_label: str = "Rework"
     status: ApprovalStatus = "pending"
     reason: str | None = None  # required when rejected
     answered_by: PydanticObjectId | None = None

@@ -32,6 +32,11 @@ async def stopped_task(logs: list[TimeLog], keep: PydanticObjectId | None = None
     return None
 
 
+async def logs_started_between(user_id: PydanticObjectId, start: datetime, end: datetime) -> list[TimeLog]:
+    """One person's timer sessions that started in [start, end): the monthly report's time, and an AI app's "my time log"."""
+    return await TimeLog.find({"user_id": user_id, "started_at": {"$gte": start, "$lt": end}}).to_list()
+
+
 async def resumable(user: User) -> Task | None:
     """The task the person paused last, if they can still work on it."""
     last = await TimeLog.find(TimeLog.user_id == user.id, TimeLog.running == False).sort("-ended_at").first_or_none()  # noqa: E712

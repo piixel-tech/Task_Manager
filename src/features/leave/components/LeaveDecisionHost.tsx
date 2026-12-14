@@ -48,7 +48,7 @@ export const LeaveDecisionDialog: React.FC<{ request: LeaveRequest | null; onClo
     {/* Its own overlay, so the flying pieces never make the dialog scroll */}
     {approved && !reduced && createPortal(<div aria-hidden className="pointer-events-none fixed inset-0 z-[200] overflow-hidden"><Confetti /></div>, document.body)}
     <Modal isOpen onClose={onClose} maxWidth="sm" hideClose>
-      <div className="flex flex-col items-center pt-5 text-center">
+      <div className="flex flex-col items-center text-center">
         <span
           className={`grid h-14 w-14 place-items-center rounded-full ${approved ? 'bg-[var(--tm-success-bg)] text-[var(--tm-success)]' : 'bg-[var(--tm-danger-bg)] text-[var(--tm-danger)]'}`}
         >

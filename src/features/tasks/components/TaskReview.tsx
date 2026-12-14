@@ -37,7 +37,7 @@ export const ChangeRequestBox: React.FC<{ task: Task; compact?: boolean }> = ({ 
         What needs to change
       </div>
 
-      <p className={`font-semibold leading-relaxed text-[var(--tm-warning)] ${compact ? 'text-xs' : 'text-[13px]'}`}>
+      <p className={`whitespace-pre-wrap break-words font-semibold leading-relaxed text-[var(--tm-warning)] ${compact ? 'text-xs' : 'text-[13px]'}`}>
         “{cr.message}”
       </p>
 
@@ -120,7 +120,7 @@ export const ReviewHistoryTimeline: React.FC<{ task: Task }> = ({ task }) => {
               )}
 
               {event.message && (
-                <p className="rounded-[var(--tm-radius-sm)] border border-[var(--tm-warning-ring)] bg-[var(--tm-warning-bg)] p-2.5 text-xs font-medium leading-relaxed text-[var(--tm-warning)]">
+                <p className="whitespace-pre-wrap break-words rounded-[var(--tm-radius-sm)] border border-[var(--tm-warning-ring)] bg-[var(--tm-warning-bg)] p-2.5 text-xs font-medium leading-relaxed text-[var(--tm-warning)]">
                   “{event.message}”
                 </p>
               )}

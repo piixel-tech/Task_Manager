@@ -7,7 +7,7 @@ import { useWorkspaceStore } from '../../../store/useWorkspaceStore';
 import { dayOffOn } from '../../workspace/dayOff';
 import { Textarea } from '../../../components/ui/Input';
 import type { LeaveDuration, LeaveType } from '../../../services/http/leaveApi';
-import { DURATION_LABEL, durationText, TYPE_LABEL, workingDays, type Selection } from '../leaveUtils';
+import { DURATION_LABEL, TYPE_LABEL, workingDays, type Selection } from '../leaveUtils';
 import { useLeaveForm } from './useLeaveForm';
 
 const day = (d: string | null) => (d ? format(parseISO(d), 'EEE d') : '—');
@@ -25,7 +25,7 @@ function Segmented<T extends string>({ label, value, options, onChange }: { labe
             role="radio"
             aria-checked={o.value === value}
             onClick={() => onChange(o.value)}
-            className={`h-9 flex-1 rounded-full px-3 text-[13px] font-semibold transition-colors ${
+            className={`h-9 min-w-0 flex-auto whitespace-nowrap rounded-full px-2 text-[12.5px] font-semibold transition-colors ${
               o.value === value ? 'bg-[var(--tm-solid)] text-[var(--tm-solid-ink)]' : 'text-[var(--tm-ink-soft)] hover:text-[var(--tm-ink)]'
             }`}
           >
@@ -94,7 +94,7 @@ export const LeaveSummary: React.FC<{
             label="Length"
             value={f.duration}
             onChange={(v: LeaveDuration) => f.setDuration(v)}
-            options={(Object.keys(DURATION_LABEL) as LeaveDuration[]).map((v) => ({ value: v, label: durationText(v) }))}
+            options={(Object.keys(DURATION_LABEL) as LeaveDuration[]).map((v) => ({ value: v, label: DURATION_LABEL[v] }))}
           />
         )}
         <ApproverPicker admins={admins} selected={f.adminIds} onChange={f.setAdminIds} />

@@ -5,13 +5,13 @@ from typing import Any, Iterable
 from beanie import PydanticObjectId
 from fastapi import HTTPException, status
 
-from app.core.permissions import can, require
+from app.core.permissions import can, can_client_access, require
 from app.core.timeutil import as_utc
-from app.models import File, Subfolder, Task, TrashItem, User
+from app.models import File, Project, Subfolder, Task, TrashItem, User
 from app.models.approval import ClientApproval
+from app.models.review import TaskReview
 from app.models.invite import Invite
 from app.models.chat import ChatGroup, ChatMessage, LinkRef, Poll, PollOption, Receipt
-from app.models.office import REACTIONS
 from app.schemas.chat import (
     PollOptionOut,
     PollOut,
@@ -31,7 +31,7 @@ from app.schemas.file import FileOut
 from app.services import richtext
 from app.services.notify import notify
 from app.services.checklist import delete_files
-from app.services.projects import brief, load_users, unique
+from app.services.projects import brief, client_team_ids, load_users, public_brief, unique
 from app.services.storage import get_storage
 from app.services.ws_manager import manager
 
@@ -53,6 +53,8 @@ async def check_can_message(group: ChatGroup, sender: User) -> None:
     sender just don't receive it.)"""
     if not group.direct:
         return
+    if group.client_ids and not await clients_in(group):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "You are no longer on a project together, so this chat is closed.")
     other = next((m for m in everyone(group) if m != sender.id), None)
     if other is None:
         return
@@ -68,7 +70,47 @@ def everyone(group: ChatGroup) -> list[PydanticObjectId]:
 
 
 def groups_of(user: User) -> dict:
+    """The chats that list this person. For what someone may actually read, use `my_groups`."""
     return {"$or": [{"member_ids": user.id}, {"client_ids": user.id}]}
+
+
+async def clients_in(group: ChatGroup) -> list[PydanticObjectId]:
+    """The clients who may still read this chat: listed in it, still on the linked subfolder's project and, in a one-to-one chat,
+    still on a project with that person."""
+    allowed = list(group.client_ids)
+    if allowed and group.subfolder_id:
+        sub = await Subfolder.get(group.subfolder_id)
+        if sub is not None:
+            project = await Project.get(sub.project_id)
+            allowed = [c for c in allowed if project is not None and c in project.client_ids]
+    if allowed and group.direct:
+        people = await load_users(allowed)
+        # An admin may chat one to one with the client of any project; everyone else must be on a project with them.
+        admin = any(m.role == "admin" for m in (await load_users(group.member_ids)).values())
+        allowed = [
+            c for c in allowed
+            if c in people and (set(group.member_ids) & await client_team_ids(people[c]) or (admin and await Project.find({"client_ids": c}).count()))
+        ]
+    return allowed
+
+
+async def audience(group: ChatGroup) -> list[PydanticObjectId]:
+    """Who anything from this chat (live events, notifications) may be sent to."""
+    return unique([*group.member_ids, *await clients_in(group)])
+
+
+async def may_read(group: ChatGroup, user: User) -> bool:
+    if not can(user, "chat.member", group):
+        return False
+    return user.role != "client" or user.id in await clients_in(group)
+
+
+async def my_groups(user: User) -> list[ChatGroup]:
+    """The chats this person may read."""
+    groups = await ChatGroup.find(groups_of(user)).to_list()
+    if user.role != "client":
+        return groups
+    return [g for g in groups if user.id in await clients_in(g)]
 
 
 # --- Access ------------------------------------------------------------------------------------------------------
@@ -83,6 +125,8 @@ async def member_group(group_id: PydanticObjectId, user: User) -> ChatGroup:
     """The group, if the user is in it. Admins get no special view: they see only groups they're in."""
     group = await get_group_or_404(group_id)
     require(user, "chat.member", group)
+    if user.role == "client" and user.id not in await clients_in(group):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Insufficient permissions")
     return group
 
 
@@ -92,6 +136,39 @@ async def check_people(ids: Iterable[PydanticObjectId]) -> None:
         u = found.get(uid)
         if u is None or not u.is_active or u.role not in ("admin", "employee"):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Every member must be an active team member")
+
+
+async def reachable_clients(user: User, project_id: PydanticObjectId | None = None) -> dict[PydanticObjectId, User]:
+    """The clients a team member may chat with or add to a group: an admin, any project's client; anyone else, the clients of
+    projects whose client-visible team they are on. With a project: only that project's."""
+    query: dict = {"client_ids.0": {"$exists": True}}
+    if project_id:
+        query["_id"] = project_id
+    projects = await Project.find(query).to_list()
+    if user.role != "admin":
+        mine = await Subfolder.find(
+            {"project_id": {"$in": [p.id for p in projects]}, "client_visible": {"$ne": False}, "$or": [{"head_ids": user.id}, {"member_ids": user.id}]}
+        ).to_list()
+        projects = [p for p in projects if p.id in {s.project_id for s in mine}]
+    people = await load_users(unique(c for p in projects for c in p.client_ids))
+    return {i: u for i, u in people.items() if u.role == "client" and u.is_active}
+
+
+async def split_people(ids: list, user: User, subfolder_id: PydanticObjectId | None) -> tuple[list, list]:
+    """The ids as (team members, clients), refusing anyone this person may not add."""
+    found = await load_users(ids)
+    clients = [i for i in unique(ids) if i in found and found[i].role == "client"]
+    team = [i for i in unique(ids) if i not in clients]
+    await check_people(team)
+    if clients:
+        linked = await Subfolder.get(subfolder_id) if subfolder_id else None
+        allowed = await reachable_clients(user, linked.project_id if linked else None)
+        if any(c not in allowed for c in clients):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "You can only add clients of your own projects" + (", and of this chat's linked project" if linked else ""),
+            )
+    return team, clients
 
 
 async def check_subfolder_link(subfolder_id: PydanticObjectId, user: User) -> Subfolder:
@@ -182,21 +259,46 @@ async def message_outs(messages: list[ChatMessage], groups: dict[PydanticObjectI
     approval_files = {
         f.id: f for f in await File.find({"_id": {"$in": unique(i for a in approvals.values() for i in a.file_ids)}}).to_list()
     }
+    # A card whose id is not a chat question is a task submission sent to the client: built from the submission itself.
+    from app.services import signoff  # late: signoff posts its cards through this module
+
+    other = unique(m.approval_id for m in messages if m.approval_id and not m.deleted_for_all and m.approval_id not in approvals)
+    submissions = {r.id: r for r in await TaskReview.find({"_id": {"$in": other}}).to_list()} if other else {}
+    card_tasks, rounds, hidden_cards = {}, [], set()
+    if submissions:
+        card_tasks = {t.id: t for t in await Task.find({"_id": {"$in": unique(r.task_id for r in submissions.values())}}).to_list()}
+        rounds = await TaskReview.find({"task_id": {"$in": list(card_tasks)}}).to_list()
+        shut = {s.id for s in await Subfolder.find({"_id": {"$in": unique(t.subfolder_id for t in card_tasks.values())}, "client_visible": False}).to_list()}
+        hidden_cards = {t.id for t in card_tasks.values() if not t.client_visible or t.subfolder_id in shut}
+        approval_files.update({f.id: f for f in await File.find({"_id": {"$in": unique(i for r in submissions.values() for i in r.file_ids)}}).to_list()})
     tasks = {t.id: t for t in await Task.find({"_id": {"$in": unique(m.task_id for m in messages if m.task_id)}}).to_list()}
     replies = {
         r.id: r for r in await ChatMessage.find({"_id": {"$in": unique(m.reply_to for m in messages if m.reply_to)}}).to_list()
     }
+    # In a chat with clients, a "Task created" chip is shown only when every client there may see that task.
+    shared = [(m.group_id, tasks[m.task_id]) for m in messages if m.task_id in tasks and groups[m.group_id].client_ids]
+    secret: set[tuple] = set()
+    if shared:
+        subs = {s.id: s for s in await Subfolder.find({"_id": {"$in": unique(t.subfolder_id for _, t in shared)}}).to_list()}
+        projects = {p.id: p for p in await Project.find({"_id": {"$in": unique(s.project_id for s in subs.values())}}).to_list()}
+        readers = await load_users(c for gid, _ in shared for c in groups[gid].client_ids)
+        for gid, t in shared:
+            sub = subs.get(t.subfolder_id)
+            if sub is None or not all(can_client_access(readers[c], projects.get(sub.project_id), sub, t) for c in groups[gid].client_ids if c in readers):
+                secret.add((gid, t.id))
     people = await load_users(
         [m.sender_id for m in messages]
         + [m.forwarded_from for m in messages if m.forwarded_from]
         + [r.sender_id for r in replies.values()]
         + [a.answered_by for a in approvals.values() if a.answered_by]
+        + [a.user_id for r in submissions.values() for a in r.approvers if a.type == "client"]
     )
-    who = lambda uid: brief(people[uid]) if uid in people else None  # noqa: E731
 
     out = []
     for m in messages:
         group = groups[m.group_id]
+        show = public_brief if group.client_ids else brief
+        who = lambda uid: show(people[uid]) if uid in people else None  # noqa: E731, B023
         gone = m.deleted_for_all
         reply = None
         if m.reply_to and not gone and (r := replies.get(m.reply_to)):
@@ -209,6 +311,9 @@ async def message_outs(messages: list[ChatMessage], groups: dict[PydanticObjectI
             )
         file = files.get(m.file_id) if m.file_id and not gone else None
         approval = approval_out(approvals[m.approval_id], approval_files, who) if m.approval_id in approvals else None
+        if m.approval_id in submissions and (task := card_tasks.get(submissions[m.approval_id].task_id)):
+            round_ = submissions[m.approval_id]
+            approval = signoff.card_out(round_, task, signoff.version_of(round_, rounds), approval_files, who, bool(group.client_ids) and task.id in hidden_cards)
         out.append(
             MessageOut(
                 id=m.id,
@@ -235,8 +340,8 @@ async def message_outs(messages: list[ChatMessage], groups: dict[PydanticObjectI
                 forwarded_from=None if gone else (who(m.forwarded_from) if m.forwarded_from else None),
                 approval=approval,
                 reminder=m.reminder and not gone,
-                task=TaskRef(id=m.task_id, title=tasks[m.task_id].title) if m.task_id in tasks and not gone else None,
-                reactions=[] if gone else [ReactionOut(emoji=e, user_ids=m.reactions[e]) for e in REACTIONS if m.reactions.get(e)],
+                task=TaskRef(id=m.task_id, title=tasks[m.task_id].title) if m.task_id in tasks and not gone and (m.group_id, m.task_id) not in secret else None,
+                reactions=[] if gone else [ReactionOut(emoji=e, user_ids=ids) for e, ids in m.reactions.items() if ids],
                 delivered_to=[ReceiptOut(user_id=r.user_id, at=as_utc(r.at)) for r in m.delivered_to],
                 seen_by=[ReceiptOut(user_id=r.user_id, at=as_utc(r.at)) for r in m.seen_by],
                 played_by=[ReceiptOut(user_id=r.user_id, at=as_utc(r.at)) for r in m.played_by],
@@ -268,6 +373,17 @@ async def unread_count(group: ChatGroup, user: User) -> int:
     ).count()
 
 
+def _shown(person: User, viewer: User):
+    return public_brief(person) if viewer.role == "client" else brief(person)
+
+
+async def client_projects_of(client: User) -> list[tuple[PydanticObjectId, set[PydanticObjectId]]]:
+    """Each of a client's projects with the team they see there."""
+    projects = await Project.find({"client_ids": client.id}).to_list()
+    subs = await Subfolder.find({"project_id": {"$in": [p.id for p in projects]}, "client_visible": {"$ne": False}}).to_list()
+    return [(p.id, {u for s in subs if s.project_id == p.id for u in (*s.head_ids, *s.member_ids)}) for p in projects]
+
+
 def _last_line(g: ChatGroup, last: ChatMessage | None, files: dict, people: dict, reaction, viewer: User) -> LastMessage | None:
     """What the chat list shows under the name: the last message, or, when someone reacted after it, "Rahul reacted 👍 to “…”"."""
     if last is None:
@@ -277,12 +393,13 @@ def _last_line(g: ChatGroup, last: ChatMessage | None, files: dict, people: dict
         who = "You" if r["user_id"] == viewer.id else (people[r["user_id"]].name.split()[0] if r["user_id"] in people else "Someone")
         quoted = (preview_of(target, files.get(target.file_id) if target.file_id else None) or "message")[:40]
         return LastMessage(
-            preview=f"{who} reacted {r['emoji']} to “{quoted}”", kind="reaction",
-            sender=brief(people[r["user_id"]]) if r["user_id"] in people else None, at=as_utc(last.created_at), mine=r["user_id"] == viewer.id,
+            id=last.id, preview=f"{who} reacted {r['emoji']} to “{quoted}”", kind="reaction",
+            sender=_shown(people[r["user_id"]], viewer) if r["user_id"] in people else None, at=as_utc(last.created_at), mine=r["user_id"] == viewer.id,
         )
     return LastMessage(
+        id=last.id,
         preview=preview_of(last, files.get(last.file_id) if last.file_id else None),
-        sender=brief(people[last.sender_id]) if last.sender_id in people else None,
+        sender=_shown(people[last.sender_id], viewer) if last.sender_id in people else None,
         at=as_utc(last.created_at),
         mine=last.sender_id == viewer.id,
     )
@@ -307,18 +424,33 @@ async def group_outs(groups: list[ChatGroup], viewer: User) -> list[GroupOut]:
     people = await load_users([m for g in groups for m in everyone(g)] + [m.sender_id for m in lasts.values() if m] + [r["user_id"] for r, _ in reacted.values()])
     icons = {f.id: f for f in await File.find({"_id": {"$in": [g.icon_file_id for g in groups if g.icon_file_id]}}).to_list()}
 
+    clients = {u.id: u for u in people.values() if u.role == "client"}
+    projects = await client_projects_of(viewer) if viewer.role == "client" else []
     out = []
     for g in groups:
         last = lasts[g.id]
         sub = subs.get(g.subfolder_id) if g.subfolder_id else None
-        if sub is not None and viewer.id not in g.client_ids and not can(viewer, "subfolder.view", sub):
+        show = public_brief if viewer.role == "client" else brief
+        here: list[PydanticObjectId] = []  # a client's view: the projects this chat belongs under (none: all of them)
+        if viewer.role == "client":
+            if sub is not None:
+                here = [sub.project_id]
+            elif g.direct:
+                here = [pid for pid, team in projects if set(g.member_ids) & team]
+            if sub is not None and not can_client_access(viewer, await Project.get(sub.project_id), sub):
+                sub = None  # hidden from clients: not even its name
+        elif sub is not None and viewer.id not in g.client_ids and not can(viewer, "subfolder.view", sub):
             sub = None  # a subfolder they cannot open is not named to them
         out.append(
             GroupOut(
                 id=g.id,
-                name=next((people[m].name for m in g.member_ids if m != viewer.id and m in people), g.name) if g.direct else g.name,
+                name=(g.nicknames.get(str(viewer.id)) or next((people[m].name for m in everyone(g) if m != viewer.id and m in people), g.name)) if g.direct else g.name,
+                real_name=next((people[m].name for m in everyone(g) if m != viewer.id and m in people), "") if g.direct and g.nicknames.get(str(viewer.id)) else "",
                 direct=g.direct,
-                members=[brief(people[m]) for m in everyone(g) if m in people],
+                members=[show(people[m]) for m in everyone(g) if m in people],
+                has_client=bool(g.client_ids),
+                client_companies={} if viewer.role == "client" else {str(c): clients[c].client_company for c in g.client_ids if c in clients and clients[c].client_company},
+                project_ids=here,
                 joined_at={str(m): joined_at(g, m) for m in everyone(g)},
                 created_by=g.created_by,
                 description=g.description,
@@ -354,15 +486,16 @@ async def publish(user_ids: Iterable[PydanticObjectId], event: str, data: Any) -
 
 async def publish_message(group: ChatGroup, msg: ChatMessage, event: str = "chat:message") -> MessageOut:
     out = (await message_outs([msg], {group.id: group}))[0]
-    blocked = await blockers_of(msg.sender_id, everyone(group))  # no live message from someone they blocked
-    await publish([m for m in everyone(group) if m not in blocked], event, out.model_dump(mode="json"))
+    readers = await audience(group)
+    blocked = await blockers_of(msg.sender_id, readers)  # no live message from someone they blocked
+    await publish([m for m in readers if m not in blocked], event, out.model_dump(mode="json"))
     return out
 
 
 async def publish_receipts(group: ChatGroup, user: User, kind: str, ids: list[PydanticObjectId], at: datetime) -> None:
     if ids:
         await publish(
-            everyone(group),
+            await audience(group),
             "chat:receipts",
             {"group_id": str(group.id), "user_id": str(user.id), "kind": kind, "message_ids": [str(i) for i in ids], "at": at.isoformat()},
         )
@@ -384,6 +517,9 @@ async def notify_members(
         group = await ChatGroup.get(group_id)  # "mentions only": nothing but @mentions and approvals reaches them
         if group and group.mentions_only_by:
             user_ids = [u for u in user_ids if u not in group.mentions_only_by]
+        if group and group.client_ids:  # a client who lost access is told nothing about the chat
+            shut = set(group.client_ids) - set(await clients_in(group))
+            user_ids = [u for u in user_ids if u not in shut]
     people = await load_users([u for u in unique(user_ids) if u != actor.id])
     for role, base in (("admin", "/admin/chat"), ("employee", "/app/chat"), ("client", "/client/portal")):
         ids = [u.id for u in people.values() if u.role == role and u.is_active]
@@ -427,13 +563,27 @@ async def publish_presence(user: User, online: bool) -> None:
     """Tell everyone who is connected that this person came online or went offline (with when they were last seen)."""
     seen = datetime.now(timezone.utc)
     await manager.send_to_users(
-        manager.online_ids(), "chat:presence", {"user_id": str(user.id), "online": online, "last_seen": seen.isoformat() if not online else None}
+        await _presence_audience(user), "chat:presence", {"user_id": str(user.id), "online": online, "last_seen": seen.isoformat() if not online else None}
     )
+
+
+async def _presence_audience(user: User) -> list[PydanticObjectId]:
+    """The team hears about everyone; a client only about the people they share a chat with."""
+    online = manager.online_ids()
+    clients = {u.id for u in await User.find({"_id": {"$in": online}, "role": "client"}).to_list()}
+    if not clients:
+        return online
+    shared: set[PydanticObjectId] = set()
+    for group in await ChatGroup.find(groups_of(user)).to_list():
+        people = await audience(group)
+        if user.id in people:
+            shared.update(people)
+    return [i for i in online if i not in clients or i in shared]
 
 
 async def on_connect(user: User) -> None:
     """A device came online: everything waiting for it counts as delivered."""
-    for group in await ChatGroup.find(groups_of(user)).to_list():
+    for group in await my_groups(user):
         await add_receipts(group, user, seen=False)
 
 
@@ -442,10 +592,10 @@ async def typing(user: User, group_id: Any) -> None:
     if not PydanticObjectId.is_valid(group_id):
         return
     group = await ChatGroup.get(PydanticObjectId(group_id))
-    if group is None or not can(user, "chat.member", group):
+    if group is None or not await may_read(group, user):
         return
     await publish(
-        [m for m in everyone(group) if m != user.id],
+        [m for m in await audience(group) if m != user.id],
         "chat:typing",
         {"group_id": str(group.id), "user_id": str(user.id), "name": user.name, "avatar_url": user.avatar_url},
     )
@@ -456,10 +606,10 @@ async def recording(user: User, group_id: Any, active: Any) -> None:
     if not PydanticObjectId.is_valid(group_id):
         return
     group = await ChatGroup.get(PydanticObjectId(group_id))
-    if group is None or not can(user, "chat.member", group):
+    if group is None or not await may_read(group, user):
         return
     await publish(
-        [m for m in everyone(group) if m != user.id],
+        [m for m in await audience(group) if m != user.id],
         "chat:recording",
         {"group_id": str(group.id), "user_id": str(user.id), "name": user.name, "active": active is not False},
     )

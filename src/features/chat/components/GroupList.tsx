@@ -21,8 +21,10 @@ interface Props {
   meId: string;
   /** `null` closes the open chat (after "Mark as unread" on it). */
   onSelect: (id: string | null) => void;
-  /** Absent for clients, who can't start groups. */
+  /** Start a chat. */
   onNew?: () => void;
+  /** What it starts: a group (the team), or a one-to-one message (clients). */
+  newKind?: 'group' | 'message';
   /** Desktop: fold the list away (the workspace keeps a strip to bring it back). */
   onCollapse?: () => void;
   /** Open the message search (all my chats). */
@@ -58,7 +60,7 @@ const SwipeRow: React.FC<{ label: string; onSwipe: () => void; children: React.R
 };
 
 /** Left column: "Chats", a search, All / Unread / Groups, and your chats most recent first with the last message and an unread count. */
-export const GroupList: React.FC<Props> = ({ groups, loaded, activeId, meId, onSelect, onNew, onCollapse, onSearch, onMentions, onStarred }) => {
+export const GroupList: React.FC<Props> = ({ groups, loaded, activeId, meId, onSelect, onNew, newKind = 'group', onCollapse, onSearch, onMentions, onStarred }) => {
   const [q, setQ] = useState('');
   const [tab, setTab] = useState<Tab>('all');
   const typing = useChatStore((s) => s.typing);
@@ -114,7 +116,7 @@ export const GroupList: React.FC<Props> = ({ groups, loaded, activeId, meId, onS
           )}
         </label>
         {onNew && (
-          <button type="button" aria-label="New group" title="New chat" onClick={onNew} className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[var(--tm-ink)] text-[var(--tm-card)] transition hover:brightness-110">
+          <button type="button" aria-label={newKind === 'group' ? 'New group' : 'New message'} title="New chat" onClick={onNew} className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[var(--tm-ink)] text-[var(--tm-card)] transition hover:brightness-110">
             <MessageSquarePlus className="h-[18px] w-[18px]" />
           </button>
         )}
@@ -197,7 +199,11 @@ export const GroupList: React.FC<Props> = ({ groups, loaded, activeId, meId, onS
           <div className="p-3">
             {groups.length === 0 ? (
               onNew ? (
-                <EmptyState size="compact" title="No chats yet" description="Start a group to talk with your team." actionLabel="Start a group" onAction={onNew} />
+                newKind === 'group' ? (
+                  <EmptyState size="compact" title="No chats yet" description="Start a group to talk with your team." actionLabel="Start a group" onAction={onNew} />
+                ) : (
+                  <EmptyState size="compact" title="No conversations yet" description="Message someone on your project team." actionLabel="New message" onAction={onNew} />
+                )
               ) : (
                 <EmptyState size="compact" title="No conversations yet" description="Use the invite link your team sent you to join one." />
               )
@@ -245,8 +251,13 @@ export const GroupList: React.FC<Props> = ({ groups, loaded, activeId, meId, onS
                     )}
                     <span className="min-w-0 flex-1">
                       <span className="flex items-baseline justify-between gap-2">
-                        <span className={`truncate text-[14px] text-[var(--tm-ink)] ${g.unread_count ? 'font-semibold' : 'font-medium'}`}>{g.name}</span>
-                        {last && <span className={`shrink-0 text-[11px] max-lg:mr-7 lg:group-hover/row:invisible ${menuFor === g.id ? 'invisible' : ''} ${g.unread_count ? 'font-semibold text-[var(--tm-ink)]' : 'text-[var(--tm-ink-muted)]'}`}>{listTime(last.at)}</span>}
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span className={`truncate text-[14px] text-[var(--tm-ink)] ${g.unread_count ? 'font-semibold' : 'font-medium'}`}>{g.name}</span>
+                          {g.has_client && g.members.find((u) => u.id === meId)?.role !== 'client' && (
+                            <span className="shrink-0 rounded-full bg-[var(--tm-primary-soft)] px-2 py-px text-[10px] font-bold text-[var(--tm-primary-dark)]">Client</span>
+                          )}
+                        </span>
+                        {last && <span className={`shrink-0 text-[11px] max-lg:mr-10 lg:group-hover/row:invisible ${menuFor === g.id ? 'invisible' : ''} ${g.unread_count ? 'font-semibold text-[var(--tm-ink)]' : 'text-[var(--tm-ink-muted)]'}`}>{listTime(last.at)}</span>}
                       </span>
                       <span className="mt-0.5 flex items-center justify-between gap-2">
                         <span className="truncate text-[12.5px] text-[var(--tm-ink-muted)]">

@@ -58,6 +58,7 @@ class DayRow:
     vs: tuple[str, str] | None  # (text, "early" | "ontime" | "late")
     seconds: int
     half: str | None = None  # a half day: "first" | "second"
+    hours: tuple[str, str] | None = None  # the person's own hours that day
 
 
 @dataclass
@@ -124,7 +125,7 @@ def build_sheet(report: ReportOut, today: date | None = None, show_late: bool = 
                 vs = versus_usual(rec.login_time, a.avg_login) if has_login and a.avg_login else None
             s.late += vs is not None and vs[1] == "late"
             s.early += vs is not None and vs[1] == "early"
-            s.days.append(DayRow(**base, status=rec.status, off=None, login=clock12_exact(rec.login_time) if has_login else None, vs=vs, half=rec.half))
+            s.days.append(DayRow(**base, status=rec.status, off=None, login=clock12_exact(rec.login_time) if has_login else None, vs=vs, half=rec.half, hours=(rec.work_start, rec.work_end) if rec.work_start and rec.work_end else None))
         elif day_off:
             s.days.append(DayRow(**base, status=None, off="Weekly off" if sunday else "Day off", login=None, vs=None))
         else:
@@ -342,7 +343,7 @@ def login_table(report: ReportOut, s: Sheet, width: float, show_late: bool = Tru
     greyed: list[int] = []
     for i, d in enumerate(s.days, start=1):
         if d.status:
-            status = Pill(STATUS_WORD[d.status] + (f" ({halves.name(d.half, *hours)})" if d.half and hours else f" ({d.half} half)" if d.half else ""), *PILL_COLORS[d.status])
+            status = Pill(STATUS_WORD[d.status] + (f" ({halves.name(d.half, *(d.hours or hours))})" if d.half and (d.hours or hours) else f" ({d.half} half)" if d.half else ""), *PILL_COLORS[d.status])
         elif d.off:
             status = P(f'<font color="#6E6B7B"><i>{d.off}</i></font>', 8)
             greyed.append(i)

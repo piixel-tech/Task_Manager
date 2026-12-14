@@ -33,6 +33,7 @@ from app.services.projects import (
     unique,
     with_heads_as_members,
 )
+from app.services import clients
 from app.services.trash import delete_summary, trash_project
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -58,6 +59,7 @@ async def _create_subfolder(project: Project, body: SubfolderCreate, actor: User
         created_by=actor.id,
         deliverable_stages=list(DEFAULT_STAGES),
         company_ids=companies_of(project),  # private until a head or admin shares it
+        client_visible=body.client_visible,
     )
     await sub.insert()
     return sub
@@ -99,6 +101,7 @@ async def create_project(body: ProjectCreate, user: User = Depends(get_current_u
     except BaseException:
         await project.delete()  # no half-created project
         raise
+    await clients.sync_project_clients(project, set(), user)
 
     await notify_people(
         sub.member_ids,
@@ -146,6 +149,7 @@ async def update_project(
         project.name = body.name.strip()
     await project.save()
     await sync_company_ids(project)  # who a shared subfolder is visible to follows the project's companies
+    await clients.sync_project_clients(project, old_clients, user)
 
     subs = await subfolders_of(project.id)
     team = [uid for s in subs for uid in s.member_ids]

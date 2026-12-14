@@ -115,7 +115,7 @@ export const RailTimer: React.FC = () => {
           <div
             role="tooltip"
             style={{ left: pos.left, bottom: pos.bottom }}
-            className="glass-strong pointer-events-none fixed z-40 hidden max-w-[260px] rounded-[18px] px-3.5 py-2.5 lg:block"
+            className="glass-strong pointer-events-none fixed z-40 hidden max-w-[260px] rounded-[18px] px-3.5 py-2.5 md:block"
           >
             {task ? (
               <>
@@ -138,7 +138,7 @@ export const RailTimer: React.FC = () => {
             role="dialog"
             aria-label="Timer"
             style={{ left: pos.left, bottom: pos.bottom }}
-            className="glass-strong fixed z-40 hidden w-[272px] rounded-[24px] p-4 lg:block"
+            className="glass-strong fixed z-40 hidden w-[272px] rounded-[24px] p-4 md:block"
           >
             <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wide text-[var(--tm-ink-muted)]">
               {running && <span className="h-2 w-2 rounded-full bg-[var(--tm-success)]" />}

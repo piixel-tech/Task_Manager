@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ArrowUpRight, Check, MessageSquareX } from 'lucide-react';
+import { ArrowUpRight, Check, MessageSquareX, Send } from 'lucide-react';
 import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
 import { useConfirm } from '../../../hooks/useConfirm';
@@ -7,9 +7,10 @@ import { useFieldErrors } from '../../../hooks/useFieldErrors';
 import { reviewApi, type Review } from '../../../services/http/reviewApi';
 import type { Asset } from '../../../services/http/taskApi';
 import { RichNoteField, type RichNoteHandle } from './RichNoteField';
+import { SendToClientModal } from './SendToClientModal';
 
 interface Props {
-  review: Pick<Review, 'id' | 'task_title' | 'submitted_by'>;
+  review: Pick<Review, 'id' | 'task_id' | 'task_title' | 'submitted_by' | 'can_send_to_client' | 'route' | 'waiting_for'>;
   onDone: () => void;
   size?: 'sm' | 'md';
   /** `card`: Open, Send back and Approve in a row, as on the review cards. */
@@ -21,6 +22,9 @@ interface Props {
 export const ReviewActions: React.FC<Props> = ({ review, onDone, size = 'sm', variant = 'default', onOpen }) => {
   const confirm = useConfirm();
   const [asking, setAsking] = useState(false);
+  const [sending, setSending] = useState(false);
+  // An admin's yes is the last word only when nobody else is still to answer.
+  const others = review.waiting_for?.includes('client') ?? false;
   const comments = useRef<RichNoteHandle>(null);
   const [files, setFiles] = useState<Asset[]>([]);
   const [formKey, setFormKey] = useState(0);
@@ -40,12 +44,12 @@ export const ReviewActions: React.FC<Props> = ({ review, onDone, size = 'sm', va
   const approve = async () => {
     const ok = await confirm({
       title: `Approve “${review.task_title}”?`,
-      message: `The task is marked complete at 100% and ${who} is notified.`,
+      message: others ? `${who} is told. The task is complete once the client has approved too.` : `The task is marked complete at 100% and ${who} is notified.`,
       confirmLabel: 'Approve',
       action: async () => {
         await reviewApi.approve(review.id);
       },
-      successTitle: 'Task approved'
+      successTitle: others ? 'Approved' : 'Task approved'
     });
     if (ok) onDone();
   };
@@ -75,8 +79,15 @@ export const ReviewActions: React.FC<Props> = ({ review, onDone, size = 'sm', va
     }
   };
 
+  const sendButton = review.can_send_to_client ? (
+    <Button size={size} variant="secondary" onClick={() => setSending(true)} leftIcon={<Send className="h-4 w-4" />}>
+      Approve and send to client
+    </Button>
+  ) : null;
+
   return (
     <>
+      {sending && <SendToClientModal review={review} onClose={() => setSending(false)} onDone={onDone} />}
       {variant === 'card' ? (
         <div className="flex flex-wrap items-center gap-2">
           {onOpen && (
@@ -95,6 +106,7 @@ export const ReviewActions: React.FC<Props> = ({ review, onDone, size = 'sm', va
           >
             Send back
           </Button>
+          {sendButton}
           <Button size={size} onClick={approve} leftIcon={<Check className="h-4 w-4" />}>
             Approve
           </Button>
@@ -104,6 +116,7 @@ export const ReviewActions: React.FC<Props> = ({ review, onDone, size = 'sm', va
           <Button size={size} onClick={approve} leftIcon={<Check className="h-4 w-4" />}>
             Approve
           </Button>
+          {sendButton}
           <Button
             size={size}
             variant="outline"

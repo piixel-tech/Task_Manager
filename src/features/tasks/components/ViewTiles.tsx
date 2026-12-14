@@ -1,4 +1,6 @@
 import React from 'react';
+import { motion } from 'motion/react';
+import { useMotionPrefs } from '../../../components/ui/useMotionPrefs';
 
 export interface ViewTileItem {
   id: string;
@@ -20,7 +22,9 @@ export const ViewTiles: React.FC<{
   groups: ViewTileGroup[];
   active: string;
   onChange: (id: string) => void;
-}> = ({ groups, active, onChange }) => (
+}> = ({ groups, active, onChange }) => {
+  const { reduced } = useMotionPrefs();
+  return (
   <nav
     aria-label="Task views"
     className="flex gap-5 overflow-x-auto rounded-[var(--tm-radius-card)] border border-[var(--tm-border)]/60 bg-[var(--tm-card)] p-3 shadow-soft-xs"
@@ -38,12 +42,13 @@ export const ViewTiles: React.FC<{
                 type="button"
                 aria-pressed={selected}
                 onClick={() => onChange(t.id)}
-                className={`flex w-[168px] shrink-0 flex-col gap-1 rounded-2xl px-3.5 py-3 text-left transition-colors focus-visible:outline-none focus-visible:shadow-glow ${
+                className={`relative isolate flex w-[168px] shrink-0 flex-col gap-1 rounded-2xl px-3.5 py-3 text-left transition-[background-color,color,transform] duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:shadow-glow ${
                   selected
-                    ? 'bg-[var(--tm-solid)] text-[var(--tm-solid-ink)]'
+                    ? 'text-[var(--tm-solid-ink)]'
                     : 'bg-[var(--tm-card-muted)] text-[var(--tm-ink)] hover:bg-[var(--tm-bg-sunken)]'
                 }`}
               >
+                {selected && <motion.span aria-hidden layoutId={reduced ? undefined : 'tm-task-view'} transition={{ type: 'spring', stiffness: 420, damping: 34 }} className="absolute inset-0 -z-10 rounded-2xl bg-[var(--tm-solid)]" />}
                 <span className="flex items-center justify-between">
                   <span className={`[&_svg]:h-4 [&_svg]:w-4 ${selected ? 'opacity-90' : 'text-[var(--tm-ink-soft)]'}`}>{t.icon}</span>
                   <span className={`text-[20px] font-bold leading-none tabular-nums ${red ? 'text-[var(--tp-red)]' : ''}`}>{t.count}</span>
@@ -57,4 +62,5 @@ export const ViewTiles: React.FC<{
       </div>
     ))}
   </nav>
-);
+  );
+};

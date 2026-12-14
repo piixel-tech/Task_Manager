@@ -212,8 +212,7 @@ export const ChecklistTab: React.FC<{ subfolderId: string }> = ({ subfolderId })
     e.preventDefault();
     if (!linkUrl.trim()) return;
     const url = withProtocol(linkUrl);
-    const title = linkTitle.trim() || url;
-    const ok = await attachAssets(item, 'The link', async () => [await assetApi.addLink(title, url)]);
+    const ok = await attachAssets(item, 'The link', async () => [await assetApi.addLink(linkTitle.trim(), url)]);
     if (ok) {
       setLinkFor(null);
       setLinkTitle('');

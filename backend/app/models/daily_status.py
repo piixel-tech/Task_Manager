@@ -35,6 +35,9 @@ class DailyStatus(Document):
     present_to: str | None = None
     present_minutes: int = 0  # worked out from the two times
     edits: list[StatusEdit] = Field(default_factory=list)  # admin edits, oldest first; the last one is "edited by admin"
+    # "request": made from an approved leave / WFH request, and removed with it. Cleared as soon as the person or an admin sets the day.
+    source: Literal["request"] | None = None
+    request_id: PydanticObjectId | None = None
 
     class Settings:
         name = "daily_status"

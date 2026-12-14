@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  Briefcase,
+  FolderKanban,
   CheckSquare,
   CornerDownLeft,
   Layers,
@@ -42,7 +42,7 @@ const CLIENT_PAGES: Result[] = [
 
 const kindMeta: Record<ResultKind, { label: string; icon: React.ElementType }> = {
   task: { label: 'Tasks', icon: CheckSquare },
-  project: { label: 'Projects', icon: Briefcase },
+  project: { label: 'Projects', icon: FolderKanban },
   person: { label: 'People', icon: UsersIcon },
   office: { label: 'Office board', icon: Megaphone },
   page: { label: 'Pages', icon: Layers }

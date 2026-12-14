@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 from app.core.timeutil import as_utc, today_local, tz
 from app.models import Booking, EmailLog, LeaveRequest, Task, TaskReview, User
+from app.services.signoff import actionable_query
 from app.models.task import OPEN_STATUSES
 from app.services import email as mail
 from app.services.email_template import Section, render_digest
@@ -56,7 +57,7 @@ async def build_sections(user: User) -> list[tuple[str, int, Section]]:
     late = await Task.find({**open_mine, "due_date": {"$lt": day, "$nin": [None, ""]}}).sort("due_date").to_list()
     add("overdue", "Overdue", len(late), _task_items(user, late[:SHOWN]), f"{base}/tasks")
 
-    reviews = await TaskReview.find({"approver_id": user.id, "decision": "pending"}).sort("created_at").to_list()
+    reviews = await TaskReview.find(actionable_query(user.id)).sort("created_at").to_list()
     if reviews:
         titles = {t.id: t for t in await Task.find({"_id": {"$in": [r.task_id for r in reviews]}}).to_list()}
         people = {p.id: p for p in await User.find({"_id": {"$in": [r.submitted_by for r in reviews]}}).to_list()}

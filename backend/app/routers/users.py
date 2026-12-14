@@ -6,9 +6,11 @@ from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
 
 from app.core.deps import get_current_user, require_role
+from app.core.permissions import require
 from app.core.security import hash_password
 from app.core.timeutil import today_local
 from app.models import (
+    ClientInvite,
     Company,
     DailyStatus as _DailyStatus,
     IntegrationConnection,
@@ -16,17 +18,23 @@ from app.models import (
     Notification,
     PushSubscription,
     Project,
+    ProjectClient,
     Session,
     Subfolder,
     TimeLog,
     User,
+    Workspace,
 )
 from app.models.daily_status import DailyStatus
+from app.schemas.calendar import WorkingHours
+from app.services import hours
+from app.services.attendance import apply_requests
 from app.services.celebrations import apply_dates, joined_on
 from app.schemas.user import PersonProfile, TeamMember, UserCreate, UserOut, UserUpdate
 from app.schemas.project import UserBrief
 from app.services import password_reset
 from app.services.notify import notify
+from app.services import mcp_tokens
 from app.services.projects import brief, client_team_ids
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -77,6 +85,16 @@ async def team(include_clients: bool = False, user: User = Depends(get_current_u
     return rows
 
 
+@router.get("/{user_id}/working-hours", response_model=WorkingHours)
+async def working_hours(user_id: PydanticObjectId, viewer: User = Depends(get_current_user)) -> WorkingHours:
+    """When someone works, for their calendar. A client sees this for their project team only."""
+    require(viewer, "calendar.view", target_id=user_id, team_ids=await client_team_ids(viewer))
+    person = await User.get(user_id)
+    if person is None or not person.is_active or person.role == "client":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
+    return WorkingHours(days=hours.week_of(person, await Workspace.find_one()), custom=bool(person.working_hours))
+
+
 @router.get("/{user_id}/profile", response_model=PersonProfile)
 async def profile(user_id: PydanticObjectId, viewer: User = Depends(get_current_user)) -> PersonProfile:
     """The same profile view for everyone. Staff can open anyone; a client only themselves and the team on their projects."""
@@ -87,7 +105,9 @@ async def profile(user_id: PydanticObjectId, viewer: User = Depends(get_current_
         raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
     company = await Company.get(person.company_id) if person.company_id else None
     record = None
-    if person.role == "employee":  # admins and clients have no daily status
+    private = viewer.role == "client" and person.id != viewer.id  # clients never see attendance or celebrations
+    if person.role == "employee" and not private:  # admins and clients have no daily status
+        await apply_requests(today_local(), today_local(), [person.id])
         record = await DailyStatus.find_one(DailyStatus.user_id == person.id, DailyStatus.date == today_local().isoformat())
     focus = person.focus_until
     return PersonProfile(
@@ -97,7 +117,7 @@ async def profile(user_id: PydanticObjectId, viewer: User = Depends(get_current_
         avatar_url=person.avatar_url,
         title=person.title,
         bio=person.bio,
-        birthday=person.birthday,
+        birthday="" if private else person.birthday,
         joined_on=joined_on(person),
         company=company.name if company else None,
         status=record.status if record else None,
@@ -123,6 +143,8 @@ async def create_user(body: UserCreate, actor: User = Depends(admin_only)) -> Us
         password_hash=hash_password(body.password),
         must_change_password=True,  # the admin chose it: the person sets their own on first sign-in
     )
+    if user.role == "client":
+        user.company_id = None  # clients belong to none of our companies
     try:
         await user.insert()
     except DuplicateKeyError:
@@ -147,11 +169,14 @@ async def update_user(user_id: PydanticObjectId, body: UserUpdate) -> User:
         await _check_company(data["company_id"])
     if (password := data.pop("password", None)) is not None:
         user.password_hash = hash_password(password)
+        await mcp_tokens.revoke_all(user.id)
     if "email" in data:
         data["email"] = data["email"].lower()
     apply_dates(user, data)
     for field, value in data.items():
         setattr(user, field, value)
+    if user.role == "client":
+        user.company_id = None  # clients belong to none of our companies
     try:
         await user.save()
     except DuplicateKeyError:
@@ -208,6 +233,7 @@ async def deactivate_user(user_id: PydanticObjectId, admin: User = Depends(admin
     user = await _get_or_404(user_id)
     user.is_active = False
     await user.save()
+    await mcp_tokens.revoke_all(user.id)
     return user
 
 
@@ -230,6 +256,8 @@ async def delete_user_permanently(user_id: PydanticObjectId, admin: User = Depen
     for model, fields in ((Subfolder, ("head_ids", "member_ids", "viewer_ids")), (Project, ("client_ids",))):
         for field in fields:
             await model.get_motor_collection().update_many({field: user_id}, {"$pull": {field: user_id}})
-    for model in (Session, Notification, PushSubscription, IntegrationConnection, _DailyStatus, LeaveRequest):
+    for model in (Session, Notification, PushSubscription, IntegrationConnection, _DailyStatus, LeaveRequest, ProjectClient):
         await model.find({"user_id": user_id}).delete()
+    await mcp_tokens.revoke_all(user_id)
+    await ClientInvite.find({"email": user.email}).delete()
     await user.delete()

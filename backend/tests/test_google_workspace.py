@@ -10,7 +10,7 @@ import respx
 from app.integrations.google import client as gclient
 from app.integrations import crypto
 from app.integrations.runner import run_integration_sync, wait_for_pushes
-from app.models import Booking, File, IntegrationConnection, Notification, Subfolder
+from app.models import Booking, Company, File, IntegrationConnection, Notification, Subfolder
 from tests.test_chat import group  # noqa: F401
 from tests.test_google_integration import (  # noqa: F401  (the autouse fixtures keep these tests isolated like the Calendar ones)
     FakeGoogle,
@@ -192,12 +192,35 @@ async def test_a_complete_connection_reports_nothing_missing(client, alice):
 
 
 # --- Drive: attaching ---------------------------------------------------------------------------------------
-async def test_google_routes_need_a_signed_in_staff_member(client, client_user):
+async def test_google_routes_need_a_signed_in_person(client):
     assert (await client.get("/integrations/google/drive/files")).status_code == 401
-    for path, body in (("drive/attach", {"drive_id": DOC_ID}), ("drive/create", {"kind": "document"})):
-        r = await client.post(f"/integrations/google/{path}", json=body, headers=client_user.headers)
-        assert r.status_code == 403, path
-    assert (await client.get("/integrations/google/drive/files", headers=client_user.headers)).status_code == 403
+
+
+async def test_a_client_connects_drive_only_with_their_projects_company(client, team, wg, monkeypatch):  # noqa: F811
+    cleo = team.cleo
+    assert problem(await client.get("/integrations/google/drive/files", headers=cleo.headers))["code"] == "not_connected"
+    team.project.client_ids = [cleo.user.id]
+    await team.project.save()
+    company = await Company.get(team.project.company_id)
+    company.name = "AcmeTest"
+    await company.save()
+    q = consent_query(await client.post("/integrations/google/connect", headers=cleo.headers))
+    assert set(q["scope"].split()) == set(gclient.SERVICE_SCOPES["drive"])  # never their calendar
+
+    async def email(token):
+        return "cleo@gmail.test"
+
+    monkeypatch.setattr(gclient, "drive_email", email)
+    scope = " ".join(gclient.SERVICE_SCOPES["drive"])
+    wg.token_response["scope"] = scope
+    r = await client.get("/integrations/google/callback", params={"code": "c", "state": q["state"], "scope": scope})
+    assert "/client/settings/connected-apps" in r.headers["location"] and "result=connected" in r.headers["location"]
+    await run_integration_sync()
+    out = (await client.get("/integrations", headers=cleo.headers)).json()
+    assert [a["key"] for a in out] == ["google"]
+    conn = out[0]["connection"]
+    assert conn["account"] == "cleo@gmail.test" and conn["config"]["missing"] == [] and conn["last_error"] is None
+    assert (await client.get("/integrations/google/drive/files", headers=cleo.headers)).status_code == 200
 
 
 async def test_each_missing_piece_has_its_own_clear_answer(client, alice, wg):

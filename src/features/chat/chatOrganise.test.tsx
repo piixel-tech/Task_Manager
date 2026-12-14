@@ -146,3 +146,19 @@ describe('archive and mark as unread', () => {
     expect(useChatStore.getState().groups[0].marked_unread).toBe(false);
   });
 });
+
+describe('reactions on a message', () => {
+  it('lists who reacted and removes mine from there', () => {
+    const onReact = vi.fn();
+    const reactions = [{ emoji: '👍', user_ids: ['u1'] }, { emoji: '🔥', user_ids: ['gone'] }];
+    render(
+      <MemoryRouter>
+        <MessageBubble message={message({ reactions })} group={chat()} meId="u1" showSender={false} onReply={vi.fn()} onReact={onReact} onForward={vi.fn()} onDelete={vi.fn()} onInfo={vi.fn()} onPin={vi.fn()} animate={false} />
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'View reactions' }));
+    expect(screen.getByRole('dialog', { name: 'Who reacted' }).textContent).toContain('Former member');
+    fireEvent.click(screen.getByText('Tap to remove'));
+    expect(onReact).toHaveBeenCalledWith(expect.objectContaining({ reactions }), '👍');
+  });
+});

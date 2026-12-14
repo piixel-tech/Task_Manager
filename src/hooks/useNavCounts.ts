@@ -6,6 +6,8 @@ import { reviewApi } from '../services/http/reviewApi';
 import { useTaskStore } from '../store/useTaskStore';
 import { useOfficeStore } from '../store/useOfficeStore';
 import { useChatStore } from '../store/useChatStore';
+import { useClientProjectStore } from '../store/useClientProjectStore';
+import { inProject } from '../features/chat/chatUtils';
 import { officeApi } from '../services/http/officeApi';
 import { taskApi } from '../services/http/taskApi';
 
@@ -37,12 +39,15 @@ export function useNavCounts(): NavCounts {
 
   const [projectsCount, setProjectsCount] = useState(0);
   // Unread chat messages across every group, kept live by useChatRealtime.
-  const unreadChats = useChatStore((s) => s.groups.reduce((n, g) => n + g.unread_count, 0));
+  // A client's count covers the project the switcher shows, like their chat list.
+  const shownProject = useClientProjectStore((s) => (user?.role === 'client' ? s.selectedId : ''));
+  // The Chats icon counts chats with something new, one each, however many messages are inside.
+  const unreadChats = useChatStore((s) => s.groups.filter((g) => inProject(g, shownProject) && g.unread_count > 0).length);
   const [pendingSubmissions, setPendingSubmissions] = useState(0);
   const [tasksUnseen, setTasksUnseen] = useState(0);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || user.role === 'client') return;
     projectService.getProjects().then((pList) => {
       setProjectsCount(pList.filter((p) => p.status !== 'completed').length);
     }).catch(() => {});

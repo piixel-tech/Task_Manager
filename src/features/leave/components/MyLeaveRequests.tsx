@@ -146,7 +146,7 @@ export const MyLeaveRequests: React.FC<{ requests: LeaveRequest[]; loading: bool
           <p className="mt-0.5 text-[13px] font-semibold text-[var(--tm-ink-soft)]">
             {datesText(r)} · {approverText(r)}
           </p>
-          <p className="mt-1 line-clamp-2 text-[12.5px] text-[var(--tm-ink-soft)]">{r.reason}</p>
+          <p className="mt-1 line-clamp-2 whitespace-pre-line break-words text-[12.5px] text-[var(--tm-ink-soft)]">{r.reason}</p>
           <p className="mt-0.5 text-[11.5px] text-[var(--tm-ink-muted)]" title={format(parseISO(r.created_at), 'd MMM yyyy, h:mm a')}>
             Sent {formatDistanceToNow(parseISO(r.created_at), { addSuffix: true })}
           </p>

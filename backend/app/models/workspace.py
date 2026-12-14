@@ -27,6 +27,8 @@ class Workspace(Document):
     celebrations_sent: dict = Field(default_factory=dict)  # {date, keys}: which of today's celebrations already got their notification
     festival: dict | None = None  # the festival theme: name, dates and light/dark palettes (see routers/festival.py)
     weekly_off: list[int] = Field(default_factory=lambda: [6])  # weekdays off every week, Monday=0 .. Sunday=6
+    mcp_enabled: bool = False  # AI apps (MCP): off until an admin turns it on
+    mcp_roles: dict[str, bool] = Field(default_factory=dict)  # role -> allowed; a role not named is allowed when the switch is on
 
     class Settings:
         name = "workspace"

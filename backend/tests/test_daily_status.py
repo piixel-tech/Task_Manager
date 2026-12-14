@@ -210,7 +210,7 @@ async def test_a_slot_needs_sensible_times_and_a_status_to_sit_beside(client, al
 async def test_an_approved_request_blocks_present_and_a_half_day_one_allows_the_remaining_hours(client, alice, admin):
     req = await _approved(alice, admin)  # a full day of leave
     me = (await client.get("/daily-status/me/today", headers=alice.headers)).json()
-    assert me["status"] is None and me["restriction"]["kind"] == "leave" and me["restriction"]["source"] == "request"
+    assert me["status"] == "leave" and me["from_request"] and me["locked"] and me["restriction"]["kind"] == "leave"
     assert (await client.put("/daily-status/today", json={"status": "present"}, headers=alice.headers)).status_code == 409
     assert (await client.put("/daily-status/today/present-slot", json={"from_time": "10:00", "to_time": "12:00"}, headers=alice.headers)).status_code == 409
     await req.delete()
@@ -273,7 +273,7 @@ async def test_a_working_day_with_nothing_set_becomes_absent_when_it_ends(client
     await fill_absent(days[-1], today_local())  # again: nothing is made twice
     records = {r.date: r.status for r in await DailyStatus.find(DailyStatus.user_id == person.user.id).to_list()}
     assert records[kept.isoformat()] == "wfh"  # what the person set is never overwritten
-    assert leave_day.isoformat() not in records  # approved leave is never Absent
+    assert records[leave_day.isoformat()] == "leave"  # approved leave is the day's status, never Absent
     if today_local().weekday() in off:
         assert today() not in records  # a weekly off is never Absent
     else:

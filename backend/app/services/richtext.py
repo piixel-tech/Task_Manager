@@ -43,6 +43,7 @@ class _Reader(HTMLParser):
         self.parts: list[str] = []
         self.mentions: list[str] = []
         self.hrefs: list[str] = []
+        self._blank = False  # inside a paragraph nothing has been written in yet
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
@@ -50,15 +51,30 @@ class _Reader(HTMLParser):
             self.mentions.append(a["data-id"])
         if tag == "a" and a.get("href", "").lower().startswith(("http://", "https://")):
             self.hrefs.append(a["href"])
-        if tag in _BLOCKS and self.parts and not self.parts[-1].endswith("\n"):
+        if tag == "br":  # every break counts: two in a row are an empty line
             self.parts.append("\n")
+            self._blank = False
+            return
+        if tag in _BLOCKS:
+            self._new_line()
+        self._blank = tag == "p"
 
     def handle_endtag(self, tag):
-        if tag in _BLOCKS and self.parts and not self.parts[-1].endswith("\n"):
+        if tag == "br":
+            return
+        if tag == "p" and self._blank:  # an empty paragraph is a blank line the writer typed
             self.parts.append("\n")
+        elif tag in _BLOCKS:
+            self._new_line()
+        self._blank = False
 
     def handle_data(self, data):
         self.parts.append(data)
+        self._blank = False
+
+    def _new_line(self):
+        if self.parts and not self.parts[-1].endswith("\n"):
+            self.parts.append("\n")
 
 
 def read(clean_html: str) -> tuple[str, list[PydanticObjectId], list[str]]:

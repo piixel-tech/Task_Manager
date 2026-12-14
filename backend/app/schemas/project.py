@@ -36,6 +36,7 @@ class SubfolderCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     head_ids: list[PydanticObjectId] = Field(min_length=1)
     member_ids: list[PydanticObjectId] = Field(default_factory=list)
+    client_visible: bool = False  # "Hide from client" starts on
 
 
 class SubfolderUpdate(BaseModel):
@@ -47,6 +48,10 @@ class SubfolderUpdate(BaseModel):
 class SubfolderVisibility(BaseModel):
     visibility: Literal["hidden", "everyone", "selected"]
     viewer_ids: list[PydanticObjectId] = Field(default_factory=list, max_length=200)  # who is picked, for "selected"
+
+
+class ClientVisibility(BaseModel):
+    client_visible: bool
 
 
 class SubfolderOut(BaseModel):
@@ -64,6 +69,8 @@ class SubfolderOut(BaseModel):
     viewers: list[UserBrief] = Field(default_factory=list)  # the picked people; only sent to whoever can change visibility
     can_set_visibility: bool = False  # admins and the heads of this subfolder
     can_work: bool = False  # false for someone who can only read it (not a member)
+    client_visible: bool = True  # false: hidden from the project's clients
+    can_set_client_visibility: bool = False  # admins and the heads of this subfolder
 
 
 class ProjectCreate(BaseModel):
@@ -98,6 +105,7 @@ class ProjectOut(BaseModel):
     subfolder_count: int
     can_edit: bool
     can_create_subfolder: bool
+    can_manage_clients: bool = False  # admins and the heads of any subfolder: the Clients tab
 
 
 class ProjectDetail(ProjectOut):

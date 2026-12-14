@@ -22,12 +22,12 @@ export const PollCard: React.FC<{ message: ChatMessage; group: ChatGroup; meId: 
     const next = poll.multiple ? (mine.includes(optionId) ? mine.filter((x) => x !== optionId) : [...mine, optionId]) : mine.includes(optionId) ? [] : [optionId];
     // Shown at once; the server's answer (and everyone else's live update) replaces it.
     const options = poll.options.map((o) => ({ ...o, voter_ids: next.includes(o.id) ? [...o.voter_ids.filter((v) => v !== meId), meId] : o.voter_ids.filter((v) => v !== meId) }));
-    useChatStore.getState().upsertMessage({ ...m, poll: { ...poll, options } });
+    useChatStore.getState().updateMessage({ ...m, poll: { ...poll, options } });
     setBusy(true);
     try {
-      useChatStore.getState().upsertMessage(await chatApi.votePoll(m.id, next));
+      useChatStore.getState().updateMessage(await chatApi.votePoll(m.id, next));
     } catch (err) {
-      useChatStore.getState().upsertMessage(m);
+      useChatStore.getState().updateMessage(m);
       toast.error(err instanceof Error ? err.message : 'Could not save your vote');
     } finally {
       setBusy(false);

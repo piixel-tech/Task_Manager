@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LayoutGrid, List, ShieldQuestion, Layers } from 'lucide-react';
+import { ShieldQuestion, Layers } from 'lucide-react';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { FilterBar, FilterPill, FilterSearch } from '../../../components/ui/FilterBar';
 import { Modal } from '../../../components/ui/Modal';
-import { PillTabs } from '../../../components/ui/PillTabs';
 import { Stagger } from '../../../components/ui/Stagger';
 import { StatusChip } from '../../../components/ui/StatusChip';
 import type { ApiTask } from '../../../services/http/taskApi';
@@ -12,19 +11,19 @@ import type { ClientApproval } from '../../../services/http/clientWorkApi';
 import { ReviewCard } from '../../reviews/components/ReviewCard';
 import { TaskListRow } from '../../tasks/components/TaskListRow';
 import { approvalAsReview } from '../approvalReview';
-import { approvalsFor, type ApprovalTab } from '../format';
+import { approvalsFor, latestVersions, type ApprovalTab } from '../format';
 import { ClientAnswer } from './ClientAnswer';
 
 const COLUMNS: { status: ClientApproval['status']; label: string; empty: string }[] = [
   { status: 'pending', label: 'Waiting for you', empty: 'Nothing is waiting for you.' },
   { status: 'approved', label: 'Approved', empty: 'Nothing approved yet.' },
-  { status: 'rejected', label: 'Rejected', empty: 'Nothing rejected.' },
+  { status: 'rejected', label: 'Rework', empty: 'Nothing sent for rework.' },
   { status: 'cancelled', label: 'Withdrawn', empty: 'Nothing withdrawn.' }
 ];
 const LOOK: Record<ClientApproval['status'], { label: string; color: string }> = {
   pending: { label: 'Waiting for you', color: 'var(--tm-warning, #d97706)' },
   approved: { label: 'Approved', color: 'var(--tm-success)' },
-  rejected: { label: 'Rejected', color: 'var(--tm-danger)' },
+  rejected: { label: 'Rework', color: 'var(--tm-danger)' },
   cancelled: { label: 'Withdrawn', color: 'var(--tm-ink-muted)' }
 };
 
@@ -58,10 +57,9 @@ interface Props {
   onAnswered: () => void;
 }
 
-/** The approvals as tasks, laid out like the team's Tasks page: Board or List, filters, the same cards. A click opens the detail with Approve / Reject. */
+/** The approvals as tasks, laid out like the team's Tasks page: a board with filters and the same cards. A click opens the detail with Approve / Rework. */
 export const ApprovalsView: React.FC<Props> = ({ items, focusId, onAnswered }) => {
   const navigate = useNavigate();
-  const [layout, setLayout] = useState('board');
   const [subfolder, setSubfolder] = useState('');
   const [search, setSearch] = useState('');
   const [openId, setOpenId] = useState(focusId ?? '');
@@ -73,7 +71,7 @@ export const ApprovalsView: React.FC<Props> = ({ items, focusId, onAnswered }) =
 
   const places = new Map(items.filter((i) => i.subfolder).map((i) => [i.subfolder!.id, i.subfolder!.name]));
   const value = places.has(subfolder) ? subfolder : '';
-  const shown = approvalsFor(items, 'all' as ApprovalTab, value, search);
+  const shown = approvalsFor(latestVersions(items), 'all' as ApprovalTab, value, search);
   const open = items.find((i) => i.id === openId) ?? null;
 
   const card = (a: ApprovalsViewItem) => (
@@ -94,15 +92,6 @@ export const ApprovalsView: React.FC<Props> = ({ items, focusId, onAnswered }) =
   return (
     <div className="space-y-6">
       <FilterBar activeCount={(value ? 1 : 0) + (search ? 1 : 0)} onClear={() => { setSubfolder(''); setSearch(''); }}>
-        <PillTabs
-          size="sm"
-          activeTab={layout}
-          onChange={setLayout}
-          tabs={[
-            { id: 'board', label: 'Board', icon: <LayoutGrid className="h-3.5 w-3.5" /> },
-            { id: 'list', label: 'List', icon: <List className="h-3.5 w-3.5" /> }
-          ]}
-        />
         {places.size > 1 && (
           <FilterPill
             label="Subfolder"
@@ -121,7 +110,7 @@ export const ApprovalsView: React.FC<Props> = ({ items, focusId, onAnswered }) =
           title="No approvals to show"
           description={items.length ? 'Nothing matches these filters.' : 'When the team needs a decision from you it will show up here.'}
         />
-      ) : layout === 'board' ? (
+      ) : (
         <Stagger className="grid gap-4 lg:grid-cols-3">
           {COLUMNS.filter((c) => c.status !== 'cancelled' || shown.some((i) => i.status === 'cancelled')).map((col) => {
             const mine = shown.filter((i) => i.status === col.status);
@@ -136,8 +125,6 @@ export const ApprovalsView: React.FC<Props> = ({ items, focusId, onAnswered }) =
             );
           })}
         </Stagger>
-      ) : (
-        <Stagger className="space-y-3">{shown.map(card)}</Stagger>
       )}
 
       <Modal isOpen={!!open} onClose={() => setOpenId('')} title={open?.title ?? ''} description={open?.subfolder?.name} maxWidth="2xl">

@@ -81,7 +81,7 @@ async def test_work_from_home_and_half_days(client, team):
 
 
 async def test_dates_are_validated(client, team, monkeypatch):
-    async def open_day():
+    async def open_day(_user):
         return False
 
     monkeypatch.setattr("app.services.leave_requests._today_is_over", open_day)  # the working day is still on
@@ -401,7 +401,7 @@ async def test_the_decision_popup_is_marked_seen_once_for_every_device(client, t
 
 
 async def test_a_completed_day_cannot_be_asked_for(client, team, monkeypatch):
-    async def over():
+    async def over(_user):
         return True
 
     monkeypatch.setattr("app.services.leave_requests._today_is_over", over)

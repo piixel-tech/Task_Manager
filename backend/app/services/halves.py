@@ -54,15 +54,15 @@ def name(half: Half, start: str, end: str) -> str:
     return f"{'First' if half == 'first' else 'Second'} half ({times_text(half, start, end)})"
 
 
-def default_half(moment: datetime, ws: Workspace | None) -> Half:
+def default_half(moment: datetime, hours: tuple[str, str]) -> Half:
     """A half day set without saying which half: from the middle of the working day on, they joined for the second half."""
-    start, end = hours_of(ws)
+    start, end = hours
     local = moment.astimezone(tz())
     return "second" if local.hour * 60 + local.minute >= _minutes(middle(start, end)) else "first"
 
 
-def off_window_utc(half: Half, day: date, ws: Workspace | None) -> tuple[datetime, datetime]:
+def off_window_utc(half: Half, day: date, hours: tuple[str, str]) -> tuple[datetime, datetime]:
     """The UTC span of one half on a local day."""
-    a, b = window(half, *hours_of(ws))
+    a, b = window(half, *hours)
     at = lambda hhmm: datetime.combine(day, time(int(hhmm[:2]), int(hhmm[3:5])), tzinfo=tz()).astimezone(timezone.utc)  # noqa: E731
     return at(a), at(b)

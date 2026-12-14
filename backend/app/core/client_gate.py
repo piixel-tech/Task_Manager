@@ -26,8 +26,16 @@ _AREAS: tuple[tuple[str, str], ...] = (
 _ROUTES: frozenset[tuple[str, str]] = frozenset(
     {
         ("POST", "/portal/approvals/{review_id}/answer"),
+        ("POST", "/portal/approvals/{review_id}/rework"),
         ("POST", "/portal/deliverables/seen"),
         ("POST", "/portal/subfolders/{subfolder_id}/changes"),
+        # Their own Google for attaching files: Drive, Docs and Sheets only.
+        ("GET", "/integrations"),
+        ("POST", "/integrations/{provider_key}/connect"),
+        ("DELETE", "/integrations/{provider_key}"),
+        ("GET", "/integrations/google/drive/files"),
+        ("POST", "/integrations/google/drive/attach"),
+        ("POST", "/integrations/google/drive/create"),
         ("GET", "/meeting-requests"),
         ("POST", "/meeting-requests"),
         ("POST", "/meeting-requests/{request_id}/accept"),

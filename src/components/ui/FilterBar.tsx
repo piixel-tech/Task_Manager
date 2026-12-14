@@ -3,6 +3,8 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Calendar, Check, ChevronDown, Search, X } from 'lucide-react';
 import { useMotionPrefs } from './useMotionPrefs';
 import { popoverVariants } from './motion';
+import { BottomSheet } from './BottomSheet';
+import { useIsPhone } from '../../hooks/useBreakpoint';
 
 const PILL =
   'inline-flex h-11 items-center gap-2 rounded-full border px-4 text-[13px] font-semibold transition-colors ' +
@@ -27,13 +29,15 @@ export const FilterPill: React.FC<{
   icon?: React.ReactNode;
 }> = ({ label, value, options, onChange, allValue = '', icon }) => {
   const { reduced } = useMotionPrefs();
+  const phone = useIsPhone();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const active = value !== allValue;
   const current = options.find((o) => o.value === value);
 
+  // On a phone the options open as a bottom sheet (it closes itself on a tap outside or Esc), so the list is always on screen.
   useEffect(() => {
-    if (!open) return;
+    if (!open || phone) return;
     const onDown = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
@@ -44,7 +48,30 @@ export const FilterPill: React.FC<{
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [open]);
+  }, [open, phone]);
+
+  const optionButtons = options.map((o) => {
+    const selected = o.value === value;
+    return (
+      <li key={o.value || 'all'} role="option" aria-selected={selected}>
+        <button
+          type="button"
+          onClick={() => {
+            onChange(o.value);
+            setOpen(false);
+          }}
+          className={`flex w-full items-center justify-between gap-3 rounded-full px-3.5 py-2 text-left text-[13px] font-semibold transition-colors ${
+            selected
+              ? 'bg-[var(--tm-primary-soft)] text-[var(--tm-primary-dark)]'
+              : 'text-[var(--tm-ink-soft)] hover:bg-[var(--tm-bg-sunken)] hover:text-[var(--tm-ink)]'
+          }`}
+        >
+          <span className="truncate">{o.label}</span>
+          {selected && <Check className="h-4 w-4 shrink-0" />}
+        </button>
+      </li>
+    );
+  });
 
   return (
     <div className="relative" ref={ref}>
@@ -61,39 +88,25 @@ export const FilterPill: React.FC<{
         <ChevronDown className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
+      {phone && (
+        <BottomSheet isOpen={open} onClose={() => setOpen(false)} title={label}>
+          <ul role="listbox" aria-label={label} className="space-y-1 pb-2">
+            {optionButtons}
+          </ul>
+        </BottomSheet>
+      )}
       <AnimatePresence>
-        {open && (
+        {open && !phone && (
           <motion.ul
             role="listbox"
             variants={popoverVariants}
             initial={reduced ? 'show' : 'hidden'}
             animate="show"
             exit={reduced ? 'show' : 'exit'}
-            className="glass-strong absolute left-0 top-[calc(100%+8px)] z-40 max-h-72 min-w-[200px] origin-top-left overflow-y-auto
+            className="glass-strong absolute left-0 top-[calc(100%+8px)] z-40 max-h-72 min-w-[200px] max-w-[calc(100vw-2rem)] origin-top-left overflow-y-auto
               rounded-[var(--tm-radius-lg)] p-2"
           >
-            {options.map((o) => {
-              const selected = o.value === value;
-              return (
-                <li key={o.value || 'all'} role="option" aria-selected={selected}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onChange(o.value);
-                      setOpen(false);
-                    }}
-                    className={`flex w-full items-center justify-between gap-3 rounded-full px-3.5 py-2 text-left text-[13px] font-semibold transition-colors ${
-                      selected
-                        ? 'bg-[var(--tm-primary-soft)] text-[var(--tm-primary-dark)]'
-                        : 'text-[var(--tm-ink-soft)] hover:bg-[var(--tm-bg-sunken)] hover:text-[var(--tm-ink)]'
-                    }`}
-                  >
-                    <span className="truncate">{o.label}</span>
-                    {selected && <Check className="h-4 w-4 shrink-0" />}
-                  </button>
-                </li>
-              );
-            })}
+            {optionButtons}
           </motion.ul>
         )}
       </AnimatePresence>

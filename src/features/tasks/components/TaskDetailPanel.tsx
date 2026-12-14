@@ -1,16 +1,16 @@
 import React from 'react';
 import { differenceInCalendarDays, parseISO } from 'date-fns';
-import { AlertCircle, ArrowDown, MessageSquareWarning, ArrowRight, ArrowUp, ArrowUpRight, Check, Folder, Pause, Play, Send } from 'lucide-react';
-import { Avatar } from '../../../components/ui/Avatar';
-import { PersonLink } from '../../../components/ui/PersonLink';
+import { ArrowDown, MessageSquareWarning, ArrowRight, ArrowUp, ArrowUpRight, Check, Pause, Play, Send } from 'lucide-react';
 import type { ApiPriority, ApiTask, ApiTaskStatus, Asset } from '../../../services/http/taskApi';
 import { RichBody } from '../../reviews/components/RichBody';
 import { SubmissionFiles } from '../../reviews/components/ReviewRounds';
 import { formatDate } from '../../../utils/time';
-import { TaskAssignees, isAssignee } from './TaskAssignees';
+import { isAssignee } from './TaskAssignees';
 import { formatDuration } from '../../../utils/format';
 import { isOverdue, StatusDot } from './TaskMeta';
 import { LiveTotal } from './LiveTotal';
+import { TaskHandoff } from './TaskHandoff';
+import { projectColor } from '../projectGroups';
 
 const CHIP = 'inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-semibold leading-none';
 const CHIP_SOFT = `${CHIP} bg-[var(--tp-chip)] text-[var(--tp-chip-ink)]`;
@@ -35,35 +35,6 @@ export const PRIORITY_LOOK: Record<ApiPriority, { label: string; Icon: typeof Ar
 export const reviewStep = (status: ApiTaskStatus): 1 | 2 | 3 => (status === 'approved' ? 3 : status === 'submitted' ? 2 : 1);
 const STEPS = ['In progress', 'Submitted to head', 'Approved'];
 
-/** A ring with the percentage inside it (sized so the number always fits). */
-const Ring: React.FC<{ value: number }> = ({ value }) => {
-  const size = 84;
-  const stroke = 8;
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  const pct = Math.max(0, Math.min(100, Math.round(value)));
-  return (
-    <div className="relative shrink-0" style={{ width: size, height: size }} role="img" aria-label={`${pct}% done`}>
-      <svg width={size} height={size} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} stroke="var(--tp-track)" />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          stroke="var(--tp-bar)"
-          strokeDasharray={c}
-          strokeDashoffset={c - (pct / 100) * c}
-          className="transition-[stroke-dashoffset] duration-500"
-        />
-      </svg>
-      <span className="absolute inset-0 grid place-items-center text-[17px] font-bold tabular-nums leading-none text-[var(--tp-text)]">{pct}%</span>
-    </div>
-  );
-};
-
 const Cell: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
   <section className="min-w-0 rounded-2xl border border-[var(--tp-card-border)] bg-[var(--tp-card)] p-3.5 text-[var(--tp-text)]">
     <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--tp-muted)]">{title}</h3>
@@ -71,7 +42,7 @@ const Cell: React.FC<{ title: string; children: React.ReactNode }> = ({ title, c
   </section>
 );
 
-/** The right-hand panel of My Tasks: breadcrumb, chips, overdue banner, review path, timer card and the 2x2 facts. */
+/** The right-hand panel of My Tasks: breadcrumb, chips, overdue banner, review path, timer card and the facts. */
 export const TaskDetailPanel: React.FC<{
   task: ApiTask;
   meId?: string;
@@ -112,8 +83,11 @@ export const TaskDetailPanel: React.FC<{
       </div>
 
       <header className="min-w-0 pr-36">
-        <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--tp-muted)]">
-          <Folder className="h-3.5 w-3.5 shrink-0" />
+        <p
+          className="inline-flex max-w-full items-center gap-2 rounded-full py-1 pl-2.5 pr-3 text-[13px] font-bold text-[var(--tp-text)]"
+          style={{ background: `color-mix(in srgb, ${projectColor(task.project_id)} 16%, transparent)` }}
+        >
+          <span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ background: projectColor(task.project_id) }} />
           <span className="truncate">
             {task.project_name} › {task.subfolder_name}
           </span>
@@ -124,12 +98,6 @@ export const TaskDetailPanel: React.FC<{
             <span title={`${task.client_changes_open} open client ${task.client_changes_open === 1 ? 'change' : 'changes'} from Frame.io`} className={CHIP_SOFT}>
               <MessageSquareWarning className="h-3.5 w-3.5" />
               {task.client_changes_open}
-            </span>
-          )}
-          {task.unresolved_changes > 0 && (
-            <span title={`${task.unresolved_changes} open mid-way ${task.unresolved_changes === 1 ? 'change' : 'changes'}`} className={CHIP_SOFT}>
-              <AlertCircle className="h-3.5 w-3.5" />
-              {task.unresolved_changes}
             </span>
           )}
           <span className={`${CHIP} ${prio.tone}`}>
@@ -220,23 +188,9 @@ export const TaskDetailPanel: React.FC<{
         </section>
       )}
 
+      <TaskHandoff task={task} meId={meId} className="mt-3 rounded-2xl border border-[var(--tp-card-border)] bg-[var(--tp-card)] p-3.5 text-[var(--tp-text)]" />
+
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <Cell title="Progress">
-          <div className="flex items-center gap-4">
-            <Ring value={task.progress} />
-            <span className="text-[13px] font-semibold text-[var(--tp-text-soft)]">Done so far</span>
-          </div>
-        </Cell>
-        <Cell title="Assignee">
-          {task.assignees && task.assignees.length > 1 ? (
-            <TaskAssignees task={task} size="sm" className="text-[13px] font-semibold text-[var(--tp-text)]" />
-          ) : (
-            <PersonLink userId={task.assignee?.id} className="flex items-center gap-2 text-[13px] font-semibold text-[var(--tp-text)]">
-              {task.assignee && <Avatar name={task.assignee.name} src={task.assignee.avatar_url ?? undefined} size="sm" />}
-              {task.assignee?.name ?? 'Unassigned'}
-            </PersonLink>
-          )}
-        </Cell>
         <Cell title="Due date">
           <span className={`text-[13px] font-semibold ${late ? 'text-[var(--tp-red)]' : 'text-[var(--tp-text)]'}`}>
             {task.due_date ? formatDate(task.due_date, 'EEE d MMM') : 'No due date'}

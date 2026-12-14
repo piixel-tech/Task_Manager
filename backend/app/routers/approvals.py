@@ -10,6 +10,7 @@ from app.core.permissions import require
 from app.models import ClientApproval, File, User
 from app.models.chat import ChatGroup, ChatMessage
 from app.schemas.chat import ApprovalAnswer, ApprovalCreate, ApprovalItem, MessageOut
+from app.services import signoff
 from app.services.approvals import run_approval_reminders
 from app.services.chat import (
     approval_out,
@@ -17,6 +18,7 @@ from app.services.chat import (
     everyone,
     groups_of,
     member_group,
+    message_outs,
     notify_members,
     publish_message,
 )
@@ -65,7 +67,7 @@ async def answer_approval(approval_id: PydanticObjectId, body: ApprovalAnswer, u
     """A client taps one of the two buttons. Rejecting needs a reason. The first answer wins."""
     approval = await ClientApproval.get(approval_id)
     if approval is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Approval not found")
+        return await _answer_submission(approval_id, body, user)
     group = await member_group(approval.group_id, user)
     require(user, "chat.answer_approval", group)
     if approval.status != "pending":
@@ -85,13 +87,25 @@ async def answer_approval(approval_id: PydanticObjectId, body: ApprovalAnswer, u
         group.member_ids,
         user,
         type="approval_answered",
-        title=f"{'Approved' if body.decision == 'approved' else 'Rejected'}: {_snippet(approval.question, 60)}",
+        title=f"{'Approved' if body.decision == 'approved' else 'Rework'}: {_snippet(approval.question, 60)}",
         body=f"{user.name} chose “{label}”." + (f" Reason: {body.reason}" if body.reason else ""),
         group_id=group.id,
     )
     if not outs:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "The approval card was deleted")
     return outs[0]
+
+
+async def _answer_submission(review_id: PydanticObjectId, body: ApprovalAnswer, user: User) -> MessageOut:
+    """The same buttons on the card of a task submission: the answer goes onto the submission itself."""
+    mine = [g.id for g in await ChatGroup.find(groups_of(user)).to_list()]
+    card = await ChatMessage.find({"approval_id": review_id, "group_id": {"$in": mine}, "deleted_for_all": False}).sort("_id").first_or_none()
+    if card is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Approval not found")
+    group = await member_group(card.group_id, user)
+    require(user, "chat.answer_approval", group)
+    await signoff.client_answer(user, review_id, body.decision == "approved", body.reason, [])
+    return (await message_outs([await ChatMessage.get(card.id)], {group.id: group}))[0]
 
 
 @router.get("/approvals", response_model=list[ApprovalItem])

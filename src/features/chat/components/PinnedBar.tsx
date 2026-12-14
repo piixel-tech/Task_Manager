@@ -5,6 +5,7 @@ import { fadeIn, listItemVariants } from '../../../components/ui/motion';
 import { useMotionPrefs } from '../../../components/ui/useMotionPrefs';
 import { chatApi, type ChatGroup, type ChatMessage, type Pin as PinEntry } from '../../../services/http/chatApi';
 import { previewOf } from '../chatUtils';
+import { useMessageUpdates } from '../useMessageUpdates';
 import { Emojified } from '../../../utils/fluentEmoji';
 
 interface Props {
@@ -37,6 +38,8 @@ export const PinnedBar: React.FC<Props> = ({ group, onJump, onToggle }) => {
     // The group's pinned ids change whenever someone pins or unpins, so that is the refresh signal.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [group.id, key]);
+
+  useMessageUpdates((m) => setPins((cur) => (cur.some((p) => p.message.id === m.id) ? cur.map((p) => (p.message.id === m.id ? { ...p, message: m } : p)) : cur)));
 
   if (pins.length === 0) return null;
   const newest = pins[0];

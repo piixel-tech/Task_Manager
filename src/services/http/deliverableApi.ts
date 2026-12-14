@@ -1,5 +1,6 @@
 import { api, getErrorMessage } from '../api';
 import type { UserBrief } from './projectApi';
+import type { Asset } from './taskApi';
 
 /** A stage's key. Each subfolder has its own list of stages (`Deliverables.stages`, with names in `stage_labels`) that heads can edit. */
 export type Stage = string;
@@ -25,6 +26,17 @@ export interface StagesUsage {
   items: number;
 }
 
+/** One upload of a deliverable's final files and links. */
+export interface FinalVersion {
+  id: string;
+  number: number;
+  files: Asset[];
+  note: string;
+  uploaded_by: UserBrief | null;
+  uploaded_at: string;
+  can_delete: boolean;
+}
+
 export interface DeliverableItem {
   id: string;
   type: string;
@@ -39,6 +51,15 @@ export interface DeliverableItem {
   updated_at: string;
   /** Heads and admins any item, a member the ones they added. */
   can_delete: boolean;
+  /** YYYY-MM-DD: when it should be delivered. */
+  expected_date?: string | null;
+  /** On its last stage. */
+  delivered?: boolean;
+  delivered_at?: string | null;
+  /** Final files, the newest version first. */
+  versions?: FinalVersion[];
+  /** Clients: delivered, or given new files, since their last visit. */
+  is_new?: boolean;
 }
 
 export interface TypeSummary {
@@ -132,6 +153,21 @@ export const deliverableApi = {
     call<StagesUsage>(
       () => api.get(`/subfolders/${subfolderId}/deliverables/stages/usage`, { params: { type: only.type, item_id: only.itemId } }),
       'Could not check the stages'
+    ),
+  setDate: (subfolderId: string, month: string, itemId: string, expectedDate: string | null) =>
+    call<Deliverables>(
+      () => api.put(`/subfolders/${subfolderId}/deliverables/${month}/items/${itemId}/date`, { expected_date: expectedDate }),
+      'Could not save the date'
+    ),
+  addFiles: (subfolderId: string, month: string, itemId: string, fileIds: string[], note: string) =>
+    call<Deliverables>(
+      () => api.post(`/subfolders/${subfolderId}/deliverables/${month}/items/${itemId}/files`, { file_ids: fileIds, note }),
+      'Could not upload the final files'
+    ),
+  removeVersion: (subfolderId: string, month: string, itemId: string, versionId: string) =>
+    call<Deliverables>(
+      () => api.delete(`/subfolders/${subfolderId}/deliverables/${month}/items/${itemId}/files/${versionId}`),
+      'Could not delete the version'
     ),
   removeType: (subfolderId: string, month: string, type: string) =>
     call<Deliverables>(

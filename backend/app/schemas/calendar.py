@@ -248,6 +248,8 @@ class BookingOut(BaseModel):
     id: PydanticObjectId
     host_user_id: PydanticObjectId
     booked_by: PydanticObjectId | None  # None for people who are not in the meeting
+    by_client: bool = False  # a client booked it: it is confirmed, the team is not asked to answer
+    booked_by_name: str = ""  # the client's name (the team's pickers do not list clients)
     start: datetime
     end: datetime
     title: str

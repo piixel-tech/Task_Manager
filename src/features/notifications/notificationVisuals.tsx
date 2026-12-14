@@ -58,8 +58,8 @@ export const stripEmoji = (s: string): string =>
 export const typeVisual = (type: string, title = ''): TypeVisual => {
   const t = type;
   const lead = title.replace(/^[^\p{L}]+/u, ''); // the title without any leading emoji or symbol
-  const approved = /^approved/i.test(lead);
-  const rejected = /^rejected/i.test(lead);
+  const approved = /^(client )?approved/i.test(lead);
+  const rejected = /^((client )?rejected|(client asked for )?rework)/i.test(lead);
 
   // From the system
   if (t === 'daily_digest') return { icon: ClipboardList, tone: 'primary', system: true };
@@ -85,7 +85,7 @@ export const typeVisual = (type: string, title = ''): TypeVisual => {
   if (t === 'review_requested' || t === 'task_submitted' || t === 'client_approval') return { icon: Send, tone: 'info', system: false };
   if (t.startsWith('deliverables_') || t.includes('file') || t.includes('asset')) return { icon: Paperclip, tone: 'info', system: false };
   if (t === 'booking_cancelled') return { icon: Calendar, tone: 'danger', system: false };
-  if (t.startsWith('booking_')) return { icon: Calendar, tone: 'info', system: false };
+  if (t.startsWith('booking_') || t.startsWith('meeting_')) return { icon: Calendar, tone: 'info', system: false };
   if (t === 'chat_scheduled_failed') return { icon: MessagesSquare, tone: 'danger', system: true };
   if (t.startsWith('chat_') || t === 'approval_answered') return { icon: MessagesSquare, tone: 'info', system: false };
   if (t.startsWith('office_')) return { icon: MessageSquare, tone: 'info', system: false };

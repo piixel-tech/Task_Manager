@@ -2,23 +2,42 @@ import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { create } from 'zustand';
 import { useAuthStore } from '../../store/authStore';
+import { basePath } from '../settings/settingsMenu';
 
 export interface Shortcut {
   keys: string[];
   label: string;
 }
 
-export const SHORTCUTS: Shortcut[] = [
+/** Where "g" then a letter goes: [letter, route, name]. A client has their own pages. */
+const TEAM_GO: [string, string, string][] = [
+  ['h', 'dashboard', 'Home'],
+  ['i', 'activity', 'Inbox'],
+  ['c', 'chat', 'Chats'],
+  ['t', 'tasks', 'Tasks'],
+  ['p', 'projects', 'Projects'],
+  ['k', 'calendar', 'Calendar'],
+  ['o', 'office', 'Office board'],
+  ['s', 'settings', 'Settings']
+];
+
+const CLIENT_GO: [string, string, string][] = [
+  ['h', 'home', 'Overview'],
+  ['i', 'activity', 'Inbox'],
+  ['c', 'chats', 'Chats'],
+  ['a', 'approvals', 'Approvals'],
+  ['p', 'projects', 'Folders'],
+  ['w', 'work', 'Work'],
+  ['k', 'calendar', 'Calendar'],
+  ['s', 'settings', 'Settings']
+];
+
+const goFor = (role: string | undefined) => (role === 'client' ? CLIENT_GO : TEAM_GO);
+
+export const shortcutsFor = (role: string | undefined): Shortcut[] => [
   { keys: ['Ctrl', 'K'], label: 'Search and jump to anything' },
   { keys: ['?'], label: 'Show these shortcuts' },
-  { keys: ['g', 'h'], label: 'Go to Home' },
-  { keys: ['g', 'i'], label: 'Go to Inbox' },
-  { keys: ['g', 'c'], label: 'Go to Chats' },
-  { keys: ['g', 't'], label: 'Go to Tasks' },
-  { keys: ['g', 'p'], label: 'Go to Projects' },
-  { keys: ['g', 'k'], label: 'Go to Calendar' },
-  { keys: ['g', 'o'], label: 'Go to Office board' },
-  { keys: ['g', 's'], label: 'Go to Settings' },
+  ...goFor(role).map(([key, , name]) => ({ keys: ['g', key], label: `Go to ${name}` })),
   { keys: ['Enter'], label: 'Send a chat message (Shift+Enter for a new line)' },
   { keys: ['Esc'], label: 'Close a dialog or menu' }
 ];
@@ -30,7 +49,6 @@ interface ShortcutsStore {
 
 export const useShortcutsStore = create<ShortcutsStore>((set) => ({ open: false, setOpen: (open) => set({ open }) }));
 
-const GO_TO: Record<string, string> = { h: 'dashboard', i: 'activity', c: 'chat', t: 'tasks', p: 'projects', k: 'calendar', o: 'office', s: 'settings' };
 const CHORD_MS = 1200;
 
 const typingIn = (el: EventTarget | null) => {
@@ -44,8 +62,8 @@ export function useShortcuts(): void {
   const role = useAuthStore((s) => s.user?.role);
 
   useEffect(() => {
-    if (!role || role === 'client') return;
-    const prefix = role === 'admin' ? '/admin' : '/app';
+    if (!role) return;
+    const prefix = basePath(role);
     let armed = 0; // when "g" was pressed
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || typingIn(e.target)) return;
@@ -58,7 +76,7 @@ export function useShortcuts(): void {
         armed = Date.now();
         return;
       }
-      const target = GO_TO[e.key];
+      const target = goFor(role).find(([key]) => key === e.key)?.[1];
       if (target && Date.now() - armed < CHORD_MS) {
         armed = 0;
         e.preventDefault();

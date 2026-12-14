@@ -5,12 +5,14 @@ from datetime import datetime, timezone
 from beanie import PydanticObjectId
 from fastapi import HTTPException, status
 
-from app.core.permissions import can
-from app.models import ChecklistItem, DeliverablePlan, File, Requirement, Subfolder, Task, TrashItem, User
+from app.core.permissions import can, can_client_access
+from app.core.timeutil import as_utc
+from app.models import ChecklistItem, DeliverablePlan, File, Project, Requirement, Subfolder, Task, TrashItem, User
 from app.models.deliverable import LEGACY_STAGES, DeliverableItem, StageDef
 from app.schemas.file import FileOut
 from app.schemas.checklist import ChecklistFileOut, ChecklistItemOut
-from app.schemas.deliverable import MAX_COUNT, MAX_TYPES, DeliverableItemOut, DeliverablesOut, StageOut, TypeSummary
+from app.schemas.deliverable import MAX_COUNT, MAX_TYPES, DeliverableItemOut, DeliverablesOut, FinalVersionOut, StageOut, TypeSummary
+from app.services.notify import notify
 from app.services.projects import brief, load_users, unique
 from app.services.storage import get_storage
 
@@ -63,6 +65,8 @@ async def files_in_use(file_ids: list[PydanticObjectId], ignore_trash: PydanticO
         used.update(a for a in [*r.attachment_ids, *(x for v in r.history for x in v.attachment_ids)] if a in ids)
     for t in await Task.find({"asset_ids": {"$in": ids}}).to_list():
         used.update(a for a in t.asset_ids if a in ids)
+    for plan in await DeliverablePlan.find({"items.versions.file_ids": {"$in": ids}}).to_list():
+        used.update(a for a in plan_files(plan) if a in ids)
     waiting: dict = {"file_ids": {"$in": ids}}
     if ignore_trash:
         waiting["_id"] = {"$ne": ignore_trash}
@@ -91,10 +95,19 @@ async def delete_subfolder_content(subfolder_ids: list[PydanticObjectId]) -> Non
     items = await ChecklistItem.find({"subfolder_id": {"$in": subfolder_ids}}).to_list()
     await delete_files([a for i in items for a in i.attachment_ids])
     await ChecklistItem.find({"subfolder_id": {"$in": subfolder_ids}}).delete()
+    final = [a for p in await DeliverablePlan.find({"subfolder_id": {"$in": subfolder_ids}}).to_list() for a in plan_files(p)]
     await DeliverablePlan.find({"subfolder_id": {"$in": subfolder_ids}}).delete()
+    await delete_files(final)
 
 
 # --- Deliverables ----------------------------------------------------------------------------------------
+def item_files(items: list[DeliverableItem]) -> list[PydanticObjectId]:
+    """Every final file of these items, all versions."""
+    return unique(a for i in items for v in i.versions for a in v.file_ids)
+
+
+def plan_files(plan: DeliverablePlan) -> list[PydanticObjectId]:
+    return item_files(plan.items)
 def stages_of(sub: Subfolder) -> list[StageDef]:
     """The subfolder's stages in order. Subfolders that never edited them keep the legacy seven."""
     return list(sub.deliverable_stages) if sub.deliverable_stages else list(LEGACY_STAGES)
@@ -130,6 +143,28 @@ def is_custom(sub: Subfolder, item: DeliverableItem) -> bool:
     return bool(item.stages) and [s.model_dump() for s in item.stages] != [s.model_dump() for s in default_stages(sub, item.type)]
 
 
+def is_delivered(item: DeliverableItem, sub: Subfolder) -> bool:
+    return item.stage == stages_for(sub, item)[-1].key
+
+
+def delivered_when(item: DeliverableItem, sub: Subfolder) -> datetime | None:
+    """Items delivered before this was recorded count from their last change."""
+    return as_utc(item.delivered_at or item.updated_at) if is_delivered(item, sub) else None
+
+
+async def tell_clients_about(sub: Subfolder, month: str, item: DeliverableItem, actor: User, *, type: str, title: str, body: str) -> None:
+    """The project's clients who can see this subfolder."""
+    project = await Project.get(sub.project_id)
+    if project is None or not project.client_ids:
+        return
+    for person in (await load_users(project.client_ids)).values():
+        if person.id != actor.id and can_client_access(person, project, sub):
+            await notify(
+                [person.id], type=type, title=title, body=body, actor_id=actor.id,
+                link=f"/client/subfolders/{sub.id}?tab=deliverables&month={month}&item={item.id}",
+            )
+
+
 def _done(items: list[DeliverableItem], sub: Subfolder) -> int:
     """An item is done once it reaches the last of its own stages."""
     return sum(1 for i in items if i.stage == stages_for(sub, i)[-1].key)
@@ -150,7 +185,24 @@ async def deliverables_out(sub: Subfolder, month: str, plan: DeliverablePlan | N
     stages = stages_of(sub)
     keys = [s.key for s in stages]
     items = sorted(plan.items if plan else [], key=lambda i: (i.type.lower(), i.number))
-    people = await load_users(i.updated_by for i in items if i.updated_by)
+    people = await load_users([i.updated_by for i in items if i.updated_by] + [v.uploaded_by for i in items for v in i.versions])
+    wanted = item_files(items)
+    files = {f.id: f for f in await File.find({"_id": {"$in": wanted}}).to_list()} if wanted else {}
+    manage = can(viewer, "deliverable.edit", sub)
+
+    def versions_of(i: DeliverableItem) -> list[FinalVersionOut]:
+        return [
+            FinalVersionOut(
+                id=v.id,
+                number=n,
+                files=[FileOut.model_validate(files[a], from_attributes=True) for a in v.file_ids if a in files],
+                note=v.note,
+                uploaded_by=brief(people[v.uploaded_by]) if v.uploaded_by in people else None,
+                uploaded_at=as_utc(v.uploaded_at),
+                can_delete=manage or (v.uploaded_by == viewer.id and can(viewer, "deliverable.stage", sub)),
+            )
+            for n, v in reversed(list(enumerate(i.versions, 1)))
+        ]
     types: dict[str, list[DeliverableItem]] = {}
     for i in items:
         types.setdefault(i.type, []).append(i)
@@ -203,6 +255,10 @@ async def deliverables_out(sub: Subfolder, month: str, plan: DeliverablePlan | N
                 updated_by=brief(people[i.updated_by]) if i.updated_by in people else None,
                 updated_at=i.updated_at,
                 can_delete=can(viewer, "deliverable.delete", sub, creator_id=i.created_by),
+                expected_date=i.expected_date,
+                delivered=is_delivered(i, sub),
+                delivered_at=delivered_when(i, sub),
+                versions=versions_of(i),
             )
             for i in items
         ],

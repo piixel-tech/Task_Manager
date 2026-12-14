@@ -28,6 +28,11 @@ def brief(user: User) -> UserBrief:
     )
 
 
+def public_brief(user: User) -> UserBrief:
+    """A person as a client may see them: no company of ours, no Focus mode."""
+    return UserBrief(id=user.id, name=user.name, avatar_url=user.avatar_url, role=user.role)
+
+
 async def load_users(ids: Iterable[PydanticObjectId]) -> dict[PydanticObjectId, User]:
     ids = unique(ids)
     if not ids:
@@ -128,7 +133,7 @@ async def client_team_ids(user: User) -> set[PydanticObjectId]:
     projects = await Project.find({"client_ids": user.id}).to_list()
     if not projects:
         return set()
-    subs = await Subfolder.find({"project_id": {"$in": [p.id for p in projects]}}).to_list()
+    subs = await Subfolder.find({"project_id": {"$in": [p.id for p in projects]}, "client_visible": {"$ne": False}}).to_list()
     return {uid for s in subs for uid in (*s.head_ids, *s.member_ids)}
 
 
@@ -148,6 +153,8 @@ async def subfolder_out(sub: Subfolder, siblings: list[Subfolder], viewer: User)
         viewers=[brief(p) for p in (await load_users(sub.viewer_ids)).values()] if sub.visibility == "selected" and can(viewer, "subfolder.visibility", sub) else [],
         can_set_visibility=can(viewer, "subfolder.visibility", sub),
         can_work=can(viewer, "checklist.write", sub),
+        client_visible=sub.client_visible,
+        can_set_client_visibility=can(viewer, "subfolder.edit", sub, siblings=siblings),
     )
 
 
@@ -165,6 +172,7 @@ def project_out(project: Project, siblings: list[Subfolder], viewer: User) -> Pr
         subfolder_count=sum(1 for s in siblings if sees(viewer, s)),  # only the ones this person can open
         can_edit=can(viewer, "project.edit"),
         can_create_subfolder=can(viewer, "subfolder.create", siblings=siblings),
+        can_manage_clients=can(viewer, "client.manage", siblings=siblings),
     )
 
 

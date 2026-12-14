@@ -6,6 +6,8 @@ import Placeholder from '@tiptap/extension-placeholder';
 import type { SuggestionKeyDownProps, SuggestionProps } from '@tiptap/suggestion';
 import { Bold, Braces, Code, Italic, Link2, List, ListOrdered, Quote, Smile, Strikethrough, Underline as UnderlineIcon } from 'lucide-react';
 
+import { FloatingMenu } from '../ui/FloatingMenu';
+
 const EmojiPicker = React.lazy(() => import('emoji-picker-react'));
 
 export interface MentionPerson {
@@ -89,8 +91,10 @@ function mentionPopup() {
       box.append(none);
     }
     if (rect) {
-      box.style.left = `${Math.min(rect.left, window.innerWidth - 240)}px`;
-      box.style.top = `${rect.top - box.offsetHeight - 6}px`; // above the caret: the composer sits at the bottom
+      box.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 232))}px`;
+      // Above the caret (the composer sits at the bottom), or below it when there is no room above.
+      const above = rect.top - box.offsetHeight - 6;
+      box.style.top = `${above >= 8 ? above : Math.min(rect.bottom + 6, window.innerHeight - box.offsetHeight - 8)}px`;
     }
   };
 
@@ -99,7 +103,7 @@ function mentionPopup() {
       box = document.createElement('div');
       box.setAttribute('role', 'listbox');
       box.setAttribute('aria-label', 'Mention someone');
-      box.className = 'fixed z-[60] w-56 rounded-[var(--tm-radius-sm)] glass-strong p-1';
+      box.className = 'fixed z-[200] max-h-64 w-56 overflow-y-auto rounded-[var(--tm-radius-sm)] glass-strong p-1';
       document.body.append(box);
       items = props.items;
       index = 0;
@@ -156,6 +160,7 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [formatOpen, setFormatOpen] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
+  const emojiButton = useRef<HTMLButtonElement>(null);
 
   // The chat picker closes on a click outside it (the emoji button toggles it itself) and on Escape.
   useEffect(() => {
@@ -476,6 +481,7 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
           </button>
         ))}
         <button
+          ref={emojiButton}
           type="button"
           title="Emoji"
           aria-label="Emoji"
@@ -511,8 +517,8 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
         </div>
       )}
 
-      {emojiOpen && (
-        <div className="absolute bottom-full left-0 z-50 mb-2">
+      {/* On <body>: inside a dialog (editing a message) the picker would otherwise be cut off. */}
+      <FloatingMenu open={emojiOpen} onClose={() => setEmojiOpen(false)} anchor={emojiButton} placement="below" width={334} role="dialog" label="Emoji picker">
           <Suspense fallback={<div className="rounded-[var(--tm-radius-sm)] border border-[var(--tm-border)] bg-[var(--tm-card)] p-4 text-[12px]">Loading emoji…</div>}>
             <EmojiPicker
               width={320}
@@ -524,8 +530,7 @@ export const RichEditor = forwardRef<RichEditorHandle, RichEditorProps>(function
               }}
             />
           </Suspense>
-        </div>
-      )}
+      </FloatingMenu>
 
       <div className={`${maxHeightClass} overflow-y-auto px-3.5 py-2.5`} onClick={() => editor.commands.focus()}>
         <EditorContent editor={editor} />

@@ -1,9 +1,9 @@
 import { createPortal } from 'react-dom';
 import { useIsPhone } from '../../../hooks/useBreakpoint';
 import { useKeyboardViewport } from '../../../hooks/useKeyboardViewport';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { MessageSquare, PanelLeftOpen } from 'lucide-react';
+import { MessageCircleMore, PanelLeftOpen } from 'lucide-react';
 import { ChatInfoPanel } from './ChatInfoPanel';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { useAuthStore } from '../../../store/authStore';
@@ -15,13 +15,23 @@ import { GroupList } from './GroupList';
 import { NewGroupModal } from './NewGroupModal';
 import { StarredModal } from './StarredModal';
 import { MiniPlayer } from './MiniPlayer';
+import { inProject } from '../chatUtils';
 
 /**
  * Group list on the left, the open conversation on the right (one at a time on a phone).
  * Used by the team's chat page and by the client portal; clients can't start groups.
  */
-export const ChatWorkspace: React.FC<{ canCreate: boolean; heightClass?: string }> = ({
+export const ChatWorkspace: React.FC<{
+  canCreate: boolean;
+  heightClass?: string;
+  /** Clients: list only this project's chats. */
+  projectId?: string;
+  /** Clients: start a one-to-one chat. */
+  onMessage?: () => void;
+}> = ({
   canCreate,
+  projectId,
+  onMessage,
   heightClass = 'h-[calc(100dvh-10.5rem)]'
 }) => {
   const phone = useIsPhone();
@@ -59,6 +69,8 @@ export const ChatWorkspace: React.FC<{ canCreate: boolean; heightClass?: string 
   const [starred, setStarred] = useState<null | { groupId?: string }>(null);
 
   const active = groups.find((g) => g.id === activeId) ?? null;
+  const listed = projectId ? groups.filter((g) => inProject(g, projectId)) : groups;
+  const only = projectId ? new Set(listed.map((g) => g.id)) : undefined;
   const wanted = params.get('group');
 
   // Open the group named in the link (from a notification or an invite), once we know it exists.
@@ -76,6 +88,20 @@ export const ChatWorkspace: React.FC<{ canCreate: boolean; heightClass?: string 
   }, [wantedMessage, wanted, activeId, setParams]);
 
   useEffect(() => setPanelOpen(false), [activeId]); // a different conversation starts with the panel closed
+
+  // Switching project closes a conversation that belongs to another one.
+  const shownProject = useRef(projectId);
+  useEffect(() => {
+    const before = shownProject.current;
+    shownProject.current = projectId;
+    if (!before || before === projectId) return;
+    const { activeId: open, groups: all } = useChatStore.getState();
+    const g = all.find((x) => x.id === open);
+    if (g && !inProject(g, projectId)) {
+      setActive(null);
+      setParams({}, { replace: true });
+    }
+  }, [projectId, setActive, setParams]);
 
   // Leaving the page closes the conversation, so new messages count as unread again.
   useEffect(() => () => setActive(null), [setActive]);
@@ -120,7 +146,7 @@ export const ChatWorkspace: React.FC<{ canCreate: boolean; heightClass?: string 
           </button>
         )}
         <aside className={`${listCollapsed ? (active ? 'hidden' : 'block lg:hidden') : active ? 'hidden lg:block' : 'block'} w-full shrink-0 tc-glass overflow-hidden rounded-[24px] p-3 lg:w-[340px]`}>
-          <GroupList groups={groups} loaded={loaded} activeId={activeId} meId={me.id} onSelect={select} onNew={canCreate ? () => setCreating(true) : undefined} onCollapse={toggleList}
+          <GroupList groups={listed} loaded={loaded} activeId={activeId} meId={me.id} onSelect={select} onNew={canCreate ? () => setCreating(true) : onMessage} newKind={canCreate ? 'group' : 'message'} onCollapse={toggleList}
             onSearch={() => setSearch('all')}
             onMentions={() => setSearch('mentions')}
             onStarred={() => setStarred({})}
@@ -149,11 +175,11 @@ export const ChatWorkspace: React.FC<{ canCreate: boolean; heightClass?: string 
             phone ? null : <Conversation group={active} onBack={() => select(null)} onInfo={() => setShowInfo(true)} panelOpen={panelOpen} onTogglePanel={() => setPanelOpen((o) => !o)} />
           ) : (
             <EmptyState
-              icon={<MessageSquare className="h-6 w-6 text-[var(--tm-ink-soft)]" />}
+              icon={<MessageCircleMore className="h-6 w-6 text-[var(--tm-ink-soft)]" />}
               title="Pick a conversation"
               description={canCreate ? 'Choose a group on the left, or start a new one.' : 'Choose a conversation on the left.'}
-              actionLabel={canCreate ? 'New group' : undefined}
-              onAction={canCreate ? () => setCreating(true) : undefined}
+              actionLabel={canCreate ? 'New group' : onMessage ? 'New message' : undefined}
+              onAction={canCreate ? () => setCreating(true) : onMessage}
             />
           )}
         </section>
@@ -185,6 +211,7 @@ export const ChatWorkspace: React.FC<{ canCreate: boolean; heightClass?: string 
       )}
       <GroupInfoModal group={showInfo ? active : null} onClose={() => setShowInfo(false)} />
       <StarredModal
+        only={only}
         isOpen={starred !== null}
         groupId={starred?.groupId}
         onClose={() => setStarred(null)}
@@ -195,6 +222,7 @@ export const ChatWorkspace: React.FC<{ canCreate: boolean; heightClass?: string 
         }}
       />
       <ChatSearchModal
+        only={only}
         isOpen={search !== null}
         mentionsOnly={search === 'mentions'}
         onClose={() => setSearch(null)}
