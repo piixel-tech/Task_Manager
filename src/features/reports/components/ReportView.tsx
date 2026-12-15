@@ -68,18 +68,19 @@ const jump = (id: string) => document.getElementById(id)?.scrollIntoView?.({ beh
 /** Left column: the page's controls, the section links and the totals. Right column: the report sheet. */
 const Layout: React.FC<{ controls?: React.ReactNode; side?: React.ReactNode; children: React.ReactNode }> = ({ controls, side, children }) => (
   <div className="grid items-start gap-5 lg:grid-cols-[300px_minmax(0,1fr)]">
-    <aside className="space-y-4 lg:sticky lg:top-4">
-      {controls}
-      {side}
+    {/* Phones stack: controls, then the report header (order-2, inside children), then the section links and totals, then the sheet. */}
+    <aside className="space-y-4 lg:sticky lg:top-4 max-lg:contents">
+      {controls && <div className="max-lg:order-1">{controls}</div>}
+      <div className="space-y-4 max-lg:order-3">{side}</div>
     </aside>
-    <div className="min-w-0">{children}</div>
+    <div className="min-w-0 lg:space-y-7 max-lg:contents">{children}</div>
   </div>
 );
 
 /** Placeholder with the same shape as the report, shown while it loads. */
 export const ReportSkeleton: React.FC<{ controls?: React.ReactNode }> = ({ controls }) => (
   <Layout controls={controls} side={<Skeleton className="h-60 w-full" />}>
-    <div aria-busy="true" aria-label="Loading the report" className="space-y-4">
+    <div aria-busy="true" aria-label="Loading the report" className="space-y-4 max-lg:order-4">
       <Skeleton className="h-40 w-full" />
       <Skeleton className="h-96 w-full" />
       <Skeleton className="h-72 w-full" />
@@ -217,15 +218,15 @@ const SectionCard: React.FC<{
   children: React.ReactNode;
 }> = ({ id, n, title, subtitle, chip, open, onToggle, children }) => (
   <section id={id} className="scroll-mt-4 overflow-hidden rounded-[26px] border border-[var(--tm-border)] bg-[var(--tm-card)]">
-    <div className={`flex flex-wrap items-center gap-x-4 gap-y-2 bg-[var(--tm-card-muted)] px-5 py-4 ${onToggle ? 'cursor-pointer' : ''}`} onClick={onToggle}>
+    <div className={`flex flex-wrap items-center gap-x-4 gap-y-3 bg-[var(--tm-card-muted)] px-5 py-4 max-sm:gap-x-3 max-sm:px-4 ${onToggle ? 'cursor-pointer' : ''}`} onClick={onToggle}>
       <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--tm-solid)] text-[13px] font-bold tabular-nums text-[var(--tm-solid-ink)]">
         {String(n).padStart(2, '0')}
       </span>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-6.5rem)]">
         <h2 className="text-[16px] font-bold leading-tight text-[var(--tm-ink)]">{title}</h2>
-        <p className="mt-0.5 text-[12.5px] text-[var(--tm-ink-muted)]">{subtitle}</p>
+        <p className="mt-1 text-[12.5px] leading-snug text-[var(--tm-ink-muted)]">{subtitle}</p>
       </div>
-      {chip && <span className="rounded-full bg-[var(--tm-card)] px-3 py-1.5 text-[12.5px] font-semibold tabular-nums text-[var(--tm-ink)] ring-1 ring-[var(--tm-border)]">{chip}</span>}
+      {chip && <span className="max-sm:order-3 max-sm:ml-[3.25rem] rounded-full bg-[var(--tm-card)] px-3 py-1.5 text-[12.5px] font-semibold tabular-nums text-[var(--tm-ink)] ring-1 ring-[var(--tm-border)]">{chip}</span>}
       {onToggle && (
         <button
           type="button"
@@ -235,13 +236,13 @@ const SectionCard: React.FC<{
             e.stopPropagation();
             onToggle();
           }}
-          className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[var(--tm-ink-soft)] transition-colors hover:bg-[var(--tm-bg-sunken)]"
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-full max-sm:order-2 text-[var(--tm-ink-soft)] transition-colors hover:bg-[var(--tm-bg-sunken)]"
         >
           <ChevronDown className={`h-5 w-5 transition-transform ${open ? '' : '-rotate-90'}`} />
         </button>
       )}
     </div>
-    {open !== false && <div className="p-5">{children}</div>}
+    {open !== false && <div className="p-5 max-sm:p-4">{children}</div>}
   </section>
 );
 
@@ -393,15 +394,16 @@ const TaskGroup: React.FC<{
       {!shown ? null : rows.length === 0 ? (
         <p className="rounded-2xl bg-[var(--tm-card-muted)] px-4 py-3 text-[13px] text-[var(--tm-ink-muted)]">Nothing here.</p>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-[var(--tm-border)]/60">
-          <table className="tm-stack w-full min-w-[720px] table-fixed">
+        <div className="overflow-x-auto rounded-2xl border border-[var(--tm-border)]/60 max-sm:overflow-visible max-sm:border-0">
+          {/* Phones: no table, one card per task (title, description, then the date and status on one line). */}
+          <table className="w-full min-w-[720px] table-fixed max-sm:block max-sm:min-w-0">
             <colgroup>
               <col style={{ width: '34%' }} />
               <col />
               <col style={{ width: 110 }} />
               <col style={{ width: 120 }} />
             </colgroup>
-            <thead className="bg-[var(--tm-card-muted)]">
+            <thead className="bg-[var(--tm-card-muted)] max-sm:hidden">
               <tr>
                 {['Task', 'Description', dateLabel, 'Status'].map((h) => (
                   <th key={h} scope="col" className={TH}>
@@ -410,16 +412,16 @@ const TaskGroup: React.FC<{
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-sm:block max-sm:space-y-2.5">
               {rows.map((r) => {
                 const changes = `c:${r.task_id}`;
                 const files = `f:${r.task_id}`;
                 const date = dateOf(r);
                 return (
-                  <tr key={r.task_id} onClick={() => onOpenTask?.(r.task_id)} className={`border-t border-[var(--tm-border)]/60 first:border-0 ${onOpenTask ? 'cursor-pointer hover:bg-[var(--tm-bg-sunken)]' : ''}`}>
-                    <td className={TD}>
-                      <span className="block font-semibold text-[var(--tm-ink)]">{r.title}</span>
-                      <span className="block truncate text-[11.5px]">
+                  <tr key={r.task_id} onClick={() => onOpenTask?.(r.task_id)} className={`border-t border-[var(--tm-border)]/60 first:border-0 max-sm:first:border max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-1.5 max-sm:rounded-2xl max-sm:border max-sm:border-[var(--tm-border)]/60 max-sm:bg-[var(--tm-card)] max-sm:p-3.5 ${onOpenTask ? 'cursor-pointer hover:bg-[var(--tm-bg-sunken)]' : ''}`}>
+                    <td className={`${TD} max-sm:col-span-2 max-sm:block max-sm:p-0`}>
+                      <span className="block font-semibold text-[var(--tm-ink)] max-sm:text-[14.5px] max-sm:leading-snug">{r.title}</span>
+                      <span className="block truncate text-[11.5px] max-sm:mt-0.5">
                         {r.project} › {r.subfolder}
                       </span>
                       <span className="mt-1 flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
@@ -457,9 +459,14 @@ const TaskGroup: React.FC<{
                         </ul>
                       )}
                     </td>
-                    <td className={TD}>{r.description ? clip(r.description, 100) : <span className="text-[var(--tm-ink-muted)]">—</span>}</td>
-                    <td className={`${TD} whitespace-nowrap`}>{date ? shortDate(date) : '—'}</td>
-                    <td className={`${TD} whitespace-nowrap`}>
+                    <td className={`${TD} max-sm:col-span-2 max-sm:block max-sm:p-0 max-sm:text-[12.5px] max-sm:leading-snug ${r.description ? '' : 'max-sm:hidden'}`}>
+                      <span className="max-sm:line-clamp-2">{r.description ? clip(r.description, 100) : <span className="text-[var(--tm-ink-muted)]">—</span>}</span>
+                    </td>
+                    <td className={`${TD} whitespace-nowrap max-sm:block max-sm:p-0 max-sm:text-[12.5px] max-sm:font-semibold`}>
+                      <span className="text-[var(--tm-ink-muted)] sm:hidden">{dateLabel} </span>
+                      {date ? shortDate(date) : '—'}
+                    </td>
+                    <td className={`${TD} whitespace-nowrap max-sm:block max-sm:p-0`}>
                       <span className={`${PILL} ${RESULT_TONE[r.result]}`}>{statusText(r)}</span>
                     </td>
                   </tr>
@@ -537,30 +544,31 @@ export const ReportView: React.FC<{ report: MonthlyReport; onOpenTask?: (taskId:
         </>
       }
     >
-      <article aria-label="Monthly report" className="space-y-7">
-        <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 border-b-2 border-[var(--tm-ink)] px-1 pb-5">
+      <>
+        <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 border-b-2 border-[var(--tm-ink)] px-1 pb-5 max-sm:items-stretch max-sm:px-0 max-lg:order-2">
           <div className="flex items-center gap-4">
             {backTo && <BackButton fallback={backTo} />}
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--tm-ink-muted)]">Monthly report</p>
-              <h1 className="mt-1 text-[30px] font-bold leading-tight tracking-[-0.02em] text-[var(--tm-ink)]">{monthLabel(report.month)}</h1>
+              <h1 className="mt-1 text-[30px] max-sm:text-[26px] font-bold leading-tight tracking-[-0.02em] text-[var(--tm-ink)]">{monthLabel(report.month)}</h1>
             </div>
           </div>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[13px]">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[13px] max-sm:w-full max-sm:grid-cols-2 max-sm:gap-y-3 max-sm:rounded-2xl max-sm:bg-[var(--tm-card-muted)] max-sm:p-4">
             {[
               ['Employee', p.name],
               ['Role', p.title || p.role.charAt(0).toUpperCase() + p.role.slice(1)],
               ['Period', periodLabel(report.month)],
               ['Generated', generated]
             ].map(([label, value]) => (
-              <React.Fragment key={label}>
-                <dt className="text-[var(--tm-ink-muted)]">{label}</dt>
-                <dd className="font-semibold text-[var(--tm-ink)]">{value}</dd>
-              </React.Fragment>
+              <div key={label} className={`contents max-sm:block max-sm:min-w-0 ${label === 'Generated' ? 'max-sm:col-span-2' : ''}`}>
+                <dt className="text-[var(--tm-ink-muted)] max-sm:text-[11px] max-sm:font-semibold max-sm:uppercase max-sm:tracking-[0.1em]">{label}</dt>
+                <dd className="break-words font-semibold text-[var(--tm-ink)] max-sm:mt-0.5 max-sm:text-[14px]">{value}</dd>
+              </div>
             ))}
           </dl>
         </header>
 
+        <article aria-label="Monthly report" className="space-y-7 max-lg:order-4">
         <AttendanceSummary report={report} sheet={sheet} />
         <LoginRecord report={report} sheet={sheet} open={loginOpen} onToggle={() => setLoginOpen((o) => !o)} showLate={showLate} />
         <TaskReport report={report} sheet={sheet} open={tasksOpen} onToggle={() => setTasksOpen((o) => !o)} groups={groups} onToggleGroup={(g) => setGroups((x) => ({ ...x, [g]: !x[g] }))} onOpenTask={onOpenTask} />
@@ -571,7 +579,8 @@ export const ReportView: React.FC<{ report: MonthlyReport; onOpenTask?: (taskId:
             {p.name} · {monthLabel(report.month)}
           </span>
         </footer>
-      </article>
+        </article>
+      </>
     </Layout>
   );
 };

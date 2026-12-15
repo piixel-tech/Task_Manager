@@ -651,21 +651,23 @@ export const AllSignInsSection: React.FC = () => {
         ) : (
           <ul className="divide-y divide-[var(--tm-border)] rounded-[var(--tm-radius-sm)] border border-[var(--tm-border)]">
             {rows.map((s) => (
-              <li key={s.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+              <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-3.5 px-4 py-4 max-sm:items-start max-sm:px-3.5">
                 <Avatar name={s.user?.name ?? '?'} src={s.user?.avatar_url ?? undefined} size="sm" />
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-3rem)]">
                   <p className="truncate text-[14px] font-bold text-[var(--tm-ink)]">{s.user?.name ?? 'Former member'}</p>
-                  <p className="truncate text-[12px] text-[var(--tm-ink-muted)]">
+                  <p className="mt-1 text-[12px] leading-snug text-[var(--tm-ink-muted)] sm:truncate">
                     {deviceOf(s.user_agent)}
                     {s.ip && ` · ${s.ip}`} · active {formatTimeAgo(s.last_seen_at)} · signed in {formatTimeAgo(s.created_at)}
                   </p>
                 </div>
-                <Button size="sm" variant="outline" leftIcon={<LogOut className="h-3.5 w-3.5" />} onClick={() => void endOne(s)}>
-                  Sign out
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => void endAll(s)}>
-                  Everywhere
-                </Button>
+                <div className="flex gap-2 max-sm:w-full [&>button]:max-sm:flex-1">
+                  <Button size="sm" variant="outline" leftIcon={<LogOut className="h-3.5 w-3.5" />} onClick={() => void endOne(s)}>
+                    Sign out
+                  </Button>
+                  <Button size="sm" variant="ghost" className="max-sm:border max-sm:border-[var(--tm-border)]" onClick={() => void endAll(s)}>
+                    Everywhere
+                  </Button>
+                </div>
               </li>
             ))}
           </ul>

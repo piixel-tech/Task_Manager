@@ -20,30 +20,30 @@ const when = (iso: string) => `${IST.format(new Date(iso)).replace(',', '')} IST
 const title = (s: MySession) => [s.browser || 'Browser', s.os && `on ${s.os}`].filter(Boolean).join(' ');
 
 const Row: React.FC<{ s: MySession; onEnd?: () => void }> = ({ s, onEnd }) => (
-  <li className="flex flex-wrap items-center gap-3 px-4 py-3">
-    <span className="flex shrink-0 items-center gap-1.5" aria-hidden>
+  <li className="flex flex-wrap items-center gap-x-3 gap-y-3.5 px-4 py-4 max-sm:items-start max-sm:px-3.5">
+    <span className="flex shrink-0 items-center gap-1.5 max-sm:mt-0.5" aria-hidden>
       <BrowserLogo name={s.browser} />
       <OsLogo name={s.os} />
     </span>
     <div className="min-w-0 flex-1">
-      <p className="flex flex-wrap items-center gap-2 text-[14px] font-bold text-[var(--tm-ink)]">
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[14px] font-bold leading-snug text-[var(--tm-ink)]">
         <span className="truncate">{title(s)}</span>
         <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[var(--tm-ink-muted)]">
           <DeviceKindIcon kind={s.device} className="h-3.5 w-3.5" /> {s.device || 'Device'}
         </span>
         {s.current && <span className="rounded-full bg-[var(--tm-primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--tm-primary-dark)]">This device</span>}
       </p>
-      <p className="mt-0.5 text-[12px] text-[var(--tm-ink-muted)]">
+      <p className="mt-1.5 text-[12px] leading-snug text-[var(--tm-ink-muted)]">
         {s.ip || 'Address unknown'}
         {s.location && ` · ${s.location}`}
       </p>
-      <p className="text-[12px] text-[var(--tm-ink-muted)]">
+      <p className="mt-0.5 text-[12px] leading-snug text-[var(--tm-ink-muted)]">
         Signed in {when(s.created_at)}
         {s.ended_at ? ` · signed out ${when(s.ended_at)}` : s.current ? ' · active now' : ` · last active ${formatTimeAgo(s.last_seen_at)}`}
       </p>
     </div>
     {onEnd && (
-      <Button size="sm" variant="outline" leftIcon={<LogOut className="h-3.5 w-3.5" />} onClick={onEnd}>
+      <Button size="sm" variant="outline" className="max-sm:w-full" leftIcon={<LogOut className="h-3.5 w-3.5" />} onClick={onEnd}>
         {s.current ? 'Log out' : 'Log out this device'}
       </Button>
     )}
@@ -100,7 +100,7 @@ const MyDevices: React.FC = () => {
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-4">
             <div className="flex items-center gap-3">
               <span className="grid h-10 w-10 place-items-center rounded-[var(--tm-radius-sm)] bg-[var(--tm-primary-soft)] text-[var(--tm-primary-dark)]">
                 <ShieldCheck className="h-5 w-5" />
@@ -111,7 +111,7 @@ const MyDevices: React.FC = () => {
               </div>
             </div>
             {data && data.active.length > 1 && (
-              <Button variant="outline" size="sm" onClick={() => void endOthers()}>
+              <Button variant="outline" size="sm" className="max-sm:w-full" onClick={() => void endOthers()}>
                 Log out all other devices
               </Button>
             )}
@@ -124,7 +124,7 @@ const MyDevices: React.FC = () => {
           ) : data.active.length === 0 ? (
             <EmptyState size="compact" title="No active sign-ins" description="Devices you are signed in on show up here." />
           ) : (
-            <ul className="divide-y divide-[var(--tm-border)] rounded-[var(--tm-radius-sm)] border border-[var(--tm-border)]">
+            <ul className="divide-y divide-[var(--tm-border)] overflow-hidden rounded-[var(--tm-radius-sm)] border border-[var(--tm-border)]">
               {data.active.map((s) => (
                 <Row key={s.id} s={s} onEnd={() => void endOne(s)} />
               ))}

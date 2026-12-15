@@ -37,7 +37,7 @@ export const ChatRowMenu: React.FC<Props> = ({ group, onPin, onArchive, onToggle
   const unread = group.unread_count > 0 || !!group.marked_unread;
 
   return (
-    <div className="absolute right-2 top-1.5">
+    <div className="absolute right-2 top-1.5 max-lg:top-1/2 max-lg:-translate-y-1/2">
       <button
         ref={button}
         type="button"
@@ -45,7 +45,7 @@ export const ChatRowMenu: React.FC<Props> = ({ group, onPin, onArchive, onToggle
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpenAndTell(!open)}
-        className={`grid h-6 w-6 place-items-center rounded-full bg-[var(--tm-card)] text-[var(--tm-ink-muted)] shadow-soft-xs hover:text-[var(--tm-ink)] focus:opacity-100 group-hover/row:opacity-100 ${open ? 'opacity-100' : 'opacity-0 max-lg:opacity-100'}`}
+        className={`relative grid h-6 !min-h-0 w-6 !min-w-0 place-items-center rounded-full after:absolute after:-inset-2.5 after:content-[''] max-lg:h-7 max-lg:w-7 bg-[var(--tm-card)] text-[var(--tm-ink-muted)] shadow-soft-xs hover:text-[var(--tm-ink)] focus:opacity-100 group-hover/row:opacity-100 ${open ? 'opacity-100' : 'opacity-0 max-lg:opacity-100'}`}
       >
         <MoreHorizontal className="h-4 w-4" />
       </button>

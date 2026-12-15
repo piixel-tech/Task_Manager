@@ -58,7 +58,7 @@ export const ConnectedAppsSection: React.FC = () => {
   if (!apps) return <SkeletonRows count={3} />;
 
   return (
-    <FadeIn>
+    <FadeIn className="space-y-6">
       {apps.map((app) =>
         app.key === 'frameio' ? (
           <FrameioConnectCard key={app.key} app={app} onChange={load} />
@@ -153,12 +153,12 @@ const AppCard: React.FC<{ app: ConnectedApp; confirm: ReturnType<typeof useConfi
   return (
     <Card>
       <CardHeader>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="grid h-10 w-10 place-items-center rounded-[var(--tm-radius-sm)] bg-[var(--tm-primary-soft)] text-[var(--tm-primary-dark)]">
+        <div className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-3">
+          <div className="flex min-w-0 items-center gap-3.5">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[var(--tm-radius-sm)] bg-[var(--tm-primary-soft)] text-[var(--tm-primary-dark)]">
               <CalendarDays className="h-5 w-5" />
             </span>
-            <div>
+            <div className="min-w-0">
               <CardTitle>{app.name}</CardTitle>
               <CardDescription>{app.description}</CardDescription>
             </div>
@@ -171,15 +171,15 @@ const AppCard: React.FC<{ app: ConnectedApp; confirm: ReturnType<typeof useConfi
         </div>
       </CardHeader>
 
-      <CardContent className="space-y-6">
+      <CardContent className="space-y-6 max-sm:space-y-5">
         {!conn && (
-          <div className="space-y-3">
+          <div className="space-y-4">
             {externalEmail && (
               <p className="rounded-[var(--tm-radius-sm)] bg-[var(--tm-card-muted)] px-3 py-2 text-[12.5px] font-semibold text-[var(--tm-ink-soft)]">
                 Your sign-in email is not a company address. Google works if it is a Google account; otherwise Google is not available for this email.
               </p>
             )}
-            <ul className="list-disc space-y-1 pl-5 text-[13px] text-[var(--tm-ink-soft)]">
+            <ul className="list-disc space-y-2 rounded-[var(--tm-radius-md)] bg-[var(--tm-card-muted)] py-4 pl-9 pr-4 text-[13px] leading-snug text-[var(--tm-ink-soft)] marker:text-[var(--tm-primary-dark)]">
               {isClient ? (
                 <li>Attach files from your Drive, and create Google Docs and Sheets to share with the team.</li>
               ) : (
@@ -196,7 +196,7 @@ const AppCard: React.FC<{ app: ConnectedApp; confirm: ReturnType<typeof useConfi
                 {app.setup_problem ?? `${app.name} isn’t set up on this server yet.`} Ask an admin to add the keys to the backend’s .env.
               </p>
             )}
-            <Button onClick={startConnect} disabled={!app.configured}>
+            <Button className="max-sm:w-full" onClick={startConnect} disabled={!app.configured}>
               <Link2 className="mr-2 h-4 w-4" />
               Connect to {app.name}
             </Button>
@@ -205,15 +205,15 @@ const AppCard: React.FC<{ app: ConnectedApp; confirm: ReturnType<typeof useConfi
 
         {conn && (
           <>
-            <dl className="grid gap-3 text-[13px] sm:grid-cols-2">
+            <dl className="grid gap-3 rounded-[var(--tm-radius-md)] bg-[var(--tm-card-muted)] p-4 text-[13px] sm:grid-cols-2">
               <div>
                 <dt className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--tm-ink-muted)]">Account</dt>
-                <dd className="mt-0.5 font-semibold text-[var(--tm-ink)]">{conn.account || 'Google account'}</dd>
+                <dd className="mt-1 break-all font-semibold text-[var(--tm-ink)]">{conn.account || 'Google account'}</dd>
               </div>
               {!isClient && (
                 <div>
                   <dt className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--tm-ink-muted)]">Last sync</dt>
-                  <dd className="mt-0.5 font-semibold text-[var(--tm-ink)]">
+                  <dd className="mt-1 font-semibold text-[var(--tm-ink)]">
                     {conn.last_sync_at ? `${formatDistanceToNow(parseISO(conn.last_sync_at))} ago` : 'Not yet'}
                   </dd>
                 </div>
@@ -233,23 +233,23 @@ const AppCard: React.FC<{ app: ConnectedApp; confirm: ReturnType<typeof useConfi
             )}
 
             {conn.status === 'connected' && (conn.config.missing?.length ?? 0) > 0 && (
-              <div className="tm-warn flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs font-semibold">
+              <div className="tm-warn flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-3.5 text-xs font-semibold">
                 <span>
                   Reconnect to Google once to turn on {conn.config.missing.join(', ')}. Everything else keeps working until then.
                 </span>
-                <Button size="sm" onClick={startConnect}>
+                <Button size="sm" className="max-sm:w-full" onClick={startConnect}>
                   Reconnect to Google
                 </Button>
               </div>
             )}
 
             {conn.status === 'connected' && !isClient && (
-              <section className="space-y-3">
+              <section className="space-y-4">
                 <h4 className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-[var(--tm-ink-muted)]">Calendars to sync</h4>
-                <ul className="space-y-1.5">
+                <ul className="space-y-2">
                   {conn.config.calendars.map((c) => (
                     <li key={c.id}>
-                      <label className="flex cursor-pointer items-center gap-3 rounded-[var(--tm-radius-md)] px-2 py-2 hover:bg-[var(--tm-bg-sunken)]">
+                      <label className="flex cursor-pointer items-center gap-3 rounded-[var(--tm-radius-md)] border border-[var(--tm-border)] px-3.5 py-3 transition-colors hover:bg-[var(--tm-bg-sunken)] has-[:checked]:border-[var(--tm-primary-light)] has-[:checked]:bg-[var(--tm-primary-softer)]">
                         <input
                           type="checkbox"
                           className="h-4 w-4 accent-[var(--tm-primary)]"
@@ -257,8 +257,8 @@ const AppCard: React.FC<{ app: ConnectedApp; confirm: ReturnType<typeof useConfi
                           onChange={() => toggle(c.id)}
                         />
                         <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: c.color ?? 'var(--tm-ink-muted)' }} />
-                        <span className="min-w-0 truncate text-[13.5px] font-semibold text-[var(--tm-ink)]">{c.name}</span>
-                        {c.primary && <span className="text-[11px] text-[var(--tm-ink-muted)]">Primary</span>}
+                        <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold text-[var(--tm-ink)]">{c.name}</span>
+                        {c.primary && <span className="shrink-0 rounded-full bg-[var(--tm-card-muted)] px-2 py-0.5 text-[11px] font-bold text-[var(--tm-ink-muted)]">Primary</span>}
                       </label>
                     </li>
                   ))}
@@ -276,13 +276,13 @@ const AppCard: React.FC<{ app: ConnectedApp; confirm: ReturnType<typeof useConfi
                     {conn.config.push_active ? 'Changes in Google arrive instantly.' : 'Instant updates will switch on at the next sync.'}
                   </p>
                 )}
-                <Button onClick={save} disabled={!dirty}>
+                <Button className="max-sm:w-full" onClick={save} disabled={!dirty}>
                   Save choices
                 </Button>
               </section>
             )}
 
-            <div className="flex flex-wrap gap-2 border-t border-[var(--tm-border)] pt-4">
+            <div className="flex flex-wrap gap-3 border-t border-[var(--tm-border)] pt-5 max-sm:flex-col max-sm:[&>button]:w-full">
               {conn.status === 'connected' ? (
                 !isClient && <Button variant="outline" onClick={syncNow} disabled={syncing}>
                   <RefreshCw className={`mr-2 h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />

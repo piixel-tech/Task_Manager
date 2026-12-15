@@ -60,9 +60,9 @@ export const FrameioConnectCard: React.FC<{ app: ConnectedApp; onChange: () => P
   return (
     <Card>
       <CardHeader>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="grid h-10 w-10 place-items-center rounded-[var(--tm-radius-sm)] bg-[var(--tm-primary-soft)] text-[var(--tm-primary-dark)]">
+        <div className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-3">
+          <div className="flex min-w-0 items-center gap-3.5">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[var(--tm-radius-sm)] bg-[var(--tm-primary-soft)] text-[var(--tm-primary-dark)]">
               <Clapperboard className="h-5 w-5" />
             </span>
             <div>
@@ -80,8 +80,8 @@ export const FrameioConnectCard: React.FC<{ app: ConnectedApp; onChange: () => P
 
       <CardContent className="space-y-6">
         {!conn && (
-          <div className="space-y-3">
-            <ul className="list-disc space-y-1 pl-5 text-[13px] text-[var(--tm-ink-soft)]">
+          <div className="space-y-4">
+            <ul className="list-disc space-y-2 rounded-[var(--tm-radius-md)] bg-[var(--tm-card-muted)] py-4 pl-9 pr-4 text-[13px] leading-snug text-[var(--tm-ink-soft)] marker:text-[var(--tm-primary-dark)]">
               <li>Link a Frame.io video to a task. Comments from clients on it become a checklist of changes on that task, each with a link to the exact moment.</li>
               <li>The assignee and the subfolder head are told when a client asks for a change.</li>
               <li>Ticking a comment done in Frame.io ticks it here too. One connection serves your whole company; only admins manage it.</li>
@@ -91,7 +91,7 @@ export const FrameioConnectCard: React.FC<{ app: ConnectedApp; onChange: () => P
                 {app.setup_problem ?? 'Frame.io isn’t set up on this server yet.'} Add FRAMEIO_CLIENT_ID and FRAMEIO_CLIENT_SECRET to the backend’s .env.
               </p>
             )}
-            <Button onClick={startConnect} disabled={!app.configured}>
+            <Button className="max-sm:w-full" onClick={startConnect} disabled={!app.configured}>
               <Link2 className="mr-2 h-4 w-4" />
               Connect Frame.io
             </Button>
@@ -100,7 +100,7 @@ export const FrameioConnectCard: React.FC<{ app: ConnectedApp; onChange: () => P
 
         {conn && (
           <>
-            <dl className="grid gap-3 text-[13px] sm:grid-cols-2">
+            <dl className="grid gap-3 rounded-[var(--tm-radius-md)] bg-[var(--tm-card-muted)] p-4 text-[13px] sm:grid-cols-2">
               <div>
                 <dt className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--tm-ink-muted)]">Connected account</dt>
                 <dd className="mt-0.5 font-semibold text-[var(--tm-ink)]">{conn.account || 'Adobe account'}</dd>
@@ -129,7 +129,7 @@ export const FrameioConnectCard: React.FC<{ app: ConnectedApp; onChange: () => P
             )}
             {config?.webhook_error && <div className="tm-warn px-4 py-3 text-xs font-semibold">{config.webhook_error}</div>}
 
-            <div className="flex flex-wrap gap-2 border-t border-[var(--tm-border)] pt-4">
+            <div className="flex flex-wrap gap-3 border-t border-[var(--tm-border)] pt-5 max-sm:flex-col max-sm:[&>button]:w-full">
               {conn.status === 'connected' ? (
                 <Button variant="outline" onClick={check} disabled={checking}>
                   <RefreshCw className={`mr-2 h-4 w-4 ${checking ? 'animate-spin' : ''}`} />

@@ -128,7 +128,6 @@ export const CalendarPage: React.FC = () => {
   const [team2, setTeam2] = useState<GuestPerson[] | null>(null);
   const [teamError, setTeamError] = useState<string | null>(null);
   const [scrolled, setScrolled] = useState(false);
-  const [monthOpen, setMonthOpen] = useState(false); // phones: the month grid is hidden until asked for
   /** Mini month: a legend chip filters the grid to just those days. */
   const [legendFilter, setLegendFilter] = useState<DayKind | null>(null);
   /** Someone else's calendar: the "Book a slot" section flashes briefly after "Book meeting" or a day click scrolls to it. */
@@ -561,7 +560,7 @@ export const CalendarPage: React.FC = () => {
         {/* Left rail: mini month + people */}
         <div className="min-w-0 space-y-6 max-md:contents md:max-xl:order-last md:max-xl:grid md:max-xl:grid-cols-2 md:max-xl:items-start md:max-xl:gap-6 md:max-xl:space-y-0">
           <MiniMonth
-            className={`max-md:order-1 ${monthOpen ? '' : 'max-md:hidden'}`}
+            className="max-md:hidden"
             month={month}
             days={gridDays}
             selected={selected}
@@ -675,7 +674,7 @@ export const CalendarPage: React.FC = () => {
 
         {/* Main: the month with every day's status, then the week grid and the selected day */}
         <div className="min-w-0 space-y-6 max-md:order-2">
-          {/* Phones: step through the days; the month grid opens from the button */}
+          {/* Phones: step through the days; the month calendar (the desktop one) is always shown below */}
           <div className="flex items-center gap-2 md:hidden">
             <Button variant="outline" size="sm" aria-label="Previous day" onClick={() => { const d = addDays(selected, -1); setSelected(d); setMonth(startOfMonth(d)); }}>
               <ChevronLeft className="h-4 w-4" />
@@ -684,11 +683,8 @@ export const CalendarPage: React.FC = () => {
             <Button variant="outline" size="sm" aria-label="Next day" onClick={() => { const d = addDays(selected, 1); setSelected(d); setMonth(startOfMonth(d)); }}>
               <ChevronRight className="h-4 w-4" />
             </Button>
-            <Button variant={monthOpen ? 'solid' : 'outline'} size="sm" aria-expanded={monthOpen} onClick={() => setMonthOpen((o) => !o)}>
-              Month
-            </Button>
           </div>
-          <div className="max-md:hidden">
+          <div>
           <MonthStatusBoard
             month={month}
             days={gridDays}
@@ -708,14 +704,14 @@ export const CalendarPage: React.FC = () => {
             {/* Selected day */}
             <Card>
               <CardHeader>
-                <div>
-                  <div className="min-w-0">
+                <div className="w-full min-w-0 space-y-5 py-1">
+                  <div className="min-w-0 space-y-1.5">
 <CardTitle className="text-base font-extrabold">{format(selected, 'EEEE, d MMMM')}</CardTitle>
 <CardDescription>Bookings and status for this day.</CardDescription>
 </div>
-                  <div className="mt-2">
+                  <div className="flex flex-col items-start gap-4">
                     {selectedStatus ? (
-                      <span className="flex flex-wrap items-center gap-2">
+                      <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
                         <StatusChip tone={statusMeta(selectedStatus)?.tone} size="sm" dot>
                           {statusLabel(selectedStatus, selectedEntry?.half, selectedEntry)}
                         </StatusChip>
@@ -730,13 +726,13 @@ export const CalendarPage: React.FC = () => {
                       </StatusChip>
                     )}
                     {workingText() && (
-                      <p className="mt-2 flex items-center gap-1.5 text-[12px] font-semibold tabular-nums text-[var(--tm-ink-soft)]">
+                      <p className="flex items-center gap-1.5 text-[12px] font-semibold tabular-nums text-[var(--tm-ink-soft)]">
                         <Clock className="h-3.5 w-3.5 shrink-0" />
                         {workingText()}
                       </p>
                     )}
                     {me?.role === 'admin' && !isBefore(startOfDay(new Date()), selected) && host && (
-                      <Button size="sm" variant="outline" className="ml-2" onClick={() => setEditingDay(true)} leftIcon={<Pencil className="h-3.5 w-3.5" />}>
+                      <Button size="sm" variant="outline" onClick={() => setEditingDay(true)} leftIcon={<Pencil className="h-3.5 w-3.5" />}>
                         Edit day
                       </Button>
                     )}

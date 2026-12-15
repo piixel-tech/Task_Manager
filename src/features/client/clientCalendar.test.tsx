@@ -70,7 +70,7 @@ describe('client deliverables', () => {
     expect(screen.getByText('Launch')).toBeTruthy();
     expect(screen.queryByText('Teaser')).toBeNull();
     expect(screen.getByText('New')).toBeTruthy();
-    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('button', { name: /delete|edit|mark|undo|set stage/i })).toBeNull();
   });
 });
 

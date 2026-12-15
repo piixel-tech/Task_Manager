@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { ChevronDown, Clock, LogOut, Search, Shield } from 'lucide-react';
+import { ChevronDown, Clock, LogOut, Shield } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 import { useFocusOf } from '../../store/useFocusStore';
 import { useDailyStatusStore } from '../../store/useDailyStatusStore';
@@ -15,7 +15,7 @@ import { useMotionPrefs } from '../ui/useMotionPrefs';
 import { popoverVariants } from '../ui/motion';
 
 /** The avatar button and its menu, shared by every role's top bar. What it lists comes from `settingsMenu`, so roles never drift apart. */
-export const AccountMenu: React.FC<{ onSearch?: () => void }> = ({ onSearch }) => {
+export const AccountMenu: React.FC<{ onSearch?: () => void }> = () => {
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const navigate = useNavigate();
@@ -112,18 +112,6 @@ export const AccountMenu: React.FC<{ onSearch?: () => void }> = ({ onSearch }) =
                     className="flex w-full items-center gap-3 rounded-[var(--tm-radius-md)] px-3 py-2 text-left text-[13px] font-semibold text-[var(--tm-ink-soft)] hover:bg-[var(--tm-bg-sunken)]"
                   >
                     <span className="h-2.5 w-2.5 rounded-full bg-[var(--tm-accent)]" /> Status: {statusInfo ? statusInfo.label : 'Set status'}
-                  </button>
-                )}
-                {onSearch && (
-                  <button
-                    role="menuitem"
-                    onClick={() => {
-                      setOpen(false);
-                      onSearch();
-                    }}
-                    className="flex w-full items-center gap-3 rounded-[var(--tm-radius-md)] px-3 py-2 text-left text-[13px] font-semibold text-[var(--tm-ink-soft)] hover:bg-[var(--tm-bg-sunken)]"
-                  >
-                    <Search className="h-4 w-4" /> Search
                   </button>
                 )}
               </div>

@@ -52,7 +52,6 @@ const Dates: React.FC<{ project: PortalProject }> = ({ project }) => {
   const people = (params.get('people') ?? '').split(',').filter(Boolean); // from a "Book a meeting" link
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
   const [selected, setSelected] = useState(() => startOfDay(new Date()));
-  const [monthOpen, setMonthOpen] = useState(false); // phones: the month grid is hidden until asked for
   const [version, setVersion] = useState(0);
   const [from, to] = rangeOf('month', month);
   const gridDays = useMemo(() => eachDayOfInterval({ start: from, end: to }), [from.getTime(), to.getTime()]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -102,7 +101,7 @@ const Dates: React.FC<{ project: PortalProject }> = ({ project }) => {
       <div className="grid grid-cols-1 gap-6 break-words xl:grid-cols-[300px_minmax(0,1fr)]">
         <div className="min-w-0 space-y-6 max-md:contents md:max-xl:order-last">
           <MiniMonth
-            className={`max-md:order-1 ${monthOpen ? '' : 'max-md:hidden'}`}
+            className="max-md:order-1"
             month={month}
             days={gridDays}
             selected={selected}
@@ -121,7 +120,7 @@ const Dates: React.FC<{ project: PortalProject }> = ({ project }) => {
         </div>
 
         <div className="min-w-0 space-y-6 max-md:order-2">
-          {/* Phones: step through the days; the month grid opens from the button */}
+          {/* Phones: step through the days; the month grid is always shown above */}
           <div className="flex items-center gap-2 md:hidden">
             <Button variant="outline" size="sm" aria-label="Previous day" onClick={() => step(-1)}>
               <ChevronLeft className="h-4 w-4" />
@@ -129,9 +128,6 @@ const Dates: React.FC<{ project: PortalProject }> = ({ project }) => {
             <span className="min-w-0 flex-1 truncate text-center text-[14px] font-extrabold text-[var(--tm-ink)]">{format(selected, 'EEE, d MMM')}</span>
             <Button variant="outline" size="sm" aria-label="Next day" onClick={() => step(1)}>
               <ChevronRight className="h-4 w-4" />
-            </Button>
-            <Button variant={monthOpen ? 'solid' : 'outline'} size="sm" aria-expanded={monthOpen} onClick={() => setMonthOpen((o) => !o)}>
-              Month
             </Button>
           </div>
           {!data && !error ? (

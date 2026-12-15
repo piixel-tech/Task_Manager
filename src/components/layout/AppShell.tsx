@@ -15,6 +15,7 @@ import { TourHost } from '../../features/tour/TourHost';
 import { warmRichEditor } from '../editor/RichEditor';
 import { FloatingChat } from '../../features/chat/components/FloatingChat';
 import { InactiveTabOverlay } from './InactiveTabOverlay';
+import { KeepOnScreen } from './KeepOnScreen';
 
 interface AppShellProps {
   /** Role-specific overlays and gates that sit beside the shell (status gate, celebrations). */
@@ -60,6 +61,7 @@ export const AppShell: React.FC<AppShellProps> = ({ extras, banner }) => {
       <PhoneDrawer />
       <FloatingChat />
       <InactiveTabOverlay />
+      <KeepOnScreen />
     </div>
   );
 };

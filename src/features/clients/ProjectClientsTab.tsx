@@ -7,6 +7,7 @@ import { Card, CardContent } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
+import { Select } from '../../components/ui/Select';
 import { SkeletonGrid } from '../../components/ui/Skeleton';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useFieldErrors } from '../../hooks/useFieldErrors';
@@ -23,14 +24,17 @@ const STATUS: Record<ClientStatus, { label: string; variant: 'warning' | 'succes
 
 const day = (iso: string | null) => (iso ? formatDate(iso, 'MMM d, yyyy') : '—');
 
-const InviteModal: React.FC<{ projectId: string; isOpen: boolean; onClose: () => void; onInvited: (link: ClientInviteLink) => void }> = ({
-  projectId,
-  isOpen,
-  onClose,
-  onInvited
-}) => {
+/** Invite a client to one project. From a project the project is fixed; from the Team or Clients page pass `projects` and they pick one. */
+export const InviteModal: React.FC<{
+  projectId?: string;
+  projects?: { id: string; name: string }[];
+  isOpen: boolean;
+  onClose: () => void;
+  onInvited: (link: ClientInviteLink) => void;
+}> = ({ projectId, projects, isOpen, onClose, onInvited }) => {
   const confirm = useConfirm();
-  const f = useFieldErrors<'name' | 'email'>();
+  const f = useFieldErrors<'name' | 'email' | 'project'>();
+  const [picked, setPicked] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [company, setCompany] = useState('');
@@ -40,6 +44,7 @@ const InviteModal: React.FC<{ projectId: string; isOpen: boolean; onClose: () =>
     setName('');
     setEmail('');
     setCompany('');
+    setPicked('');
     f.reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
@@ -47,6 +52,8 @@ const InviteModal: React.FC<{ projectId: string; isOpen: boolean; onClose: () =>
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const problems: Parameters<typeof f.fail>[0] = {};
+    const target = projectId ?? picked;
+    if (!target) problems.project = 'Choose a project';
     if (!name.trim()) problems.name = 'Enter their name';
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) problems.email = 'Enter a valid email address';
     if (Object.keys(problems).length > 0) return f.fail(problems);
@@ -57,7 +64,7 @@ const InviteModal: React.FC<{ projectId: string; isOpen: boolean; onClose: () =>
       message: 'You get a link to send them. It works for 7 days.',
       confirmLabel: 'Create invite',
       action: async () => {
-        link = await clientsApi.invite(projectId, { name: name.trim(), email: email.trim(), client_company: company.trim() });
+        link = await clientsApi.invite(target, { name: name.trim(), email: email.trim(), client_company: company.trim() });
       },
       successTitle: 'Invitation created'
     });
@@ -67,6 +74,17 @@ const InviteModal: React.FC<{ projectId: string; isOpen: boolean; onClose: () =>
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Invite a client" description="They see this project only, and only what is not hidden from clients." maxWidth="md">
       <form noValidate onSubmit={submit} className="space-y-4">
+        {!projectId && (
+          <Select
+            label="Project"
+            data-field="project"
+            data-label="project"
+            error={f.errors.project}
+            value={picked}
+            onChange={(e) => { setPicked(e.target.value); f.clear('project'); }}
+            options={[{ value: '', label: projects?.length ? 'Choose a project' : 'No projects yet' }, ...(projects ?? []).map((p) => ({ value: p.id, label: p.name }))]}
+          />
+        )}
         <Input label="Name" value={name} maxLength={100} data-field="name" data-label="name" error={f.errors.name} onChange={(e) => { setName(e.target.value); f.clear('name'); }} required />
         <Input label="Email" type="email" value={email} data-field="email" data-label="email" error={f.errors.email} onChange={(e) => { setEmail(e.target.value); f.clear('email'); }} required />
         <Input label="Client company (optional)" value={company} maxLength={100} onChange={(e) => setCompany(e.target.value)} />

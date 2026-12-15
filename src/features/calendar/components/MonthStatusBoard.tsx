@@ -103,7 +103,7 @@ export const MonthStatusBoard: React.FC<Props> = ({ month, days, selected, onSel
 
   return (
     <Card className="p-5">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 max-sm:mb-3">
         <div className="flex items-center gap-3">
           <h3 className="text-[18px] font-extrabold text-[var(--tm-ink)]">{format(month, 'MMMM yyyy')}</h3>
           <div className="flex items-center gap-1.5">
@@ -127,7 +127,7 @@ export const MonthStatusBoard: React.FC<Props> = ({ month, days, selected, onSel
       </div>
 
       {/* Legend: every status, clickable to filter the calendar */}
-      <div className="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="Filter by status">
+      <div className="mb-4 flex flex-wrap items-center gap-2 max-sm:-mx-1 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-1 max-sm:pb-1 max-sm:[scrollbar-width:none] max-sm:[&>*]:shrink-0 max-sm:[&::-webkit-scrollbar]:hidden" role="group" aria-label="Filter by status">
         {LEGEND_KINDS.map((k) => {
           const m = KIND_META[k];
           const Icon = m.icon;
@@ -155,7 +155,7 @@ export const MonthStatusBoard: React.FC<Props> = ({ month, days, selected, onSel
         )}
       </div>
 
-      <div className="grid grid-cols-7 gap-1.5 text-center text-[10.5px] font-bold uppercase tracking-wider text-[var(--tm-ink-muted)]">
+      <div className="grid grid-cols-7 gap-1.5 text-center max-sm:gap-1 text-[10.5px] font-bold uppercase tracking-wider text-[var(--tm-ink-muted)]">
         {WEEKDAYS.map((d) => (
           <div key={d} className="pb-1">
             {d}
@@ -163,7 +163,7 @@ export const MonthStatusBoard: React.FC<Props> = ({ month, days, selected, onSel
         ))}
       </div>
 
-      <div className={`grid grid-cols-7 gap-1.5 ${loading ? 'opacity-60' : ''}`}>
+      <div className={`grid grid-cols-7 gap-1.5 max-sm:gap-1 ${loading ? 'opacity-60' : ''}`}>
         {days.map((day, i) => {
           const key = ymd(day);
           const off = dayOff(day);
@@ -194,7 +194,7 @@ export const MonthStatusBoard: React.FC<Props> = ({ month, days, selected, onSel
                 aria-label={`${format(day, 'EEEE d MMMM')}${holiday ? `, ${holiday.name}` : weekend ? ', weekly off' : ''}${
                   view === 'person' && mine ? `, ${KIND_META[mine].long}` : ''
                 }${booked.length ? `, ${booked.length} ${booked.length === 1 ? 'meeting' : 'meetings'}` : ''}`}
-                className={`flex min-h-[84px] w-full flex-col gap-1 rounded-[var(--tm-radius-sm)] border p-1.5 text-left transition-[opacity,box-shadow,background-color] sm:min-h-[104px] sm:p-2 ${
+                className={`flex min-h-[84px] w-full flex-col gap-1 rounded-[var(--tm-radius-sm)] border p-1.5 text-left max-sm:min-h-[58px] max-sm:items-center max-sm:justify-start max-sm:gap-0.5 max-sm:rounded-[14px] max-sm:px-0.5 max-sm:py-1.5 transition-[opacity,box-shadow,background-color] sm:min-h-[104px] sm:p-2 ${
                   view === 'team' ? 'sm:min-h-[128px]' : ''
                 } ${match ? '' : 'opacity-30'} ${!inMonth ? 'opacity-45' : isPast && !isToday ? 'opacity-70' : ''} ${
                   isSelected ? 'shadow-soft-sm' : 'hover:shadow-soft-xs'
@@ -210,8 +210,8 @@ export const MonthStatusBoard: React.FC<Props> = ({ month, days, selected, onSel
                   outlineOffset: isToday ? '1px' : undefined
                 }}
               >
-                <span className="flex items-start justify-between gap-1">
-                  <span className={`text-[13px] font-extrabold tabular-nums ${weekend ? 'text-[var(--tm-ink-muted)]' : 'text-[var(--tm-ink)]'}`}>{format(day, 'd')}</span>
+                <span className="flex items-start justify-between gap-1 max-sm:flex-col max-sm:items-center">
+                  <span className={`text-[13px] font-extrabold max-sm:text-[14px] tabular-nums ${weekend ? 'text-[var(--tm-ink-muted)]' : 'text-[var(--tm-ink)]'}`}>{format(day, 'd')}</span>
                   {view === 'person' && mine && <Pill kind={mine} compact />}
                 </span>
 
@@ -223,7 +223,7 @@ export const MonthStatusBoard: React.FC<Props> = ({ month, days, selected, onSel
                 )}
 
                 {booked.length > 0 && (
-                  <span className="mt-auto flex min-w-0 flex-col gap-0.5">
+                  <span className="mt-auto flex min-w-0 flex-col gap-0.5 max-sm:mt-0 max-sm:items-center">
                     {booked.slice(0, 2).map((b) => (
                       <span
                         key={b.id}

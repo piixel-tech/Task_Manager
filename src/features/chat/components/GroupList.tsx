@@ -231,7 +231,7 @@ export const GroupList: React.FC<Props> = ({ groups, loaded, activeId, meId, onS
                     type="button"
                     onClick={() => onSelect(g.id)}
                     aria-current={g.id === activeId}
-                    className={`tc-row flex w-full items-center gap-3 rounded-[16px] px-2.5 py-2.5 text-left ${
+                    className={`tc-row flex w-full items-center gap-3 rounded-[16px] px-2.5 py-2.5 text-left max-lg:pr-12 ${
                       g.id === activeId ? 'bg-[var(--tc-row-sel)]' : 'hover:bg-[var(--tc-other-bg)]'
                     }`}
                   >
@@ -257,7 +257,7 @@ export const GroupList: React.FC<Props> = ({ groups, loaded, activeId, meId, onS
                             <span className="shrink-0 rounded-full bg-[var(--tm-primary-soft)] px-2 py-px text-[10px] font-bold text-[var(--tm-primary-dark)]">Client</span>
                           )}
                         </span>
-                        {last && <span className={`shrink-0 text-[11px] max-lg:mr-10 lg:group-hover/row:invisible ${menuFor === g.id ? 'invisible' : ''} ${g.unread_count ? 'font-semibold text-[var(--tm-ink)]' : 'text-[var(--tm-ink-muted)]'}`}>{listTime(last.at)}</span>}
+                        {last && <span className={`shrink-0 text-[11px] lg:group-hover/row:invisible ${menuFor === g.id ? 'invisible' : ''} ${g.unread_count ? 'font-semibold text-[var(--tm-ink)]' : 'text-[var(--tm-ink-muted)]'}`}>{listTime(last.at)}</span>}
                       </span>
                       <span className="mt-0.5 flex items-center justify-between gap-2">
                         <span className="truncate text-[12.5px] text-[var(--tm-ink-muted)]">

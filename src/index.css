@@ -367,9 +367,10 @@ input[type='checkbox']:not(.tm-native):disabled {
 /* ==========================================================================
    Mobile (SPEC.md > Mobile). Everything here is inside a small-screen query, so desktop (1024px and up) is untouched.
    Phone is under 768px, tablet 768-1023px. The first block below (no sideways scroll, 44px tap targets, 16px fields, menus that fit)
-   covers both; the blocks after it are phone-only.
+   covers both, and also a touch screen at any width (a tablet held sideways is 1024px wide, but it still has fingers, not a mouse);
+   the blocks after it are phone-only.
    ========================================================================== */
-@media (max-width: 1023px) {
+@media (max-width: 1023px), (pointer: coarse) {
   html,
   body {
     max-width: 100%;

@@ -460,7 +460,7 @@ export const TasksPage: React.FC = () => {
           <NowTracking onOpen={(id) => navigate(`${prefix}/tasks/${id}`)} />
 
           {mode === 'status' && (
-            <div role="group" aria-label="Quick filters" className="flex flex-wrap gap-1.5">
+            <div role="group" aria-label="Quick filters" className="flex flex-wrap gap-1.5 max-sm:grid max-sm:grid-cols-2 max-sm:gap-2">
               {([
                 ['', 'All', openCount, 'var(--tm-ink)'],
                 ['overdue', 'Overdue', cards.overdue, 'var(--tm-danger)'],
@@ -472,7 +472,7 @@ export const TasksPage: React.FC = () => {
                   type="button"
                   aria-pressed={quick === key}
                   onClick={() => setQuick(key)}
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-semibold transition-colors ${
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-semibold transition-colors max-sm:min-w-0 max-sm:justify-center ${
                     quick === key ? 'bg-[var(--tm-solid)] text-[var(--tm-solid-ink)]' : 'bg-[var(--tm-bg-sunken)] text-[var(--tm-ink-soft)] hover:text-[var(--tm-ink)]'
                   }`}
                 >

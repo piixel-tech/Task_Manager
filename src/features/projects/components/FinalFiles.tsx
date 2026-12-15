@@ -18,9 +18,9 @@ export const FinalVersions: React.FC<{ versions: FinalVersion[]; onRemove?: (ver
     <div className="space-y-2">
       <ul className="space-y-2">
         {shown.map((v, index) => (
-          <li key={v.id} className="rounded-[var(--tm-radius-sm)] border border-[var(--tm-border)] bg-[var(--tm-card)] px-3 py-2">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[12px] text-[var(--tm-ink-muted)]">
+          <li key={v.id} className="rounded-[var(--tm-radius-sm)] border border-[var(--tm-border)] bg-[var(--tm-card)] px-3.5 py-3">
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-[12px] leading-snug text-[var(--tm-ink-muted)]">
                 <span className="font-bold text-[var(--tm-ink-soft)]">
                   Version {v.number}
                   {index === 0 && versions.length > 1 ? ' · current' : ''}
@@ -39,11 +39,13 @@ export const FinalVersions: React.FC<{ versions: FinalVersion[]; onRemove?: (ver
             <ul className="mt-1.5 space-y-1.5">
               {v.files.map((file) => (
                 <li key={file.id} className="flex items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1">
                   <FileChip
                     name={file.name}
                     kind={file.kind}
                     onOpen={() => void assetApi.open(file, v.files).catch((err: Error) => toast.error('Could not open the file', err.message))}
                   />
+                  </div>
                   {file.kind === 'link' ? <Link2 aria-hidden className="h-4 w-4 shrink-0 text-[var(--tm-ink-muted)]" /> : <AssetDownloadButton asset={file} />}
                 </li>
               ))}

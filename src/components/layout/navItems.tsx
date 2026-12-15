@@ -55,7 +55,7 @@ const ClientSource: React.FC<{ children: Render }> = ({ children }) => {
           { label: 'Chats', icon: MessageCircleMore, path: '/client/chats', count: counts.unreadChats },
           { label: 'Work', icon: CheckSquare, path: '/client/work' },
           { label: 'Calendar', icon: Calendar, path: '/client/calendar' },
-          { label: 'Subfolders', icon: FolderOpen, path: '/client/projects' },
+          { label: 'Folders', icon: FolderOpen, path: '/client/projects' },
           { label: 'Settings', icon: Settings, path: '/client/settings/profile' }
         ],
         more: [{ label: 'Inbox', icon: Inbox, path: '/client/activity', count: unreadNotifications }],

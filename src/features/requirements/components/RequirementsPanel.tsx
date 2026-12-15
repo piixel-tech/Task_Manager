@@ -13,6 +13,8 @@ import { PillTabs } from '../../../components/ui/PillTabs';
 import { InfoTip } from '../../../components/ui/InfoTip';
 import { SkeletonCard, SkeletonRows } from '../../../components/ui/Skeleton';
 import { useConfirm } from '../../../hooks/useConfirm';
+import { useBreakpoint } from '../../../hooks/useBreakpoint';
+import { BottomSheet } from '../../../components/ui/BottomSheet';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../../../store/authStore';
 import { toast } from '../../../store/useToastStore';
@@ -286,7 +288,10 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders, subf
   const fromClient = useMemo(() => shown.filter((r) => r.author_badge === 'client'), [shown]);
   const fromTeam = useMemo(() => shown.filter((r) => r.author_badge !== 'client'), [shown]);
   const ordered = useMemo(() => [...fromClient, ...fromTeam], [fromClient, fromTeam]);
-  const { selected, open, select, back } = useMasterSelection(ordered);
+  const { selected, open: picked_, select, back } = useMasterSelection(ordered);
+  // Phones and tablets: the list stays, and the chosen requirement opens as a card sliding up from the bottom. A desktop keeps the two columns.
+  const sheet = useBreakpoint() !== 'desktop';
+  const open = picked_ && !sheet;
 
   // The one a notification points at: opened once, even when it is older than the first page.
   const followed = useRef('');
@@ -647,7 +652,7 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders, subf
           </div>
         </section>
 
-        <div className={`min-w-0 ${open ? 'block' : 'hidden lg:block'}`}>
+        <div className={`min-w-0 ${sheet ? 'hidden' : open ? 'block' : 'hidden lg:block'}`}>
           <button
             type="button"
             onClick={back}
@@ -670,6 +675,14 @@ export const RequirementsPanel: React.FC<Props> = ({ projectId, subfolders, subf
           )}
         </div>
       </div>
+
+      <BottomSheet isOpen={sheet && picked_ && !!selected && !form && !history && !taskFrom} onClose={back} title={selected?.title ?? 'Requirement'}>
+        {selected && (
+          <div key={selected.id} className="min-w-0 [&>article]:rounded-none [&>article]:border-0 [&>article]:bg-transparent [&>article]:p-0 [&>article]:shadow-none">
+            {detail(selected)}
+          </div>
+        )}
+      </BottomSheet>
 
       <input
         ref={picker}

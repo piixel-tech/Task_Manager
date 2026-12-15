@@ -24,7 +24,7 @@ const Steps: React.FC<{ request: LeaveRequest }> = ({ request }) => (
     {stepsFor(request).map((s, i) => (
       <li key={s.label} className="flex items-center gap-1.5">
         {i > 0 && <span aria-hidden className="h-px w-3 bg-[var(--tm-border)]" />}
-        <span aria-current={s.state === 'current' ? 'step' : undefined} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${STEP_STYLE[s.state]}`}>
+        <span aria-current={s.state === 'current' ? 'step' : undefined} className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ${STEP_STYLE[s.state]}`}>
           {s.state === 'done' ? <Check className="h-3 w-3" strokeWidth={3} /> : s.state === 'bad' ? <X className="h-3 w-3" strokeWidth={3} /> : null}
           {s.label}
         </span>
@@ -127,14 +127,14 @@ export const MyLeaveRequests: React.FC<{ requests: LeaveRequest[]; loading: bool
   const card = (r: LeaveRequest) => {
     const days = calendarDays(r.start_date, r.end_date, r.duration);
     return (
-      <li key={r.id} className="flex flex-wrap items-start gap-x-4 gap-y-2 rounded-2xl bg-[var(--tm-card-muted)] p-3">
-        <div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-[var(--tm-card)] text-center leading-none">
+      <li key={r.id} className="flex flex-wrap items-start gap-x-4 gap-y-2 rounded-2xl bg-[var(--tm-card-muted)] p-3 max-sm:p-3.5">
+        <div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-[var(--tm-card)] text-center leading-none max-sm:hidden">
           <span>
             <span className="block text-[10.5px] font-semibold uppercase tracking-wide text-[var(--tm-ink-muted)]">{format(parseISO(r.start_date), 'MMM')}</span>
             <span className="mt-1 block text-[20px] font-bold tabular-nums text-[var(--tm-ink)]">{format(parseISO(r.start_date), 'd')}</span>
           </span>
         </div>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 max-sm:basis-full">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <p className="text-[14px] font-bold text-[var(--tm-ink)]">
               {TYPE_LABEL[r.type]} <span className="font-semibold text-[var(--tm-ink-muted)]">· {days} {days === 1 ? 'day' : 'days'}</span>
@@ -144,7 +144,9 @@ export const MyLeaveRequests: React.FC<{ requests: LeaveRequest[]; loading: bool
             </StatusChip>
           </div>
           <p className="mt-0.5 text-[13px] font-semibold text-[var(--tm-ink-soft)]">
-            {datesText(r)} · {approverText(r)}
+            {datesText(r)}
+            <span className="max-sm:hidden"> · </span>
+            <span className="max-sm:block">{approverText(r)}</span>
           </p>
           <p className="mt-1 line-clamp-2 whitespace-pre-line break-words text-[12.5px] text-[var(--tm-ink-soft)]">{r.reason}</p>
           <p className="mt-0.5 text-[11.5px] text-[var(--tm-ink-muted)]" title={format(parseISO(r.created_at), 'd MMM yyyy, h:mm a')}>
@@ -158,7 +160,7 @@ export const MyLeaveRequests: React.FC<{ requests: LeaveRequest[]; loading: bool
           )}
           <Steps request={r} />
         </div>
-        <div className="ml-auto flex shrink-0 items-center gap-2">{action(r)}</div>
+        <div className="ml-auto flex shrink-0 items-center gap-2 max-sm:w-full max-sm:[&>*]:w-full">{action(r)}</div>
       </li>
     );
   };

@@ -42,7 +42,7 @@ export const StageStepper: React.FC<{
   const current = stages.indexOf(stage);
   const finished = current === stages.length - 1; // the last stage is the finish line: tick it too
   return (
-    <ol className="flex flex-wrap gap-y-4" aria-label={`Stage: ${labels[stage]}`}>
+    <ol className="flex gap-y-4 pb-1 max-sm:-mx-2 max-sm:overflow-x-auto max-sm:px-2 max-sm:py-2 sm:flex-wrap" aria-label={`Stage: ${labels[stage]}`}>
       {stages.map((s, idx) => {
         const state = idx < current || (idx === current && finished) ? 'done' : idx === current ? 'current' : 'todo';
         const dot = (
@@ -59,7 +59,7 @@ export const StageStepper: React.FC<{
           </span>
         );
         return (
-          <li key={s} className="relative flex min-w-[76px] flex-1 flex-col items-center gap-1.5" aria-current={state === 'current' ? 'step' : undefined}>
+          <li key={s} className="relative flex min-w-[76px] flex-1 flex-col items-center gap-1.5 max-sm:min-w-[84px] max-sm:shrink-0" aria-current={state === 'current' ? 'step' : undefined}>
             {idx > 0 && (
               <span aria-hidden className={`absolute right-1/2 top-[11px] h-0.5 w-full ${idx <= current ? 'bg-[var(--tm-success)]' : 'bg-[var(--tm-border)]'}`} />
             )}

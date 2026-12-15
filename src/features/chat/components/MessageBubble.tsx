@@ -1,6 +1,8 @@
 import { useLongPress } from '../../../hooks/useLongPress';
 import React, { useEffect, useRef, useState } from 'react';
 import { FloatingMenu } from '../../../components/ui/FloatingMenu';
+import { BottomSheet } from '../../../components/ui/BottomSheet';
+import { useIsPhone } from '../../../hooks/useBreakpoint';
 import { Check, CheckSquare, Mic, Copy, CornerUpRight, ExternalLink, Eye, FileText, Forward, Info, ListPlus, MoreHorizontal, Pencil, Pin, PinOff, Reply, SmilePlus, Star, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../../store/authStore';
@@ -96,6 +98,7 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
   // On a phone a long press starts selecting messages (where selecting is available); otherwise it opens the menu.
   const local = m.local; // not accepted by the server yet: sending, or failed with retry / delete
   const [failMenu, setFailMenu] = useState(false);
+  const phone = useIsPhone();
   const press = useLongPress(() => !m.deleted && !selecting && !local && (onSelect ? onSelect(m) : setMenu(true)));
   const swipe = useSwipeReply(() => onReply(m), !m.deleted && !selecting && !local);
   const canEdit = !!onEdit && mine && !m.deleted && ['text', 'file', 'image'].includes(m.type) && Date.now() - new Date(m.created_at).getTime() < EDIT_WINDOW_MS;
@@ -376,7 +379,7 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
               aria-label="Message actions"
               aria-expanded={menu}
               onClick={() => setMenu((v) => !v)}
-              className={`absolute top-1 grid h-6 w-6 place-items-center rounded-full bg-[var(--tm-card)] text-[var(--tm-ink-muted)] shadow-soft-xs hover:text-[var(--tm-ink)] ${
+              className={`absolute top-1 grid h-6 !min-h-0 w-6 !min-w-0 place-items-center rounded-full bg-[var(--tm-card)] text-[var(--tm-ink-muted)] shadow-soft-xs after:absolute after:-inset-2.5 after:content-[''] hover:text-[var(--tm-ink)] ${
                 mine ? '-left-7' : '-right-7'
               } opacity-100 sm:opacity-0 sm:group-hover/msg:opacity-100 sm:focus:opacity-100`}
             >
@@ -397,8 +400,39 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
 
     </div>
     {/* Outside the row on purpose: touches in the menu must not reach the bubble's long-press and swipe handlers. */}
+    {/* The actions, as one list: a small menu beside the bubble, or on a phone a bottom sheet with the actions two to a row (a long one-column menu fills the screen). */}
+    {phone ? (
+      <BottomSheet isOpen={menu && !m.deleted && !selecting} onClose={() => setMenu(false)} title="Message">
+        <div role="menu" className="grid grid-cols-2 gap-2 pb-1">
+          <div className="col-span-2 sm:col-span-1">
+            <QuickReactions mine={myEmoji} onPick={(e) => act(() => onReact(m, e))()} onMore={act(() => setPicker(true))} />
+          </div>
+          {myEmoji && <MenuItem icon={<SmilePlus className="h-4 w-4" />} label="Remove reaction" onClick={act(() => onReact(m, myEmoji))} />}
+          <MenuItem icon={<Reply className="h-4 w-4" />} label="Reply" onClick={act(() => onReply(m))} />
+          {onSelect && <MenuItem icon={<CheckSquare className="h-4 w-4" />} label="Select" onClick={act(() => onSelect(m))} />}
+          {m.type !== 'approval' && (m.text || m.body) && <MenuItem icon={<Copy className="h-4 w-4" />} label="Copy" onClick={act(() => void copyText())} />}
+          {canEdit && <MenuItem icon={<Pencil className="h-4 w-4" />} label="Edit" onClick={act(() => onEdit!(m))} />}
+          {gif && (
+            <MenuItem
+              icon={<Star className="h-4 w-4" fill={gifFav ? 'currentColor' : 'none'} />}
+              label={gifFav ? 'Remove from favourites' : 'Add to favourites'}
+              onClick={act(() => void useGifPrefsStore.getState().toggle(gif))}
+            />
+          )}
+          {onStar && <MenuItem icon={<Star className="h-4 w-4" fill={starred ? 'currentColor' : 'none'} />} label={starred ? 'Unstar' : 'Star'} onClick={act(() => onStar(m))} />}
+          {m.type !== 'approval' && m.type !== 'poll' && <MenuItem icon={<Forward className="h-4 w-4" />} label="Forward" onClick={act(() => onForward(m))} />}
+          {onCreateTask && !m.task && m.type !== 'approval' && <MenuItem icon={<ListPlus className="h-4 w-4" />} label="Create task" onClick={act(() => onCreateTask(m))} />}
+          {group.can_pin && <MenuItem icon={pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />} label={pinned ? 'Unpin' : 'Pin to top'} onClick={act(() => onPin(m))} />}
+          {mine && <MenuItem icon={<Info className="h-4 w-4" />} label="Message info" onClick={act(() => onInfo(m))} />}
+          <MenuItem icon={<Trash2 className="h-4 w-4" />} label="Delete for me" danger onClick={act(() => onDelete(m, 'me'))} />
+          {mine && <MenuItem icon={<Trash2 className="h-4 w-4" />} label="Delete for everyone" danger onClick={act(() => onDelete(m, 'everyone'))} />}
+        </div>
+      </BottomSheet>
+    ) : (
     <FloatingMenu open={menu && !m.deleted && !selecting} onClose={() => setMenu(false)} anchor={bubble} placement={mine ? 'beside-left' : 'beside-right'}>
-      <QuickReactions mine={myEmoji} onPick={(e) => act(() => onReact(m, e))()} onMore={act(() => setPicker(true))} />
+      <div className="col-span-2 sm:col-span-1">
+        <QuickReactions mine={myEmoji} onPick={(e) => act(() => onReact(m, e))()} onMore={act(() => setPicker(true))} />
+      </div>
       {myEmoji && <MenuItem icon={<SmilePlus className="h-4 w-4" />} label="Remove reaction" onClick={act(() => onReact(m, myEmoji))} />}
       <MenuItem icon={<Reply className="h-4 w-4" />} label="Reply" onClick={act(() => onReply(m))} />
       {onSelect && <MenuItem icon={<CheckSquare className="h-4 w-4" />} label="Select" onClick={act(() => onSelect(m))} />}
@@ -419,6 +453,7 @@ export const MessageBubble: React.FC<Props> = ({ message: m, group, meId, showSe
       <MenuItem icon={<Trash2 className="h-4 w-4" />} label="Delete for me" danger onClick={act(() => onDelete(m, 'me'))} />
       {mine && <MenuItem icon={<Trash2 className="h-4 w-4" />} label="Delete for everyone" danger onClick={act(() => onDelete(m, 'everyone'))} />}
     </FloatingMenu>
+    )}
     <FloatingMenu open={picker && !m.deleted && !selecting} onClose={() => setPicker(false)} anchor={bubble} placement={mine ? 'beside-left' : 'beside-right'} width={320} role="dialog" label="Pick a reaction">
       {/* Picking the one already there keeps it: it is taken back from the list or the menu. */}
       <ReactionPicker
@@ -448,11 +483,11 @@ const MenuItem: React.FC<{ icon: React.ReactNode; label: string; onClick: () => 
     type="button"
     role="menuitem"
     onClick={onClick}
-    className={`flex w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-[13px] font-semibold hover:bg-[var(--tm-bg-sunken)] ${
+    className={`flex w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-[13px] font-semibold hover:bg-[var(--tm-bg-sunken)] max-md:min-w-0 max-md:gap-2 max-md:rounded-[14px] max-md:bg-[var(--tm-card-muted)] max-md:px-3 max-md:text-[12.5px] ${
       danger ? 'text-[var(--tm-danger)]' : 'text-[var(--tm-ink)]'
     }`}
   >
-    {icon}
-    {label}
+    <span className="shrink-0">{icon}</span>
+    <span className="min-w-0 truncate">{label}</span>
   </button>
 );

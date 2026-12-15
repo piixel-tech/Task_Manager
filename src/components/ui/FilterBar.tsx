@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Calendar, Check, ChevronDown, Search, X } from 'lucide-react';
 import { useMotionPrefs } from './useMotionPrefs';
 import { popoverVariants } from './motion';
-import { BottomSheet } from './BottomSheet';
 import { useIsPhone } from '../../hooks/useBreakpoint';
 
 const PILL =
@@ -35,20 +34,33 @@ export const FilterPill: React.FC<{
   const active = value !== allValue;
   const current = options.find((o) => o.value === value);
 
-  // On a phone the options open as a bottom sheet (it closes itself on a tap outside or Esc), so the list is always on screen.
+  // On a phone the list is placed under the pill with fixed coordinates (kept inside the screen), so a scrolling chip row cannot clip it.
+  const [pos, setPos] = useState<{ left: number; top: number; width: number; maxH: number } | null>(null);
   useEffect(() => {
-    if (!open || phone) return;
-    const onDown = (e: MouseEvent) => {
+    if (!open || !phone || !ref.current) return;
+    const r = ref.current.getBoundingClientRect();
+    const vw = document.documentElement.clientWidth;
+    const width = Math.min(Math.max(r.width, 220), vw - 16);
+    const left = Math.min(Math.max(r.left, 8), vw - 8 - width);
+    const top = r.bottom + 8;
+    setPos({ left, top, width, maxH: Math.max(160, window.innerHeight - top - 12) });
+  }, [open, phone]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: Event) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
     document.addEventListener('mousedown', onDown);
+    document.addEventListener('touchstart', onDown);
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('touchstart', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [open, phone]);
+  }, [open]);
 
   const optionButtons = options.map((o) => {
     const selected = o.value === value;
@@ -88,23 +100,18 @@ export const FilterPill: React.FC<{
         <ChevronDown className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
-      {phone && (
-        <BottomSheet isOpen={open} onClose={() => setOpen(false)} title={label}>
-          <ul role="listbox" aria-label={label} className="space-y-1 pb-2">
-            {optionButtons}
-          </ul>
-        </BottomSheet>
-      )}
       <AnimatePresence>
-        {open && !phone && (
+        {open && (
           <motion.ul
             role="listbox"
             variants={popoverVariants}
             initial={reduced ? 'show' : 'hidden'}
             animate="show"
             exit={reduced ? 'show' : 'exit'}
-            className="glass-strong absolute left-0 top-[calc(100%+8px)] z-40 max-h-72 min-w-[200px] max-w-[calc(100vw-2rem)] origin-top-left overflow-y-auto
-              rounded-[var(--tm-radius-lg)] p-2"
+            style={phone && pos ? { left: pos.left, top: pos.top, width: pos.width, maxHeight: pos.maxH } : undefined}
+            className={`glass-strong z-40 min-w-[200px] max-w-[calc(100vw-2rem)] origin-top-left overflow-y-auto rounded-[var(--tm-radius-lg)] p-2 ${
+              phone ? 'fixed max-h-72' : 'absolute left-0 top-[calc(100%+8px)] max-h-72'
+            }`}
           >
             {optionButtons}
           </motion.ul>

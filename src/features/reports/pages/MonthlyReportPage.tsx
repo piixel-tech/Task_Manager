@@ -251,51 +251,53 @@ const AdminView: React.FC = () => {
       </FilterBar>
 
       {error && <div className="tm-error mt-4 px-4 py-3 text-xs font-semibold">{error}</div>}
-      <div className="mt-4 space-y-2.5">
+      <div className="mt-5 space-y-4">
         {rows === null ? (
-          error ? null : Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-[72px] w-full" />)
+          error ? null : Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-[140px] w-full" />)
         ) : rows.length === 0 ? (
           <EmptyState title="No employees match" description="Try another month, company or name." />
         ) : (
           rows.map((r) => (
             <Card key={r.user_id} interactive className="cursor-pointer" onClick={() => open(r.user_id)}>
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3">
-                <div className="flex min-w-[12rem] flex-1 items-center gap-3">
-                  <Avatar name={r.name} size="md" />
-                  <div className="min-w-0">
-                    <p className="truncate text-[14px] font-extrabold text-[var(--tm-ink)]">
-                      {r.name}
-                      {r.state === 'in_progress' && (
-                        <StatusChip tone="warn" size="sm" className="ml-2">
-                          live
-                        </StatusChip>
-                      )}
-                    </p>
-                    <p className="truncate text-[12px] text-[var(--tm-ink-muted)]">{r.company || 'No company'}</p>
+              <div className="space-y-4 p-5 max-sm:p-4">
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+                  <div className="flex min-w-0 flex-1 basis-56 items-center gap-3.5">
+                    <Avatar name={r.name} size="md" />
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="flex min-w-0 items-center gap-2 text-[15px] font-extrabold leading-tight text-[var(--tm-ink)]">
+                        <span className="truncate">{r.name}</span>
+                        {r.state === 'in_progress' && (
+                          <StatusChip tone="warn" size="sm" className="shrink-0">
+                            live
+                          </StatusChip>
+                        )}
+                      </p>
+                      <p className="truncate text-[12.5px] text-[var(--tm-ink-muted)]">{r.company || 'No company'}</p>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 gap-2 max-sm:w-full [&>button]:max-sm:flex-1" onClick={(e) => e.stopPropagation()}>
+                    <Button size="sm" variant="outline" aria-label={`View ${r.name}'s report`} onClick={() => open(r.user_id)} leftIcon={<Eye className="h-4 w-4" />}>
+                      View
+                    </Button>
+                    <Button size="sm" variant="outline" aria-label={`Download PDF for ${r.name}`} onClick={() => void pdf(r.user_id, month)} leftIcon={<FileDown className="h-4 w-4" />}>
+                      PDF
+                    </Button>
                   </div>
                 </div>
-                <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-center sm:grid-cols-4">
+                <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                   {[
                     ['Days present', r.scheduled_days ? `${r.days_worked ?? r.present} / ${Math.max(r.days_worked ?? 0, r.scheduled_days)}` : String(r.days_worked ?? r.present)],
                     ['Usual login', clock12(r.avg_login)],
                     ['Tasks done', r.assigned ? `${r.completed} / ${r.assigned}` : '-'],
                     ['Time tracked', niceTime(r.total_seconds)]
                   ].map(([label, value]) => (
-                    <div key={label}>
-                      <dd className="text-[15px] font-extrabold tabular-nums text-[var(--tm-ink)]">{value}</dd>
-                      <dt className="text-[11px] font-bold text-[var(--tm-ink-muted)]">{label}</dt>
+                    <div key={label} className="min-w-0 rounded-[var(--tm-radius-md)] bg-[var(--tm-card-muted)] px-3.5 py-3">
+                      <dd className="truncate text-[16px] font-extrabold tabular-nums text-[var(--tm-ink)]">{value}</dd>
+                      <dt className="mt-1 text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--tm-ink-muted)]">{label}</dt>
                     </div>
                   ))}
                 </dl>
-                {r.summary && <p className="order-last w-full truncate text-[12.5px] text-[var(--tm-ink-muted)]">{r.summary}</p>}
-                <div className="flex gap-1.5" onClick={(e) => e.stopPropagation()}>
-                  <Button size="sm" variant="outline" aria-label={`View ${r.name}'s report`} onClick={() => open(r.user_id)} leftIcon={<Eye className="h-4 w-4" />}>
-                    View
-                  </Button>
-                  <Button size="sm" variant="outline" aria-label={`Download PDF for ${r.name}`} onClick={() => void pdf(r.user_id, month)} leftIcon={<FileDown className="h-4 w-4" />}>
-                    PDF
-                  </Button>
-                </div>
+                {r.summary && <p className="line-clamp-2 border-t border-[var(--tm-border)] pt-3 text-[12.5px] leading-snug text-[var(--tm-ink-muted)]">{r.summary}</p>}
               </div>
             </Card>
           ))

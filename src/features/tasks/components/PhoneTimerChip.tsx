@@ -24,7 +24,7 @@ export const PhoneTimerChip: React.FC = () => {
         aria-label={label}
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
-        className="flex h-11 min-w-0 max-w-[44vw] items-center gap-2 rounded-full border border-[var(--tm-border)] bg-[var(--tm-card)] px-3 text-[12px] font-bold text-[var(--tm-ink)]"
+        className="flex h-11 min-w-0 max-w-[30vw] shrink items-center gap-2 rounded-full border border-[var(--tm-border)] bg-[var(--tm-card)] px-3 text-[12px] font-bold text-[var(--tm-ink)]"
       >
         {running ? (
           <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[var(--tm-success)]" />

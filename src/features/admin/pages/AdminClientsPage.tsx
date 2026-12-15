@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Handshake, X } from 'lucide-react';
+import { Handshake, UserPlus, X } from 'lucide-react';
 import { Avatar } from '../../../components/ui/Avatar';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
@@ -13,6 +13,7 @@ import { SkeletonGrid } from '../../../components/ui/Skeleton';
 import { useConfirm } from '../../../hooks/useConfirm';
 import { clientsApi, type AdminClient } from '../../../services/http/clientsApi';
 import { formatDate } from '../../../utils/time';
+import { InviteClientFlow } from '../../clients/InviteClientFlow';
 
 /** Admin > Clients: every client account, the projects they can open, and taking that away. Invitations are made on each project. */
 export const AdminClientsPage: React.FC = () => {
@@ -21,6 +22,7 @@ export const AdminClientsPage: React.FC = () => {
   const [rows, setRows] = useState<AdminClient[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [inviting, setInviting] = useState(false);
 
   const load = useCallback(() => {
     clientsApi
@@ -63,12 +65,18 @@ export const AdminClientsPage: React.FC = () => {
 
   return (
     <>
-      <PageHeader title="Clients" description="Outside people and what they can open. Invite from a project." />
+      <PageHeader title="Clients" description="Outside people and what they can open."
+        actions={
+          <Button size="sm" onClick={() => setInviting(true)} leftIcon={<UserPlus className="h-4 w-4" />}>
+            Invite client
+          </Button>
+        }
+      />
       {error && <div className="tm-error px-4 py-3 text-xs font-semibold">{error}</div>}
       {!rows || !shown ? (
         error ? null : <SkeletonGrid count={3} />
       ) : rows.length === 0 ? (
-        <EmptyState icon={<Handshake className="h-6 w-6" />} title="No clients yet" description="Open a project and use its Clients tab to invite one." actionLabel="Go to projects" onAction={() => navigate('/admin/projects')} />
+        <EmptyState icon={<Handshake className="h-6 w-6" />} title="No clients yet" description="Invite one and choose the project they can open." actionLabel="Invite client" onAction={() => setInviting(true)} />
       ) : (
         <FadeIn className="space-y-5">
           <FilterBar>
@@ -130,6 +138,7 @@ export const AdminClientsPage: React.FC = () => {
           )}
         </FadeIn>
       )}
+      <InviteClientFlow isOpen={inviting} onClose={() => setInviting(false)} onDone={load} />
     </>
   );
 };

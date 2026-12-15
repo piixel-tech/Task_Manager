@@ -49,7 +49,7 @@ export const OfficeBoardCard: React.FC = () => {
 
   return (
     <Card lift className="overflow-hidden bg-gradient-to-br from-[var(--tm-primary-softer)] to-[var(--tm-card)]">
-      <CardContent className="space-y-5 pt-7">
+      <CardContent className="space-y-5 pt-7 max-sm:space-y-4 max-sm:pt-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <span className="grid h-11 w-11 place-items-center rounded-full bg-[var(--tm-solid)] text-[var(--tm-solid-accent)] shadow-soft-sm">
@@ -78,7 +78,7 @@ export const OfficeBoardCard: React.FC = () => {
             All clear. Spotted something? Post it on the board.
           </p>
         ) : (
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-2 xl:grid-cols-3 max-sm:gap-2.5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 max-sm:gap-3">
             {data?.latest.map((p, i) => (
               <OfficePostCard key={p.id} post={p} index={i} onViewed={onViewed} onReact={react} onToggleResolved={toggleResolved} onDelete={remove} />
             ))}

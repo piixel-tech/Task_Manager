@@ -23,6 +23,7 @@ import { useAppStore } from '../../../store/useAppStore';
 import { useUserStore } from '../../../store/useUserStore';
 import { useAuthStore } from '../../../store/authStore';
 import { Button } from '../../../components/ui/Button';
+import { InviteClientFlow } from '../../clients/InviteClientFlow';
 import { Badge } from '../../../components/ui/Badge';
 import { StatusChip } from '../../../components/ui/StatusChip';
 import { Avatar } from '../../../components/ui/Avatar';
@@ -227,6 +228,7 @@ export const AdminUsersPage: React.FC = () => {
 
   const companyOptions = companies.map((c) => ({ value: c.id, label: c.name }));
 
+  const [invitingClient, setInvitingClient] = useState(false);
   const openAdd = () => {
     setForm({ ...emptyForm, companyId: companies[0]?.id ?? '' });
     setExternal(false);
@@ -481,6 +483,11 @@ export const AdminUsersPage: React.FC = () => {
       ? { tone: 'ok' as const, label: 'Active' }
       : { tone: 'bad' as const, label: 'Inactive' };
 
+  const groups = [
+    { id: 'employees', label: 'Employees', users: filteredUsers.filter((u) => u.role !== 'client'), invites: filteredInvites },
+    { id: 'clients', label: 'Clients', users: filteredUsers.filter((u) => u.role === 'client'), invites: [] as typeof filteredInvites }
+  ].filter((g) => g.users.length + g.invites.length > 0);
+
   // Team has two tabs: the member list and (admin only, read-only) Team Attendance.
   const attendance = params.get('tab') === 'attendance';
   const viewTabs = (
@@ -494,63 +501,10 @@ export const AdminUsersPage: React.FC = () => {
     />
   );
 
-  if (attendance) {
-    return (
-      <>
-        <PageHeader title="Team" description="Who is in, remote, on leave or on a half day." />
-        {viewTabs}
-        <TeamAttendance />
-      </>
-    );
-  }
-
-  return (
-    <>
-      <PageHeader
-        title="Employees"
-        description="Everyone on the team. Sort by column or search."
-        actions={
-          <Button size="sm" onClick={openAdd} leftIcon={<Plus className="h-4 w-4" />}>
-            Invite person
-          </Button>
-        }
-      />
-
-      {viewTabs}
-
-      {/* Filters */}
-      <StaggerItem>
-        <FilterBar
-          activeCount={(query.trim() ? 1 : 0) + (statusTab !== 'all' ? 1 : 0)}
-          onClear={() => {
-            setQuery('');
-            setStatusTab('all');
-          }}
-        >
-          <PillTabs
-            activeTab={statusTab}
-            onChange={(t) => setStatusTab(t as typeof statusTab)}
-            tabs={[
-              { id: 'all', label: 'Everyone', count: counts.all },
-              { id: 'left', label: 'Inactive', count: counts.left }
-            ]}
-          />
-          <FilterSearch value={query} onChange={setQuery} placeholder="Search name, email, role or company" />
-        </FilterBar>
-      </StaggerItem>
-
-      {/* Employees table */}
-      {loading ? (
-        <SkeletonGrid count={6} />
-      ) : filteredUsers.length === 0 && filteredInvites.length === 0 ? (
-        <EmptyState
-          icon={<Users className="h-6 w-6 text-[var(--tm-primary-dark)]" />}
-          title="No matching team members"
-          description="Try adjusting your search terms or status filter."
-        />
-      ) : (
-        <div className="animate-fade-in overflow-x-auto rounded-[var(--tm-radius-xl)] border border-[var(--tm-border)] bg-[var(--tm-card)] shadow-soft-xs">
-          <table className="tm-stack w-full min-w-[960px] text-left text-[13px]">
+  /** One table of people (and the invitations waiting for them): employees and clients are never mixed in one list. */
+  const renderTable = (us: typeof filteredUsers, is: typeof filteredInvites) => (
+<div className="animate-fade-in overflow-x-auto rounded-[var(--tm-radius-xl)] border border-[var(--tm-border)] bg-[var(--tm-card)] shadow-soft-xs">
+          <table className="tm-stack w-full min-w-[960px] max-lg:min-w-0 text-left text-[13px]">
             <thead className="border-b border-[var(--tm-border)] bg-[var(--tm-card-muted)]">
               <tr>
                 {COLUMNS.map((c) => {
@@ -582,11 +536,11 @@ export const AdminUsersPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--tm-border)]">
-              {filteredInvites.map((i) => {
+              {is.map((i) => {
                 const company = companyNameOf(i.company_id);
                 return (
                   <tr key={`invite-${i.id}`} className="hover:bg-[var(--tm-card-muted)]">
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 max-lg:!pb-3 max-lg:[&::before]:!hidden">
                       <div className="flex items-center gap-3">
                         <Avatar name={i.name} size="sm" />
                         <span className="min-w-0">
@@ -616,8 +570,8 @@ export const AdminUsersPage: React.FC = () => {
                     </td>
                     <td className="px-4 py-3 text-[var(--tm-ink-muted)]">—</td>
                     <td className="px-4 py-3 text-[var(--tm-ink-muted)]">—</td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center justify-end gap-1.5">
+                    <td className="px-4 py-3 max-lg:!mt-1 max-lg:!border-t max-lg:!border-[var(--tm-border)] max-lg:!pt-3">
+                      <div className="flex items-center justify-end gap-1.5 max-lg:w-full max-lg:justify-start max-lg:gap-2">
                         <Button variant="outline" size="sm" aria-label={`Resend the invitation to ${i.name}`} onClick={() => setConfirm({ kind: 'resendInvite', invite: i })}>
                           Resend
                         </Button>
@@ -629,11 +583,11 @@ export const AdminUsersPage: React.FC = () => {
                   </tr>
                 );
               })}
-              {filteredUsers.map((u) => {
+              {us.map((u) => {
                 const status = statusOf(u);
                 return (
                   <tr key={u.id} className="hover:bg-[var(--tm-card-muted)]">
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 max-lg:!pb-3 max-lg:[&::before]:!hidden">
                       <div className="flex items-center gap-3">
                         <Avatar name={u.name} src={u.avatarUrl} size="sm" />
                         <span className="min-w-0">
@@ -665,8 +619,8 @@ export const AdminUsersPage: React.FC = () => {
                       {u.joiningDate ? formatDate(u.joiningDate, 'MMM d, yyyy') : '—'}
                     </td>
                     <td className="px-4 py-3 tabular-nums text-[var(--tm-ink-soft)]">{openTasks.get(u.id) ?? 0}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center justify-end gap-1.5">
+                    <td className="px-4 py-3 max-lg:!mt-1 max-lg:!border-t max-lg:!border-[var(--tm-border)] max-lg:!pt-3">
+                      <div className="flex items-center justify-end gap-1.5 max-lg:w-full max-lg:justify-start max-lg:gap-2">
                         <Button variant="ghost" size="sm" aria-label={`Message ${u.name}`} onClick={() => navigate('/admin/chat')}>
                           <MessageSquare className="h-4 w-4" />
                         </Button>
@@ -717,6 +671,79 @@ export const AdminUsersPage: React.FC = () => {
               })}
             </tbody>
           </table>
+        </div>
+  );
+
+  if (attendance) {
+    return (
+      <>
+        <PageHeader title="Team" description="Who is in, remote, on leave or on a half day." />
+        {viewTabs}
+        <TeamAttendance />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="Employees"
+        description="Everyone on the team. Sort by column or search."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => setInvitingClient(true)} leftIcon={<Plus className="h-4 w-4" />}>
+              Invite client
+            </Button>
+            <Button size="sm" onClick={openAdd} leftIcon={<Plus className="h-4 w-4" />}>
+              Invite person
+            </Button>
+          </div>
+        }
+      />
+
+      {viewTabs}
+
+      {/* Filters */}
+      <StaggerItem>
+        <FilterBar
+          activeCount={(query.trim() ? 1 : 0) + (statusTab !== 'all' ? 1 : 0)}
+          onClear={() => {
+            setQuery('');
+            setStatusTab('all');
+          }}
+        >
+          <PillTabs
+            activeTab={statusTab}
+            onChange={(t) => setStatusTab(t as typeof statusTab)}
+            tabs={[
+              { id: 'all', label: 'Everyone', count: counts.all },
+              { id: 'left', label: 'Inactive', count: counts.left }
+            ]}
+          />
+          <FilterSearch value={query} onChange={setQuery} placeholder="Search name, email, role or company" />
+        </FilterBar>
+      </StaggerItem>
+
+      {/* Employees table */}
+      {loading ? (
+        <SkeletonGrid count={6} />
+      ) : filteredUsers.length === 0 && filteredInvites.length === 0 ? (
+        <EmptyState
+          icon={<Users className="h-6 w-6 text-[var(--tm-primary-dark)]" />}
+          title="No matching team members"
+          description="Try adjusting your search terms or status filter."
+        />
+      ) : (
+        <div className="space-y-8">
+          {groups.map((g) => (
+            <section key={g.id} aria-label={g.label} className="space-y-3">
+              <div className="flex items-center gap-2.5 px-1">
+                <h2 className="text-[15px] font-extrabold text-[var(--tm-ink)]">{g.label}</h2>
+                <span className="rounded-full bg-[var(--tm-card-muted)] px-2.5 py-0.5 text-[12px] font-bold tabular-nums text-[var(--tm-ink-soft)]">{g.users.length + g.invites.length}</span>
+              </div>
+              {renderTable(g.users, g.invites)}
+            </section>
+          ))}
         </div>
       )}
 
@@ -1023,6 +1050,7 @@ export const AdminUsersPage: React.FC = () => {
         message={success?.message}
         onClose={() => setSuccess(null)}
       />
+      <InviteClientFlow isOpen={invitingClient} onClose={() => setInvitingClient(false)} onDone={fetchData} />
     </>
   );
 };

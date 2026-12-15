@@ -28,8 +28,7 @@ const SHORT_LABEL: Record<string, string> = {
   'Team Members': 'Team',
   'Book a meeting': 'Meetings',
   Deliverables: 'Deliver',
-  Requirements: 'Reqs',
-  Subfolders: 'Folders'
+  Requirements: 'Reqs'
 };
 
 /** Group order inside the rail. Anything not listed lands in "work", so no item is ever dropped. */
