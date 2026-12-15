@@ -8,6 +8,7 @@ from starlette.routing import Route
 
 from app.core.config import settings
 from app.core.db import close_db, init_db
+from app.core.url_check import url_warnings
 from app.integrations import rotation
 from app.integrations.google import credentials as google_credentials
 from app.mcp_server import endpoint as mcp_endpoint
@@ -33,6 +34,15 @@ async def warn_about_google_config() -> None:
         log.exception("Could not check the Google configuration")
 
 
+def warn_about_urls() -> None:
+    """Say at startup when FRAMEIO_REDIRECT_URI, FRONTEND_URL or PUBLIC_BASE_URL point at localhost or at another server. Never blocks startup."""
+    try:
+        for line in url_warnings(settings):
+            log.warning("Address check: %s (see backend/.env.example)", line)
+    except Exception:
+        log.exception("Could not check the configured addresses")
+
+
 async def _move_uploads() -> None:
     try:
         await migrate_uploads()
@@ -45,6 +55,7 @@ async def lifespan(app: FastAPI):
     await init_db()
     await bootstrap_admin()
     await warn_about_google_config()
+    warn_about_urls()
     rotation.log_keys()
     await rotation.reencrypt_with_primary()
     move = asyncio.create_task(_move_uploads())  # in the background: the app is up while old files are copied over
