@@ -37,7 +37,7 @@ import { TimerLogCard } from '../components/TimerLogCard';
 import { TaskHandoff } from '../components/TaskHandoff';
 import { TaskJourney } from '../components/TaskJourney';
 import { ClientChangesCard } from '../../frameio/ClientChangesCard';
-import { FrameioLinkCard } from '../../frameio/FrameioLinkCard';
+import { AppLinksLive } from '../../apps/AppLinksField';
 import { DriveFileViewer } from '../../google/DriveFileViewer';
 import { DriveKindIcon } from '../../google/DriveKindIcon';
 import { AttachMenu } from '../../google/AttachMenu';
@@ -442,7 +442,13 @@ export const TaskDetailPage: React.FC = () => {
                       </CardContent>
                     </Card>
                   )}
-            <FrameioLinkCard task={task} canEdit={!!(task.can_edit || task.can_edit_details)} onChanged={apply} />
+            {((task.app_links?.length ?? 0) > 0 || !!(task.can_edit || task.can_edit_details)) && (
+              <Card>
+                <CardContent className="pt-5">
+                  <AppLinksLive task={task} canEdit={!!(task.can_edit || task.can_edit_details)} onChanged={apply} />
+                </CardContent>
+              </Card>
+            )}
           </div>
 
           {task.assignees && task.assignees.length > 1 && (

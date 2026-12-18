@@ -13,7 +13,7 @@ from app.models.chat import ChatMessage
 from app.models.task import Assignment, Priority, TaskStatus
 from app.schemas.task import FilterPerson, FilterProject, FilterSubfolder, MyTaskFilterOptions, ProgressSet, ReminderRun, TaskCreate, TaskOut, TaskUpdate, TimeLogOut, TimerResult
 from app.schemas.project import ClientVisibility
-from app.services import richtext
+from app.services import app_links, richtext
 from app.services.clients import ping_clients
 from app.services.activity import log_task
 from app.services.chat import member_group, publish_message
@@ -165,6 +165,8 @@ async def create_task(body: TaskCreate, user: User = Depends(get_current_user)) 
     # The requirement's own files and links can be attached as they are: the task points at the same stored files.
     await check_assets(body.asset_ids, user, shared=req.attachment_ids if req else ())
     description, is_html = _description(body.description, body.html)
+    owner_project = await Project.get(sub.project_id)
+    links = await app_links.resolve_many(user, owner_project.company_id if owner_project else None, body.app_links)  # read before saving: one bad link stops the create
 
     source = group = None
     if body.from_message_id:
@@ -196,6 +198,7 @@ async def create_task(body: TaskCreate, user: User = Depends(get_current_user)) 
         due_date=body.due_date,
         priority=body.priority,
         asset_ids=asset_ids,
+        app_links=links,
         source_group_id=group.id if group else None,
         source_message_id=source.id if source else None,
         requirement_id=req.id if req else None,
@@ -211,6 +214,8 @@ async def create_task(body: TaskCreate, user: User = Depends(get_current_user)) 
             raise HTTPException(status.HTTP_409_CONFLICT, "A task was already created from this message")
         await publish_message(group, await ChatMessage.get(source.id), "chat:message_update")
 
+    for l in links:
+        await log_task(task, user, f"linked the {app_links.provider_name(l.provider)} file “{l.name or 'file'}”")
     await log_task(task, user, "created this task from a chat message" if source else f"created this task from the requirement “{req.title}”" if req else "created this task")
     others = [p for p in people if p.id != user.id]
     if others:

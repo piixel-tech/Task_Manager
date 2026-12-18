@@ -187,7 +187,7 @@ class GoogleCalendarProvider(Provider):
     def public_extras(self) -> dict:
         return {"push_available": self.push_available()}
 
-    async def authorize_url(self, user: User, state: str) -> str:
+    async def authorize_url(self, user: User, state: str, conn_scope: str = "personal") -> str:
         existing = await IntegrationConnection.find_one(
             IntegrationConnection.user_id == user.id, IntegrationConnection.provider == self.key
         )
@@ -199,7 +199,7 @@ class GoogleCalendarProvider(Provider):
         except credentials.NotConfigured as exc:
             raise IntegrationError(str(exc)) from exc
 
-    async def complete_connect(self, user: User, code: str, granted_scope: str | None) -> IntegrationConnection:
+    async def complete_connect(self, user: User, code: str, granted_scope: str | None, conn_scope: str = "personal") -> IntegrationConnection:
         try:
             creds = await credentials.for_user(user)
             tokens = await client.exchange_code(creds, code)

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Bell, CheckCircle2, Info, X, XCircle } from 'lucide-react';
 import { useToastStore, type Toast, type ToastTone } from '../../store/useToastStore';
@@ -6,6 +6,8 @@ import { router } from '../../app/router';
 import { useMotionPrefs } from './useMotionPrefs';
 import { toastVariants } from './motion';
 import { NotificationIcon } from '../../features/notifications/notificationVisuals';
+import { useSettingsStore } from '../../store/useSettingsStore';
+import { PopupStack } from './PopupStack';
 
 const TONES: Record<ToastTone, { icon: React.ReactNode; color: string }> = {
   info: { icon: <Info className="h-4 w-4" />, color: 'var(--tm-info)' },
@@ -17,6 +19,7 @@ const TONES: Record<ToastTone, { icon: React.ReactNode; color: string }> = {
  * Two kinds of popup, told apart by place and look:
  * - Action toasts (saved, edited, deleted, uploaded...) sit bottom-right as small dark pills with a coloured icon.
  * - Notification popups (what other people did) sit top-right as light cards with a "Notification" label and a bell icon.
+ * In "Stack" style (Settings > Notifications) the notification popups pile up instead: see PopupStack.
  * Mount once at the app root.
  */
 export const ToastHost: React.FC = () => {
@@ -24,6 +27,8 @@ export const ToastHost: React.FC = () => {
   const { reduced } = useMotionPrefs();
   const notifications = toasts.filter((t) => t.placement === 'notification');
   const actions = toasts.filter((t) => t.placement === 'action');
+  const stacked = useSettingsStore((s) => s.settings.notif_style !== 'simple');
+  useEffect(() => useToastStore.getState().setStacked(stacked), [stacked]);
 
   const motionProps = {
     variants: toastVariants,
@@ -39,6 +44,9 @@ export const ToastHost: React.FC = () => {
 
   return (
     <>
+      {stacked ? (
+        <PopupStack popups={notifications} onOpen={open} />
+      ) : (
       <div aria-label="Notifications" className="pointer-events-none fixed right-4 top-4 z-[90] flex w-[min(360px,calc(100vw-2rem))] flex-col gap-2.5">
         <AnimatePresence initial={false}>
           {notifications.map((t) => (
@@ -64,6 +72,7 @@ export const ToastHost: React.FC = () => {
           ))}
         </AnimatePresence>
       </div>
+      )}
 
       <div
         aria-label="Messages"

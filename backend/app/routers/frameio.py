@@ -9,11 +9,10 @@ from app.core.deps import get_current_user
 from app.core.permissions import require
 from app.integrations.base import IntegrationError
 from app.integrations.frameio import changes, service
-from app.models import ClientChange, Project, Subfolder, Task, User
-from app.models.frameio import FrameioLink
+from app.models import ClientChange, User
 from app.schemas.frameio import BrowseItem, BrowseOut, ChangeDone, ChangeReplyOut, ClientChangeOut, FrameioLinkIn
 from app.schemas.task import TaskOut
-from app.services.activity import log_task
+from app.services import app_links
 from app.services.task_access import require_task_access
 from app.services.tasks import get_task_or_404, task_outs
 
@@ -58,7 +57,7 @@ async def browse(
     folder_id: str | None = Query(None, max_length=64),
     user: User = Depends(get_current_user),
 ) -> BrowseOut:
-    require(user, "integration.manage")  # team members; clients never
+    require(user, "app.attach")  # the team; clients never
     conn = await _conn_for(user)
     try:
         out = await service.browse(conn, workspace_id=workspace_id, project_id=project_id, folder_id=folder_id)
@@ -67,47 +66,23 @@ async def browse(
     return BrowseOut(level=out["level"], items=[BrowseItem(**i) for i in out["items"]])
 
 
-# --- A task's video and its client changes ----------------------------------------------------------------------
-async def _editable(task_id: PydanticObjectId, user: User) -> Task:
-    task = await get_task_or_404(task_id)
-    sub = await Subfolder.get(task.subfolder_id)
-    require(user, "task.edit_details", sub, creator_id=task.created_by, target_id=task.target_for(user.id))
-    if task.status == "approved":
-        raise HTTPException(status.HTTP_409_CONFLICT, "An approved task can't be edited")
-    return task
-
-
+# --- A task's videos and their client changes ----------------------------------------------------------------------
+# Kept for older screens: the same as POST / DELETE /tasks/{id}/app-links for provider "frameio" (a task may link several videos).
 @router.put("/tasks/{task_id}/frameio", response_model=TaskOut)
 async def link_video(task_id: PydanticObjectId, body: FrameioLinkIn, user: User = Depends(get_current_user)) -> TaskOut:
-    task = await _editable(task_id, user)
-    file_id = service.parse_file_url(body.url) if body.url else (body.file_id or "").strip().lower()
-    if not file_id:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "That doesn't look like a Frame.io video link")
-    project = await Project.get(task.project_id)
-    conn = await _conn_for(user, project.company_id if project else None)
-    try:
-        facts = await service.file_facts(conn, file_id)
-    except IntegrationError as exc:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, exc.message) from exc
-    task.frameio = FrameioLink(**facts)
-    await task.save()
-    await log_task(task, user, f"linked the Frame.io video “{task.frameio.name or 'video'}”")
+    task = await app_links.attach(await app_links.editable_task(task_id, user), user, (service.PROVIDER, body.url, body.file_id))
     return (await task_outs([task], user))[0]
 
 
 @router.delete("/tasks/{task_id}/frameio", response_model=TaskOut)
 async def unlink_video(task_id: PydanticObjectId, user: User = Depends(get_current_user)) -> TaskOut:
-    task = await _editable(task_id, user)
-    if task.frameio:
-        await log_task(task, user, f"unlinked the Frame.io video “{task.frameio.name or 'video'}”")
-        task.frameio = None
-        await task.save()  # changes already collected stay on the task
+    task = await app_links.detach(await app_links.editable_task(task_id, user), user, service.PROVIDER)
     return (await task_outs([task], user))[0]
 
 
 def _out(c: ClientChange) -> ClientChangeOut:
     return ClientChangeOut(
-        id=c.id, task_id=c.task_id, text=c.text, author_name=c.author_name, author_email=c.author_email, timecode=c.timecode, seconds=c.seconds,
+        id=c.id, task_id=c.task_id, file_id=c.file_id, text=c.text, author_name=c.author_name, author_email=c.author_email, timecode=c.timecode, seconds=c.seconds,
         link=c.link, file_name=c.file_name, done=c.done, created_at=c.created_at,
         replies=[ChangeReplyOut(comment_id=r.comment_id, text=r.text, author_name=r.author_name, is_team=r.is_team, created_at=r.created_at) for r in c.replies],
     )

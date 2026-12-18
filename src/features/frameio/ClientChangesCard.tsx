@@ -43,6 +43,9 @@ export const ClientChangesCard: React.FC<{ task: ApiTask; canTick: boolean; onCo
 
   if (!task.frameio && !(items && items.length > 0)) return null;
   const done = items?.filter((i) => i.done).length ?? 0;
+  // More than one video on the task: the changes are grouped under the video they were written on.
+  const videos = new Set(items?.map((i) => i.file_id)).size;
+  const rows = videos > 1 ? [...(items ?? [])].sort((a, b) => a.file_name.localeCompare(b.file_name) || a.file_id.localeCompare(b.file_id)) : (items ?? []);
 
   const tick = async (item: ClientChange) => {
     setItems((cur) => cur?.map((i) => (i.id === item.id ? { ...i, done: !item.done } : i)) ?? cur);
@@ -77,9 +80,12 @@ export const ClientChangesCard: React.FC<{ task: ApiTask; canTick: boolean; onCo
           <p className="text-[13px] text-[var(--tm-ink-muted)]">No change requests yet. Client comments on the linked video show up here.</p>
         ) : (
           <ul className="space-y-2">
-            {items.map((item) => (
+            {rows.map((item, idx) => (
+              <React.Fragment key={item.id}>
+              {videos > 1 && (idx === 0 || rows[idx - 1].file_id !== item.file_id) && (
+                <li className={`text-[12px] font-extrabold uppercase tracking-wide text-[var(--tm-ink-muted)] ${idx > 0 ? 'pt-3' : ''}`}>{item.file_name || 'Video'}</li>
+              )}
               <li
-                key={item.id}
                 id={`change-${item.id}`}
                 className={`rounded-[var(--tm-radius-md)] px-3 py-3 transition-colors duration-500 ${
                   lit === item.id ? 'bg-[var(--tm-primary-soft)] ring-2 ring-[var(--tm-primary)]' : 'bg-[var(--tm-card-muted)]'
@@ -132,6 +138,7 @@ export const ClientChangesCard: React.FC<{ task: ApiTask; canTick: boolean; onCo
                   </div>
                 </div>
               </li>
+              </React.Fragment>
             ))}
           </ul>
         )}

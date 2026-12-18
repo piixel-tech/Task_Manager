@@ -265,6 +265,8 @@ def can(
         return admin
     if action == "google.drive":  # connect your own Google for Drive, Docs and Sheets: clients too (Drive only, no calendar)
         return staff or user.role == "client"
+    if action == "app.attach":  # see the company's connected apps and attach their files to a task you may edit: the team (connecting stays integration.manage)
+        return staff
     if action == "integration.manage":  # connect your own Google Calendar etc.; clients have no calendar of their own
         return staff
     if action in ("calendar.view", "booking.create"):

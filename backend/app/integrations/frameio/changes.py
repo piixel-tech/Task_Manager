@@ -154,11 +154,9 @@ async def _process(payload: dict, request_timestamp: str) -> None:
     comment_id = str((payload.get("resource") or {}).get("id") or "")
     if not etype.startswith("comment.") or not comment_id:
         return
-    conns = await connection_for_account((payload.get("account") or {}).get("id"))
+    # The company's login and a person's own may both see this account (and the same video): any working one can read the comment.
+    conns = [c for c in await connection_for_account((payload.get("account") or {}).get("id")) if c.status == "connected"]
     if not conns:
-        return
-    conn = conns[0]
-    if conn.status != "connected":
         return
 
     if etype == "comment.deleted":
@@ -166,17 +164,21 @@ async def _process(payload: dict, request_timestamp: str) -> None:
             await _delete(comment_id)
         return
 
-    try:
-        data = (
-            await service.Auth(conn).call(
-                "GET",
-                f"/accounts/{conn.config.get('account_id')}/comments/{comment_id}",
-                params={"timestamp_as_timecode": "true", "include": "owner"},
-            )
-        ).get("data") or {}
-    except IntegrationError as exc:
-        log.warning("Frame.io comment %s could not be read: %s", comment_id, exc.message)
-        return
+    data: dict = {}
+    for conn in conns:  # the first login that can read the comment wins; the others are only a fallback
+        try:
+            data = (
+                await service.Auth(conn).call(
+                    "GET",
+                    f"/accounts/{conn.config.get('account_id')}/comments/{comment_id}",
+                    params={"timestamp_as_timecode": "true", "include": "owner"},
+                )
+            ).get("data") or {}
+        except IntegrationError as exc:
+            log.warning("Frame.io comment %s could not be read: %s", comment_id, exc.message)
+            continue
+        if data:
+            break
     if not data:
         return
 
@@ -185,7 +187,9 @@ async def _process(payload: dict, request_timestamp: str) -> None:
         return
 
     file_id = str(data.get("file_id") or "")
-    tasks = await Task.find({"frameio.file_id": file_id}).to_list() if file_id else []
+    tasks = (
+        await Task.find({"$or": [{"app_links": {"$elemMatch": {"provider": service.PROVIDER, "external_id": file_id}}}, {"frameio.file_id": file_id}]}).to_list() if file_id else []
+    )
     if etype == "comment.completed":
         await _set_done(comment_id, True)
     elif etype == "comment.uncompleted":
@@ -210,7 +214,7 @@ async def _update(comment_id: str, data: dict) -> None:
     seconds = seconds_of(data.get("timestamp"))
     for item in await ClientChange.find({"comment_id": comment_id}).to_list():
         task = await Task.get(item.task_id)
-        link = task.frameio.model_dump() if task and task.frameio else {}
+        link = service.link_of(task, item.file_id) if task else {}
         item.text = data.get("text") or item.text
         item.seconds = seconds
         item.timecode = hms(seconds) if seconds is not None else ""
@@ -251,7 +255,7 @@ async def _created(conn: IntegrationConnection, tasks: list[Task], data: dict, f
         return
 
     for task in tasks:
-        link = task.frameio.model_dump() if task.frameio else {}
+        link = service.link_of(task, file_id)
         item = ClientChange(
             task_id=task.id,
             comment_id=comment_id,

@@ -18,6 +18,7 @@ import {
 } from '../../../services/http/projectApi';
 import { assetApi, taskApi, type ApiPriority, type ApiTask, type Asset } from '../../../services/http/taskApi';
 import { AssetPicker } from './AssetPicker';
+import { AppLinksDraft, type DraftLink } from '../../apps/AppLinksField';
 
 /** Starting values when a task is made from something else (a chat message). */
 export interface TaskPrefill {
@@ -85,6 +86,7 @@ export const TaskFormModal: React.FC<Props> = ({ isOpen, onClose, task, defaultP
   const [dueDate, setDueDate] = useState('');
   const [priority, setPriority] = useState<ApiPriority>('medium');
   const [assets, setAssets] = useState<Asset[]>([]);
+  const [appLinks, setAppLinks] = useState<DraftLink[]>([]);
 
   // Files/links uploaded while this form is open, so abandoned ones can be cleaned up.
   const uploaded = useRef<Set<string>>(new Set());
@@ -104,6 +106,7 @@ export const TaskFormModal: React.FC<Props> = ({ isOpen, onClose, task, defaultP
     setDueDate(task?.due_date ?? '');
     setPriority(task?.priority ?? 'medium');
     setAssets(task?.assets ?? prefill?.attachments ?? []);
+    setAppLinks([]);
     setProjectId(task?.project_id ?? prefill?.projectId ?? defaultProjectId ?? '');
     setSubfolderId(task?.subfolder_id ?? prefill?.subfolderId ?? defaultSubfolderId ?? '');
 
@@ -201,7 +204,7 @@ export const TaskFormModal: React.FC<Props> = ({ isOpen, onClose, task, defaultP
       action: async () => {
         result = task
           ? await taskApi.update(task.id, base)
-          : await taskApi.create({ ...base, subfolder_id: subfolderId, from_message_id: prefill?.messageId, from_requirement_id: prefill?.requirementId });
+          : await taskApi.create({ ...base, app_links: appLinks.map((l) => l.input), subfolder_id: subfolderId, from_message_id: prefill?.messageId, from_requirement_id: prefill?.requirementId });
       },
       successTitle: task ? 'Task updated' : 'Task created'
     });
@@ -331,6 +334,8 @@ export const TaskFormModal: React.FC<Props> = ({ isOpen, onClose, task, defaultP
           onChange={changeAssets}
           onUploaded={(ids) => ids.forEach((id) => uploaded.current.add(id))}
         />
+
+        {!task && <AppLinksDraft value={appLinks} onChange={setAppLinks} />}
 
         <div className="flex justify-end gap-3 border-t border-[var(--tm-border)] pt-5">
           <Button variant="outline" type="button" onClick={close}>

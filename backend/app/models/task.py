@@ -5,6 +5,7 @@ from beanie import Document, PydanticObjectId
 from pydantic import BaseModel, Field, model_validator
 from pymongo import IndexModel
 
+from app.models.app_link import AppLink
 from app.models.frameio import FrameioLink
 
 TaskStatus = Literal["todo", "in_progress", "submitted", "changes_requested", "approved"]
@@ -64,10 +65,22 @@ class Task(Document):
     asset_ids: list[PydanticObjectId] = Field(default_factory=list)
     total_seconds: int = 0  # finished timer sessions; a running one is added on read
     last_reminded_on: str | None = None  # YYYY-MM-DD of the last due-date reminder
-    frameio: FrameioLink | None = None  # the Frame.io video this task is about (client change requests land on it)
+    frameio: FrameioLink | None = None  # LEGACY single Frame.io video: moved into app_links at startup (migrate_frameio_links), read-only here
+    app_links: list[AppLink] = Field(default_factory=list)  # files in connected apps (Frame.io videos: client change requests land on them)
     assignee_seen: bool = True  # False from a hand-over by someone else until the assignee opens the task
     client_visible: bool = True  # off ("Hide from client"): the project's clients never see it
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+    def app_link_list(self) -> list[AppLink]:
+        """The task's links, with a not-yet-migrated legacy Frame.io video folded in."""
+        links = list(self.app_links)
+        old = self.frameio
+        if old and not any(l.provider == "frameio" and l.external_id == old.file_id for l in links):
+            links.insert(0, AppLink(provider="frameio", external_id=old.file_id, name=old.name, view_url=old.view_url, meta={"account_id": old.account_id, "project_id": old.project_id}))
+        return links
+
+    def has_link(self, provider: str) -> bool:
+        return any(l.provider == provider for l in self.app_link_list())
 
     @model_validator(mode="after")
     def _everyone_assigned(self) -> "Task":

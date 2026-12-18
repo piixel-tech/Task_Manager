@@ -30,6 +30,16 @@ export interface Connection {
   config: GoogleConfig;
 }
 
+export type ConnectionScope = 'company' | 'personal';
+
+/** One way of being connected to an app: the company's (admins manage it) or the person's own. */
+export interface ScopedConnection {
+  scope: ConnectionScope;
+  /** False for the company's connection when the person is not an admin: they only see it. */
+  can_manage: boolean;
+  connection: Connection | null;
+}
+
 export interface ConnectedApp {
   key: string;
   name: string;
@@ -40,6 +50,8 @@ export interface ConnectedApp {
   setup_problem: string | null;
   extras: { push_available?: boolean };
   connection: Connection | null;
+  /** Company and/or personal connections (an app may offer either or both). */
+  scopes?: ScopedConnection[];
 }
 
 /** The keys of the signed-in person's own company. The client secret is never sent. */
@@ -78,10 +90,10 @@ export const integrationApi = {
     call<ClientConfig>(() => api.get(`/integrations/${key}/client-config`), 'Could not load the app settings'),
   list: () => call<ConnectedApp[]>(() => api.get('/integrations'), 'Could not load your connected apps'),
   /** The address to send the browser to so the person can approve access. */
-  connect: (key: string) =>
-    call<{ auth_url: string }>(() => api.post(`/integrations/${key}/connect`), 'Could not start the connection').then((r) => r.auth_url),
-  disconnect: (key: string) => call<{ revoked: boolean }>(() => api.delete(`/integrations/${key}`), 'Could not disconnect'),
-  syncNow: (key: string) => call<Connection>(() => api.post(`/integrations/${key}/sync`), 'Sync failed'),
+  connect: (key: string, scope?: ConnectionScope) =>
+    call<{ auth_url: string }>(() => api.post(`/integrations/${key}/connect`, null, { params: { scope } }), 'Could not start the connection').then((r) => r.auth_url),
+  disconnect: (key: string, scope?: ConnectionScope) => call<{ revoked: boolean }>(() => api.delete(`/integrations/${key}`, { params: { scope } }), 'Could not disconnect'),
+  syncNow: (key: string, scope?: ConnectionScope) => call<Connection>(() => api.post(`/integrations/${key}/sync`, null, { params: { scope } }), 'Sync failed'),
   saveConfig: (key: string, config: { selected?: string[]; write_calendar?: string }) =>
     call<Connection>(() => api.put(`/integrations/${key}/config`, config), 'Could not save your choices')
 };

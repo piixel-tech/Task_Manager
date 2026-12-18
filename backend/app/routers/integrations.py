@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
@@ -38,6 +38,14 @@ class ConnectionOut(BaseModel):
     config: dict
 
 
+class ScopeOut(BaseModel):
+    """One way of being connected to an app: the company's (made by an admin) or the person's own."""
+
+    scope: str  # "company" | "personal"
+    can_manage: bool  # may this person connect / disconnect it (the company's is read-only for non-admins)
+    connection: ConnectionOut | None
+
+
 class ProviderOut(BaseModel):
     key: str
     name: str
@@ -45,7 +53,8 @@ class ProviderOut(BaseModel):
     configured: bool  # false: the server's .env is missing this person's app credentials, so Connect can't work yet
     setup_problem: str | None  # why, e.g. "Google not configured for Piixel"
     extras: dict
-    connection: ConnectionOut | None
+    connection: ConnectionOut | None  # the person's main connection (company for an admin on an app that has one, else their own)
+    scopes: list[ScopeOut] = Field(default_factory=list)
 
 
 class ConnectOut(BaseModel):
@@ -68,17 +77,17 @@ def _provider(key: str, user: User | None = None) -> Provider:
     return provider
 
 
-async def _mine(provider: Provider, user: User) -> IntegrationConnection | None:
-    """The person's own connection; for a company-wide app (Frame.io) the one their company shares."""
-    if provider.company_scoped:
-        if user.company_id is None:
-            return None
-        return await IntegrationConnection.find_one(
-            IntegrationConnection.provider == provider.key, IntegrationConnection.company_id == user.company_id
-        )
-    return await IntegrationConnection.find_one(
-        IntegrationConnection.user_id == user.id, IntegrationConnection.provider == provider.key
-    )
+def _scope(provider: Provider, user: User, scope: str | None) -> str:
+    """Which connection a request means. Default: the company's for an admin on an app that has one, otherwise the person's own."""
+    scope = scope or ("company" if provider.company_scoped and user.role == "admin" else "personal")
+    if scope not in provider.scopes_for(user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN if scope == "company" and provider.company_scoped else status.HTTP_404_NOT_FOUND, "You can't manage that connection")
+    return scope
+
+
+async def _mine(provider: Provider, user: User, scope: str | None = None) -> IntegrationConnection | None:
+    """The connection a request is about (see `_scope`)."""
+    return await provider.connection_of(user, _scope(provider, user, scope))
 
 
 def _out(provider: Provider, conn: IntegrationConnection) -> ConnectionOut:
@@ -104,16 +113,21 @@ def _home(user: User | None) -> str:
 @router.get("", response_model=list[ProviderOut])
 async def list_apps(user: User = Depends(get_current_user)) -> list[ProviderOut]:
     require(user, "google.drive")
-    mine = {c.provider: c for c in await IntegrationConnection.find(IntegrationConnection.user_id == user.id).to_list()}
     out = []
     for p in registry.all_providers():
         if not p.allowed(user):
             continue
-        if p.company_scoped:
-            shared = await _mine(p, user)
-            if shared:
-                mine[p.key] = shared
+        manageable = p.scopes_for(user)
+        scopes = []
+        for scope in ("company", "personal"):
+            if scope == "company" and not p.company_scoped or scope == "personal" and not p.personal:
+                continue
+            conn = await p.connection_of(user, scope)
+            # Everyone sees whether their company's connection exists (the attach picker uses it); only admins may change it.
+            if scope in manageable or conn is not None:
+                scopes.append(ScopeOut(scope=scope, can_manage=scope in manageable, connection=_out(p, conn) if conn else None))
         problem = await p.setup_problem(user)
+        main = next((s.connection for s in scopes if s.scope == ("company" if p.company_scoped and user.role == "admin" else "personal")), None)
         out.append(
             ProviderOut(
                 key=p.key,
@@ -122,7 +136,8 @@ async def list_apps(user: User = Depends(get_current_user)) -> list[ProviderOut]
                 configured=problem is None,
                 setup_problem=problem,
                 extras=p.public_extras(),
-                connection=_out(p, mine[p.key]) if p.key in mine else None,
+                connection=main,
+                scopes=scopes,
             )
         )
     return out
@@ -136,24 +151,25 @@ async def client_config(provider_key: str, user: User = Depends(get_current_user
 
 
 @router.post("/{provider_key}/connect", response_model=ConnectOut)
-async def connect(provider_key: str, user: User = Depends(get_current_user)) -> ConnectOut:
+async def connect(provider_key: str, scope: str | None = Query(None), user: User = Depends(get_current_user)) -> ConnectOut:
     """Start OAuth: the browser is sent to the returned address and comes back through the callback below."""
     require(user, "google.drive")
     provider = _provider(provider_key, user)
+    scope = _scope(provider, user, scope)
     problem = await provider.setup_problem(user)
     if problem:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, problem)
     now = datetime.now(timezone.utc)
     state = jwt.encode(
         {
-            "type": "integration_state", "sub": str(user.id), "app": provider.key,
+            "type": "integration_state", "sub": str(user.id), "app": provider.key, "scope": scope,
             "iat": now, "exp": now + timedelta(minutes=STATE_MINUTES),
         },
         settings.JWT_SECRET,
         algorithm=settings.JWT_ALGORITHM,
     )
     try:
-        return ConnectOut(auth_url=await provider.authorize_url(user, state))
+        return ConnectOut(auth_url=await provider.authorize_url(user, state, scope))
     except IntegrationError as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, exc.message) from exc
 
@@ -169,10 +185,12 @@ async def callback(
     """Where the app sends the browser back. No bearer token here: the signed `state` we issued says who it is."""
     provider = registry.get(provider_key)
     user: User | None = None
+    conn_scope = "personal"
     try:
         claims = jwt.decode(state or "", settings.JWT_SECRET, algorithms=[settings.JWT_ALGORITHM])
         if claims.get("type") == "integration_state" and provider and claims.get("app") == provider.key:
             user = await User.get(claims["sub"])
+            conn_scope = claims.get("scope") or "personal"
     except (jwt.PyJWTError, ValueError):
         pass
 
@@ -186,8 +204,10 @@ async def callback(
         return back("denied" if error == "access_denied" else "error", "" if error == "access_denied" else (error or f"No code from {provider.name}"))
     try:
         require(user, "google.drive")
-        async with _connect_locks[(provider.key, user.id)]:
-            conn = await provider.complete_connect(user, code, scope)
+        if conn_scope not in provider.scopes_for(user):  # e.g. an admin made the request, then stopped being one
+            return back("error", "You can't connect that any more.")
+        async with _connect_locks[(provider.key, user.id, conn_scope)]:
+            conn = await provider.complete_connect(user, code, scope, conn_scope)
     except IntegrationError as exc:
         return back("error", exc.message)
     except HTTPException:
@@ -208,14 +228,14 @@ async def callback(
 
 
 @router.delete("/{provider_key}", response_model=DisconnectOut)
-async def disconnect(provider_key: str, user: User = Depends(get_current_user)) -> DisconnectOut:
+async def disconnect(provider_key: str, scope: str | None = Query(None), user: User = Depends(get_current_user)) -> DisconnectOut:
     require(user, "google.drive")
     provider = _provider(provider_key, user)
-    conn = await _mine(provider, user)
+    conn = await _mine(provider, user, scope)
     if conn is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"{provider.name} isn't connected")
     async with connection_lock(conn.id):
-        conn = await _mine(provider, user)
+        conn = await _mine(provider, user, scope)
         if conn is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"{provider.name} isn't connected")
         revoked = await provider.disconnect(conn)
@@ -231,10 +251,10 @@ async def disconnect(provider_key: str, user: User = Depends(get_current_user)) 
 
 
 @router.post("/{provider_key}/sync", response_model=ConnectionOut)
-async def sync_now(provider_key: str, user: User = Depends(get_current_user)) -> ConnectionOut:
+async def sync_now(provider_key: str, scope: str | None = Query(None), user: User = Depends(get_current_user)) -> ConnectionOut:
     require(user, "integration.manage")
     provider = _provider(provider_key, user)
-    conn = await _mine(provider, user)
+    conn = await _mine(provider, user, scope)
     if conn is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"{provider.name} isn't connected")
     if conn.status != "connected":
@@ -244,15 +264,15 @@ async def sync_now(provider_key: str, user: User = Depends(get_current_user)) ->
 
 
 @router.put("/{provider_key}/config", response_model=ConnectionOut)
-async def save_config(provider_key: str, body: ConfigIn, user: User = Depends(get_current_user)) -> ConnectionOut:
+async def save_config(provider_key: str, body: ConfigIn, scope: str | None = Query(None), user: User = Depends(get_current_user)) -> ConnectionOut:
     """Which calendars to sync (and which one new events are written to). Syncs right after."""
     require(user, "integration.manage")
     provider = _provider(provider_key, user)
-    conn = await _mine(provider, user)
+    conn = await _mine(provider, user, scope)
     if conn is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"{provider.name} isn't connected")
     async with connection_lock(conn.id):
-        conn = await _mine(provider, user)
+        conn = await _mine(provider, user, scope)
         if conn is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"{provider.name} isn't connected")
         try:

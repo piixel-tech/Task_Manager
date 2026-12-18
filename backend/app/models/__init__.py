@@ -11,6 +11,7 @@ from app.models.deliverable import DeliverablePlan
 from app.models.daily_status import DailyStatus
 from app.models.approval import ClientApproval
 from app.models.file import File
+from app.models.app_link import AppLink
 from app.models.frameio import ClientChange, FrameioEvent, FrameioLink
 from app.models.gif import GifPrefs
 from app.models.email import EmailLog, EmailSender

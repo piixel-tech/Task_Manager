@@ -25,7 +25,7 @@ async def participants_of(tasks: Iterable[Task]) -> dict[PydanticObjectId, set[P
                 to_clients.add(r.task_id)
         # A task with a Frame.io video also belongs to its subfolder's head(s): they are told about the client's change requests.
         # Work that went to the client does too: they are told what was sent and what the client answered.
-        linked = [t for t in tasks if t.frameio or t.id in to_clients]
+        linked = [t for t in tasks if t.has_link("frameio") or t.id in to_clients]
         if linked:
             heads = {s.id: s.head_ids for s in await Subfolder.find({"_id": {"$in": list({t.subfolder_id for t in linked})}}).to_list()}
             for t in linked:

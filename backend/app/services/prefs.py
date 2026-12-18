@@ -55,6 +55,7 @@ class UserSettings(BaseModel):
     alert_volume: int = Field(default=80, ge=0, le=100)
     alert_muted: bool = False
     desktop_popups: bool = False
+    notif_style: Literal["stack", "simple"] = "stack"  # bell and popups piled by source, or one by one
     notif_prefs: NotifPrefs = NotifPrefs()
     # Guidance: the short lines under headings and the "i" icons (tooltips are always on), and which first-login tour was finished.
     hints: bool = True

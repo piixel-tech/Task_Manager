@@ -27,6 +27,8 @@ async def init_db() -> None:
     await migrate_task_assignees()
     await migrate_project_clients()
     await migrate_client_companies()
+    await migrate_frameio_links()
+    await migrate_connection_index()
 
 
 async def migrate_subfolders() -> None:
@@ -188,3 +190,39 @@ async def migrate_project_clients() -> int:
                 await ProjectClient(project_id=project.id, user_id=user_id, invited_by=project.created_by, joined_at=project.created_at).insert()
                 made += 1
     return made
+
+
+async def migrate_frameio_links() -> int:
+    """A task used to hold one Frame.io video in `frameio`; it now holds any number of app files in `app_links`. Move the old block over
+    (one atomic update per task) and drop it. Safe to run on every start: it does nothing once no task has the old block."""
+    from app.models.task import Task
+
+    keep = lambda f: {"$ifNull": [f"$frameio.{f}", ""]}  # noqa: E731
+    result = await Task.get_motor_collection().update_many(
+        {"frameio": {"$type": "object"}},
+        [
+            {
+                "$set": {
+                    "app_links": {
+                        "$concatArrays": [
+                            {"$ifNull": ["$app_links", []]},
+                            [{"provider": "frameio", "external_id": "$frameio.file_id", "name": keep("name"), "view_url": keep("view_url"), "meta": {"account_id": keep("account_id"), "project_id": keep("project_id")}}],
+                        ]
+                    }
+                }
+            },
+            {"$unset": "frameio"},
+        ],
+    )
+    return result.modified_count
+
+
+async def migrate_connection_index() -> None:
+    """A person may now hold a company and a personal connection to the same app, so the old unique (user, app) index goes; the new one
+    also includes the company. Safe to run on every start."""
+    from app.models.integration import IntegrationConnection
+
+    try:
+        await IntegrationConnection.get_motor_collection().drop_index("user_id_1_provider_1")
+    except Exception:  # noqa: BLE001  (already gone, or the collection is new)
+        pass

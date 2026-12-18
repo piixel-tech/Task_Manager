@@ -33,6 +33,10 @@ async def connection_for_company(company_id: PydanticObjectId | None) -> Integra
     return await IntegrationConnection.find_one({"provider": PROVIDER, "company_id": company_id})
 
 
+async def personal_connection(user_id: PydanticObjectId) -> IntegrationConnection | None:
+    return await IntegrationConnection.find_one({"provider": PROVIDER, "user_id": user_id, "company_id": None})
+
+
 def webhook_url() -> str | None:
     """Where Frame.io should post. Only a public HTTPS address works; None when the server has none."""
     base = (settings.PUBLIC_BASE_URL or "").strip().rstrip("/")
@@ -183,3 +187,11 @@ async def browse(conn: IntegrationConnection, *, workspace_id: str | None, proje
         return {"level": "project", "items": [{"id": r["id"], "name": r.get("name", ""), "kind": "project"} for r in rows if r.get("id")]}
     rows = (await auth.call("GET", f"/accounts/{account_id}/workspaces", params={"page_size": 100})).get("data") or []
     return {"level": "workspace", "items": [{"id": r["id"], "name": r.get("name", ""), "kind": "workspace"} for r in rows if r.get("id")]}
+
+
+def link_of(task, file_id: str) -> dict:
+    """The task's saved facts about one of its Frame.io videos (name, address, project) in the shape the change items use."""
+    for l in task.app_link_list():
+        if l.provider == PROVIDER and l.external_id == file_id:
+            return {"file_id": l.external_id, "name": l.name, "view_url": l.view_url, "project_id": l.meta.get("project_id", ""), "account_id": l.meta.get("account_id", "")}
+    return {}

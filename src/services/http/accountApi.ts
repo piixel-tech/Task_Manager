@@ -49,6 +49,8 @@ export interface UserSettings {
   alert_volume: number;
   alert_muted: boolean;
   desktop_popups: boolean;
+  /** How the bell and popups are laid out: piled by source, or one by one. */
+  notif_style: 'stack' | 'simple';
   /** Kinds of notification this person wants. Off means nothing is saved or shown for that kind. */
   notif_prefs: NotifPrefs;
   /** Show the short lines under headings and the "i" icons. Tooltips are always on. */
@@ -71,6 +73,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   alert_volume: 80,
   alert_muted: false,
   desktop_popups: false,
+  notif_style: 'stack',
   hints: true,
   tour: null,
   greeting: DEFAULT_GREETING,

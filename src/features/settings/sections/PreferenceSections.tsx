@@ -30,6 +30,11 @@ const KINDS: { key: keyof NotifPrefs; label: string; note: string }[] = [
   { key: 'daily_email', label: 'Morning summary email', note: 'At 9:30 AM IST: what is due, overdue, waiting for you and on your calendar. Only sent when there is something.' }
 ];
 
+const STYLES: { id: UserSettings['notif_style']; label: string; note: string }[] = [
+  { id: 'stack', label: 'Stack', note: 'Piled by chat, task or topic' },
+  { id: 'simple', label: 'Simple', note: 'One by one, grouped by day' }
+];
+
 export const NotificationsSection: React.FC = () => {
   const settings = useSettingsStore((s) => s.settings);
   const update = useSettingsStore((s) => s.update);
@@ -58,6 +63,22 @@ export const NotificationsSection: React.FC = () => {
             <p className="text-[12.5px] text-[var(--tm-ink-muted)]">Soft sounds, for example when a task you worked on is approved.</p>
           </div>
           <Switch label="Sound effects" checked={settings.sound} onChange={(on) => void update({ sound: on })} />
+        </div>
+      </CardContent>
+    </Card>
+    <Card>
+      <CardHeader>
+        <CardTitle>Style</CardTitle>
+        <CardDescription>How the bell and popups are laid out.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <div className="grid grid-cols-2 gap-3">
+          {STYLES.map((o) => (
+            <Choice key={o.id} selected={settings.notif_style === o.id} onClick={() => void update({ notif_style: o.id })}>
+              <span className="text-[13px] font-bold">{o.label}</span>
+              <span className="text-[12px] font-medium text-[var(--tm-ink-muted)]">{o.note}</span>
+            </Choice>
+          ))}
         </div>
       </CardContent>
     </Card>

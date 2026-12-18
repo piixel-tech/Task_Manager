@@ -83,14 +83,18 @@ async def deliver(client, etype, cid, secret=SECRET, ts=None, account=ACCOUNT):
 
 
 # --- Connected apps ----------------------------------------------------------------------------------
-async def test_only_admins_see_and_manage_frameio(client, team):
+async def test_only_admins_manage_the_company_frameio_but_everyone_on_the_team_can_connect_their_own(client, team):
     team.admin.user.company_id = team.project.company_id
     await team.admin.user.save()
     keys = lambda r: [a["key"] for a in r.json()]  # noqa: E731
     assert keys(await client.get("/integrations", headers=team.admin.headers)) == ["google", "frameio"]
-    assert keys(await client.get("/integrations", headers=team.hana.headers)) == ["google"]
-    assert (await client.post("/integrations/frameio/connect", headers=team.hana.headers)).status_code == 404
-    assert (await client.delete("/integrations/frameio", headers=team.hana.headers)).status_code == 404
+    assert keys(await client.get("/integrations", headers=team.hana.headers)) == ["google", "frameio"]
+    assert keys(await client.get("/integrations", headers=team.cleo.headers)) == ["google"]  # clients: Drive only
+    card = next(a for a in (await client.get("/integrations", headers=team.hana.headers)).json() if a["key"] == "frameio")
+    assert [(s["scope"], s["can_manage"]) for s in card["scopes"]] == [("personal", True)]  # no company connection yet, and not theirs to make
+    assert (await client.post("/integrations/frameio/connect", params={"scope": "company"}, headers=team.hana.headers)).status_code == 403
+    assert (await client.delete("/integrations/frameio", params={"scope": "company"}, headers=team.hana.headers)).status_code == 403
+    assert (await client.delete("/integrations/frameio", headers=team.hana.headers)).status_code == 404  # their own: nothing connected yet
 
 
 async def test_frameio_without_keys_says_so(client, team, monkeypatch):

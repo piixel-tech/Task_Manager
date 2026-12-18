@@ -5,6 +5,7 @@ from beanie import PydanticObjectId
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.models.task import Priority, TaskStatus
+from app.schemas.app_link import MAX_APP_LINKS, AppLinkIn, AppLinkOut
 from app.schemas.file import FileOut
 from app.schemas.project import UserBrief
 
@@ -34,6 +35,7 @@ class TaskCreate(BaseModel):
     due_date: str | None = None
     priority: Priority = "medium"
     asset_ids: list[PydanticObjectId] = Field(default_factory=list, max_length=MAX_ASSETS)
+    app_links: list[AppLinkIn] = Field(default_factory=list, max_length=MAX_APP_LINKS)  # files from connected apps, saved with the task
     client_visible: bool = False  # "Hide from client" starts on
 
     @model_validator(mode="after")
@@ -101,7 +103,7 @@ class RequirementRef(BaseModel):
     project_id: PydanticObjectId
 
 
-class FrameioLinkOut(BaseModel):
+class FrameioLinkOut(BaseModel):  # the first Frame.io video; kept for older screens, `app_links` has them all
     file_id: str
     name: str = ""
     view_url: str = ""
@@ -136,7 +138,8 @@ class TaskOut(BaseModel):
     requirement: "RequirementRef | None" = None  # the project requirement it was made from (only if the viewer can open requirements)
     source: "TaskSource | None" = None  # the chat message it was created from (only if the viewer is in that chat)
     unresolved_changes: int = 0  # open mid-way changes, for the badge on task cards
-    frameio: FrameioLinkOut | None = None  # the Frame.io video it is about
+    frameio: FrameioLinkOut | None = None  # the first Frame.io video it is about
+    app_links: list[AppLinkOut] = Field(default_factory=list)  # every linked file, whichever app
     client_changes_open: int = 0  # client change requests from Frame.io still to do
     client_changes_total: int = 0
     assignee: UserBrief | None  # the first assignee

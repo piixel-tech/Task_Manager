@@ -23,6 +23,11 @@ import { ShortcutsModal } from '../../features/shortcuts/ShortcutList';
 import { useShortcuts } from '../../features/shortcuts/shortcuts';
 import { AllCaughtUp, matchesTab, NotificationGroups, NotificationSkeleton, type NotificationTab } from '../../features/notifications/notificationVisuals';
 import { useMotionPrefs } from '../ui/useMotionPrefs';
+import { NotificationStacks } from '../../features/notifications/BellStacks';
+import { useSettingsStore } from '../../store/useSettingsStore';
+import { useConfirm } from '../../hooks/useConfirm';
+import { useConfirmStore } from '../../store/useConfirmStore';
+import type { AppNotification } from '../../types';
 import { EASE_OUT, popoverVariants } from '../ui/motion';
 
 /** Round header button: card-coloured, charcoal on hover. */
@@ -62,6 +67,7 @@ export const Topbar: React.FC = () => {
   // Dismiss the popovers on an outside click.
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
+      if (useConfirmStore.getState().request) return; // answering "delete?" from the bell must not close it
       if (bellRef.current && !bellRef.current.contains(e.target as Node)) setBellOpen(false);
     };
     document.addEventListener('mousedown', onDown);
@@ -81,9 +87,29 @@ export const Topbar: React.FC = () => {
   // Chat stays live (unread badges, ticks) wherever you are in the app.
   useChatRealtime();
 
-  const { notifications, unreadCount, isLoading, markAsRead, markAllAsRead, snooze } = useNotificationStore();
+  const { notifications, unreadCount, isLoading, markAsRead, markAllAsRead, snooze, remove } = useNotificationStore();
   const [bellTab, setBellTab] = useState<NotificationTab>('all');
   const shown = notifications.filter((n) => matchesTab(n, bellTab));
+  const stacked = useSettingsStore((s) => s.settings.notif_style !== 'simple');
+  const confirm = useConfirm();
+  const openNotification = (n: AppNotification) => {
+    void markAsRead(n.id);
+    setBellOpen(false);
+    if (n.link) navigate(n.link);
+  };
+  const clearNotifications = (items: AppNotification[]) => {
+    const one = items.length === 1;
+    void confirm({
+      title: one ? 'Delete this notification?' : `Delete these ${items.length} notifications?`,
+      message: one ? 'It is removed from your inbox for good.' : 'They are removed from your inbox for good.',
+      confirmLabel: 'Delete',
+      danger: true,
+      action: async () => {
+        await Promise.all(items.map((n) => remove(n.id)));
+      },
+      successTitle: one ? 'Notification deleted' : 'Notifications deleted'
+    });
+  };
 
   // Presentation only: wiggle the bell whenever the unread count goes up.
   const [ring, setRing] = useState(0);
@@ -266,15 +292,17 @@ export const Topbar: React.FC = () => {
                       <AllCaughtUp />
                     ) : (
                       <div className="max-h-[26rem] overflow-y-auto px-2 pb-1">
-                        <NotificationGroups
-                          items={shown}
-                          onSnooze={(n) => void snooze(n.id, 60)}
-                          onOpen={(n) => {
-                            markAsRead(n.id);
-                            setBellOpen(false);
-                            if (n.link) navigate(n.link);
-                          }}
-                        />
+                        {stacked ? (
+                          <NotificationStacks
+                            key={bellTab}
+                            items={shown}
+                            onSnooze={(n) => void snooze(n.id, 60)}
+                            onOpen={openNotification}
+                            onClear={clearNotifications}
+                          />
+                        ) : (
+                          <NotificationGroups items={shown} onSnooze={(n) => void snooze(n.id, 60)} onOpen={openNotification} />
+                        )}
                       </div>
                     )}
                   </motion.div>

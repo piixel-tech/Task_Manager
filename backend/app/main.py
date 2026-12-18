@@ -17,7 +17,7 @@ from app.services.bootstrap import bootstrap_admin
 from app.services.scheduler import start_scheduler, stop_scheduler
 from app.services.uploads import migrate_uploads
 from app.routers import email as email_router
-from app.routers import activity, ai, approvals, assets, auth, bookings, chat, chat_blocks, chat_extras, chat_gifs, celebrations, checklist, client_invites, clients, companies, daily_status, daily_tasks, dashboard, deliverables, export, external_events, files, google_workspace, festival, focus, frameio, health, integrations, integrations_google, invites, leave_requests, team_invites, me, meetings, notifications, office, portal, projects, push, reports, requirements, reviews, security, sidebar, subfolders, tasks, themes, timer, trash, users, workspace, ws
+from app.routers import activity, ai, app_links, approvals, assets, auth, bookings, chat, chat_blocks, chat_extras, chat_gifs, celebrations, checklist, client_invites, clients, companies, daily_status, daily_tasks, dashboard, deliverables, export, external_events, files, google_workspace, festival, focus, frameio, health, integrations, integrations_google, invites, leave_requests, team_invites, me, meetings, notifications, office, portal, projects, push, reports, requirements, reviews, security, sidebar, subfolders, tasks, themes, timer, trash, users, workspace, ws
 
 
 log = logging.getLogger(__name__)
@@ -103,6 +103,7 @@ api_v1.include_router(email_router.router)
 api_v1.include_router(integrations_google.router)
 api_v1.include_router(google_workspace.router)
 api_v1.include_router(frameio.router)
+api_v1.include_router(app_links.router)
 api_v1.include_router(integrations.router)
 api_v1.include_router(external_events.router)
 api_v1.include_router(projects.router)

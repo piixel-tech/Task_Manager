@@ -21,6 +21,8 @@ export interface ChangeReply {
 export interface ClientChange {
   id: string;
   task_id: string;
+  /** Which linked video the comment is on. */
+  file_id: string;
   text: string;
   author_name: string;
   author_email: string;

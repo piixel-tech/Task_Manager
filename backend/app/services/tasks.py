@@ -14,6 +14,8 @@ from app.models import ClientChange, File, Project, Requirement, Subfolder, Task
 from app.models import ChatGroup, ChatMessage
 from app.models.task import OPEN_STATUSES, Assignment
 from app.schemas.file import FileOut
+from app.schemas.app_link import AppLinkOut
+from app.services.link_states import key_of, link_states
 from app.schemas.task import AssigneeOut, FrameioLinkOut, RequirementRef, TaskOut, TaskSource
 from app.services import richtext
 from app.services.activity import delete_activity, unresolved_counts
@@ -212,6 +214,26 @@ async def _requirement_refs(tasks: list[Task], projects: dict, viewer: User) -> 
     return out
 
 
+def _app_name(key: str) -> str:
+    from app.integrations import registry  # late: the providers import the models this module sits beside
+
+    p = registry.get(key)
+    return p.name if p else key
+
+
+def _link_out(l, states: dict, staff: bool) -> AppLinkOut:
+    # Clients never see connection problems: they only open the link.
+    key = key_of(l)
+    state = states.get(key, "ok") if staff and key else "ok"
+    return AppLinkOut(provider=l.provider, provider_name=_app_name(l.provider), external_id=l.external_id, name=l.name, view_url=l.view_url, scope=l.meta.get("scope"), state=state)
+
+
+def _first_video(t: Task) -> FrameioLinkOut | None:
+    """The first Frame.io video, for screens that still show one."""
+    link = next((l for l in t.app_link_list() if l.provider == "frameio"), None)
+    return FrameioLinkOut(file_id=link.external_id, name=link.name, view_url=link.view_url) if link else None
+
+
 async def task_outs(tasks: list[Task], viewer: User) -> list[TaskOut]:
     """Build API output for many tasks with a handful of queries instead of a few per task."""
     if not tasks:
@@ -228,10 +250,11 @@ async def task_outs(tasks: list[Task], viewer: User) -> list[TaskOut]:
         unresolved_counts(task_ids),
         ChatGroup.find({"_id": {"$in": unique(t.source_group_id for t in tasks if t.source_group_id)}}).to_list(),
         ClientChange.get_motor_collection().aggregate(
-            [{"$match": {"task_id": {"$in": [t.id for t in tasks if t.frameio]}}}, {"$group": {"_id": "$task_id", "total": {"$sum": 1}, "open": {"$sum": {"$cond": ["$done", 0, 1]}}}}]
+            [{"$match": {"task_id": {"$in": [t.id for t in tasks if t.has_link("frameio")]}}}, {"$group": {"_id": "$task_id", "total": {"$sum": 1}, "open": {"$sum": {"$cond": ["$done", 0, 1]}}}}]
         ).to_list(None),
     )
     change_counts = {r["_id"]: r for r in change_rows}
+    link_state = await link_states([l for t in tasks for l in t.app_link_list()]) if viewer.role != "client" else {}
     files = {f.id: f for f in file_rows}
     subs = {s.id: s for s in sub_rows}
     projects = {p.id: p for p in project_rows}
@@ -280,7 +303,8 @@ async def task_outs(tasks: list[Task], viewer: User) -> list[TaskOut]:
                 description_html=t.description_html if opens else False,
                 description_text=(richtext.read(t.description)[0] if t.description_html else t.description) if opens else "",
                 unresolved_changes=unresolved.get(t.id, 0),
-                frameio=FrameioLinkOut(file_id=t.frameio.file_id, name=t.frameio.name, view_url=t.frameio.view_url) if opens and t.frameio else None,
+                frameio=_first_video(t) if opens else None,
+                app_links=[_link_out(l, link_state, viewer.role != "client") for l in t.app_link_list()] if opens else [],
                 client_changes_open=change_counts.get(t.id, {}).get("open", 0) if opens else 0,
                 client_changes_total=change_counts.get(t.id, {}).get("total", 0) if opens else 0,
                 requirement=requirements.get(t.id) if opens else None,

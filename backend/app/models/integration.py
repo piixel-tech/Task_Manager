@@ -31,10 +31,15 @@ class IntegrationConnection(Document):
     error_notified: bool = False  # the person was told about the current failure
     created_at: datetime = Field(default_factory=_now)
 
+    @property
+    def scope(self) -> str:
+        """"company" (made by an admin, shared by the company) or "personal" (one person's own login)."""
+        return "company" if self.company_id else "personal"
+
     class Settings:
         name = "integration_connections"
         indexes = [
-            IndexModel([("user_id", 1), ("provider", 1)], unique=True),
+            IndexModel([("user_id", 1), ("provider", 1), ("company_id", 1)], unique=True),  # one personal (company_id null) and one company connection per person and app
             IndexModel([("provider", 1), ("config.calendars.channel.id", 1)]),
             IndexModel([("provider", 1), ("company_id", 1)]),
             IndexModel([("provider", 1), ("config.account_id", 1)]),

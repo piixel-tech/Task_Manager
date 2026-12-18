@@ -22,6 +22,7 @@ class ChangeReplyOut(BaseModel):
 class ClientChangeOut(BaseModel):
     id: PydanticObjectId
     task_id: PydanticObjectId
+    file_id: str = ""
     text: str
     author_name: str
     author_email: str

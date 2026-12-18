@@ -191,9 +191,11 @@ interface CardProps {
   onSnooze?: () => void;
   /** Removes it for good: shown on hover when given. */
   onDelete?: () => void;
+  /** Where there is no hover (phones), show those buttons under the card. */
+  touchActions?: boolean;
 }
 
-export const NotificationCard: React.FC<CardProps> = ({ n, index, onClick, onSnooze, onDelete }) => {
+export const NotificationCard: React.FC<CardProps> = ({ n, index, onClick, onSnooze, onDelete, touchActions }) => {
   const { reduced } = useMotionPrefs();
   return (
     <motion.li
@@ -201,10 +203,14 @@ export const NotificationCard: React.FC<CardProps> = ({ n, index, onClick, onSno
       initial={reduced || index >= 30 ? false : { opacity: 0, y: 12, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1, transition: { ...spring, delay: reduced ? 0 : Math.min(index, 8) * 0.04 } }}
       exit={reduced ? undefined : { opacity: 0, x: 28, scale: 0.97, transition: { duration: 0.2 } }}
-      className="group/card relative list-none"
+      className={`group/card relative list-none ${touchActions ? 'flex flex-col' : ''}`}
     >
       {(onSnooze || onDelete) && (
-        <div className="absolute bottom-2 right-2 z-10 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/card:opacity-100">
+        <div
+          className={`absolute bottom-2 right-2 z-10 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/card:opacity-100 ${
+            touchActions ? '[@media(hover:none)]:static [@media(hover:none)]:order-last [@media(hover:none)]:justify-end [@media(hover:none)]:pt-1 [@media(hover:none)]:opacity-100' : ''
+          }`}
+        >
           {onSnooze && (
             <button
               type="button"

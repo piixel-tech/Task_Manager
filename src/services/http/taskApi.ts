@@ -1,4 +1,5 @@
 import axios from 'axios';
+import type { AppLink, LinkInput } from './appLinksApi';
 import { api, API_URL, getErrorMessage, NetworkError, tokenStore } from '../api';
 import { runJob } from '../jobs';
 import { usePreviewStore } from '../../store/usePreviewStore';
@@ -48,7 +49,9 @@ export interface ApiTask {
   requirement: { id: string; title: string; project_id: string } | null;
   /** Open mid-way changes: the badge on task cards. */
   unresolved_changes: number;
-  /** The Frame.io video this task is about. */
+  /** Files from connected apps (Frame.io videos, Dropbox, ...) linked to this task. */
+  app_links?: AppLink[];
+  /** The first Frame.io video this task is about. */
   frameio?: { file_id: string; name: string; view_url: string } | null;
   /** Client change requests from Frame.io: still to do, and all of them. */
   client_changes_open?: number;
@@ -104,6 +107,8 @@ export interface TaskInput {
   due_date: string | null;
   priority: ApiPriority;
   asset_ids: string[];
+  /** Files from connected apps, read and saved by the server when the task is created. */
+  app_links?: LinkInput[];
   /** Turn this chat message into the task (its file is attached as a copy). */
   from_message_id?: string;
   /** Turn this project requirement into the task: its files and links are shared (pass them in asset_ids), not copied. */
